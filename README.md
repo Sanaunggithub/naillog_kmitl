@@ -50,7 +50,8 @@ frontend/
       (auth)/                    # Authentication routes
         page.tsx                 # Login route (/)
         forgot-password/
-      system-admin/              # System-wide admin routes
+      system-admin/
+        page.tsx                 # System admin login (/system-admin)
       hospital-admin/            # Hospital management routes
       doctor/                    # Doctor routes
       layout.tsx                 # Root layout and metadata
