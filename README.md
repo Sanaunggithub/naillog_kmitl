@@ -18,6 +18,21 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+### Run with Docker
+
+Install Docker with Docker Compose, then run this from the repository root:
+
+```bash
+docker compose up --build
+```
+
+Open [http://localhost:3000](http://localhost:3000). Stop the container with
+`Ctrl+C`, or run `docker compose down` in another terminal.
+
+The Docker image uses a production Next.js standalone build and runs as a
+non-root user. Docker currently runs only the frontend; backend, PostgreSQL,
+and MinIO services can be added when those applications are implemented.
+
 ### Build for production
 
 ```bash
@@ -53,7 +68,10 @@ frontend/
       layouts/                   # Shared navigation and page shells
     lib/                         # API client and frontend utilities
     types/                       # Frontend-only types
+  Dockerfile                     # Production frontend image
+  .dockerignore                  # Files excluded from the Docker build
   package.json
+compose.yaml                     # Local frontend container
 backend/                # Planned NestJS backend
 docs/                   # Project documentation
 ```
