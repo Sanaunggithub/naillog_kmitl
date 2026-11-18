@@ -3,8 +3,7 @@
 ## Tech stack
 
 - Frontend: Next.js, React, and Tailwind CSS
-- Planned backend: NestJS
-- Planned database: PostgreSQL
+- Backend: NestJS, PostgreSQL, and Prisma (`backend/`)
 - Planned file storage: MinIO
 
 
@@ -30,8 +29,8 @@ Open [http://localhost:3000](http://localhost:3000). Stop the container with
 `Ctrl+C`, or run `docker compose down` in another terminal.
 
 The Docker image uses a production Next.js standalone build and runs as a
-non-root user. Docker currently runs only the frontend; backend, PostgreSQL,
-and MinIO services can be added when those applications are implemented.
+non-root user. Docker Compose currently runs only the frontend; the backend
+skeleton can be run separately from `backend/` as described in its README.
 
 ### Build for production
 
@@ -73,7 +72,7 @@ frontend/
   .dockerignore                  # Files excluded from the Docker build
   package.json
 compose.yaml                     # Local frontend container
-backend/                # Planned NestJS backend
+backend/                # NestJS API skeleton
 docs/                   # Project documentation
 ```
 
