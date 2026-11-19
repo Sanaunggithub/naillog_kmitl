@@ -1,0 +1,107 @@
+# Naillog: Project Context for Claude
+
+> Read this file first in every new session. Keep it updated (see "Status" at the bottom).
+
+## What this project is
+Naillog is a web app for hospitals to capture, organise, review and compare photos of patients' fingernails and toenails over time. It is used by real doctors, so correctness, data separation and auditability matter more than speed.
+
+University project (KMITL), team of three:
+- Two teammates: UI (Next.js)
+- Me (An): backend (NestJS). I write prompts/specs with Claude, GitHub Copilot generates code, I review and run it.
+
+Source of truth for requirements: "Naillog User Functional Requirements, Draft 0.4" (IDs like FR-AUTH-03, BR-02, NFR-03). Cite these IDs in code comments, tests and PRs.
+
+Repo: https://github.com/Sanaunggithub/naillog_kmitl.git (default branch: `dev`)
+
+## Tech stack
+- Frontend: Next.js (teammates)
+- Backend: NestJS (TypeScript), in `backend/`
+- Database: PostgreSQL (ORM not decided yet: Prisma or TypeORM; must use real migrations, never auto-sync)
+- File storage: MinIO (store only object keys in the DB; serve photos via short-lived presigned URLs)
+- Email: SMTP (Mailpit in dev)
+- Docker + Docker Compose (db, minio, mailpit, backend, frontend)
+- Testing: Jest + Supertest against real PostgreSQL; Playwright E2E (thin critical-path layer, grows later)
+
+## Architecture decision
+**Modular monolith**, not microservices. One NestJS app with bounded modules. Reasons: solo backend dev, tightly coupled domain, audit log must be written in the same DB transaction as the change, scale is small, search is in-database.
+
+Modules: `auth`, `users`, `invitations`, `hospitals`, `consent`, `patients`, `photo-logs`, `media`, `audit`, `backup`, (later) `search`, `notifications`.
+
+Rules:
+- Modules talk through exported services, never by touching each other's tables.
+- A hospital-context guard resolves `{userId, hospitalId, role}` from the session on every request. Repositories always filter by `hospital_id` (BR-02, NFR-03).
+- Audit entries are written inside the same transaction as the change.
+- Use NestJS events for loose coupling (e.g. photos saved leads to thumbnails).
+- Heavy work (thumbnails, HEIC, ZIP, PDF) can later move to a BullMQ worker from the same codebase.
+- API is versioned by URI: /api/v1/... (global prefix "api", default version "1").
+  /health is unversioned. Breaking changes go in a new version; v1 stays until
+  the frontend migrates.
+
+  
+## Domain summary
+Roles: **System admin** (global), **Hospital admin**, **Hospital staff**, **Doctor** (per hospital). A user has one account and may hold several roles at several hospitals. Hospital admin/staff/doctor must belong to at least one hospital. Doctor and Staff have identical rights over patient records.
+
+Three separate login pages/URLs: system admin web, hospital admin web, clinical app (doctors and staff). After login, a multi-hospital user picks a hospital; users can switch hospital/role later. Choosing Hospital admin in the app opens the admin web already signed in. System admin cannot switch from the app.
+
+Login identifiers:
+- System admin: email + password
+- Hospital admin: any of their emails or national ID/passport + password
+- Doctor/Staff app: any email, national ID/passport, or medical license (license for Doctors only) + password
+
+Personal info: global fields (name, title, gender, phone, national ID/passport, license, password) vs per-hospital field (email). System admin has one email.
+
+## Key business rules (do not break)
+- BR-02: patient records belong to exactly one hospital, never shared. Users see only the current hospital's patients. System admins never see patient records.
+- BR-03: every active hospital keeps at least one hospital admin; system keeps at least one active system admin.
+- BR-04: hospital admins cannot see or change a user's emails at other hospitals.
+- BR-05: no two ACTIVE users share email, national ID/passport or license (partial unique indexes `WHERE status='active'`). Duplicate errors must not reveal who holds the value.
+- BR-06: tags and hidden patients are personal, per user per hospital.
+- BR-07: soft delete everywhere (patients, logs, photos, notes, hospitals). Doctors/staff can soft delete logs, photos, notes. Only hospital admin soft deletes/restores patients and restores items. Only system admin soft deletes hospitals.
+- BR-09: every admin change and every patient/record change goes to the append-only audit log (user, role, hospital, time, old/new values, IP/device). App DB user has no UPDATE/DELETE on it. Views/prints/exports go to a separate access log.
+- BR-10: no photo capture without valid, non-withdrawn consent.
+- BR-12: HN unique within a hospital; may repeat across hospitals.
+- BR-15: invitation-only sign-up (single-use link, 7 days, resend/revoke).
+- BR-16: timestamps stored as UTC `timestamptz`, displayed Asia/Bangkok.
+- BR-17: each hospital has its own consent statement (Thai + English), versioned Draft/Published/Superseded; published versions are locked; no patients can be added until one is published.
+
+Auth security: lockout after 5 failures in 15 min, generic failure messages, reset links valid 30 min, password min 8 chars with letters and numbers, keep-me-logged-in up to 30 days.
+
+## Core entities (for schema)
+`hospital`, `consent_statement_version`, `user_account`, `system_admin` (flag/table), `hospital_membership` (account, hospital, email), `membership_role`, `invitation`, `patient` (hospital_id, hn), `patient_consent`, `patient_photo_history`, `photo_log`, `photo`, `note`, `note_version`, `tag`, `user_patient_pref`, `audit_log`, `access_log`, `backup_job`.
+
+## Git workflow
+- Branches: `main` (stable), `dev` (integration, default), `feature/*` (one per task). Never commit directly to `main` or `dev`.
+- Every task: GitHub Issue (label `feature`, assigned) -> branch from up-to-date `dev` -> small commits -> push -> PR into `dev` with `Closes #N`.
+- Commit style: `feat(backend): ...`, `fix(backend): ...`, `test(backend): ...`, `docs: ...`.
+- Teammate used `feat/` once; we agreed (or should agree) on `feature/`.
+- Never commit `.env` or `node_modules`; commit `.env.example`.
+
+## Planned issues and branches
+| # | Issue | Branch |
+|---|---|---|
+| 1 | Backend project setup (NestJS, PostgreSQL, Dockerfile) | `feature/backend-project-setup` |
+| 2 | Database schema, migrations, seed data | `feature/database-schema-migrations` |
+| 3 | Auth, sessions, hospital/role switching | `feature/auth-api` |
+| 4 | Audit log module | `feature/audit-log-module` |
+| 5 | Invitations and sign-up API | `feature/invitations-api` |
+| 6 | System admin API (hospitals, users, admin roles, backup) | `feature/system-admin-api` |
+| 7 | Hospital admin API (users, roles, patients, consent statements) | `feature/hospital-admin-api` |
+| 8 | Clinical API: patients and consent | `feature/clinical-patients-consent-api` |
+| 9 | Clinical API: photo logs, photos, notes | `feature/clinical-photo-logs-api` |
+
+## Testing approach
+Write tests as each module is finished. Highest value: backend integration tests on a real test Postgres covering hospital isolation, permission matrix, uniqueness among active users, HN rule, audit entries on changes, last-admin protection, consent gating, invitation rules. Unit-test only real logic (consent versions, 4-hour log grouping, Thai ID check digit). Playwright: a few critical paths only until UI stabilises (login/choose hospital, accept invite, add patient + consent, capture photo, admin soft delete/restore). Ask UI teammates for `data-testid` attributes. CI (GitHub Actions) runs lint and tests on every PR.
+
+## How to work with me (An)
+- I give Claude the task; Claude writes the GitHub issue text, branch name, and a ready-to-paste Copilot prompt that references FR/BR IDs.
+- Give exact git commands and explain steps simply; I'm a student doing this for the first time in a team workflow.
+- Prefer concrete, copy-pasteable output. Point out risks (security, data isolation) before they become bugs.
+
+## Status (update as we go)
+- [x] Decided: modular monolith, NestJS + PostgreSQL + MinIO, Docker Compose, test-while-building
+- [x] Repo cloned; branches: `dev`, `feat/create-system-admin-login-page` (teammate's UI)
+- [x] Backend project skeleton created in `backend/` with Prisma and a database-aware health endpoint
+- [ ] Issue 1 created in GitHub
+- [x] Issue 2 database schema, initial migration, idempotent development seed, and schema acceptance tests implemented
+- [x] ORM choice: Prisma
+- [ ] Docker Compose services for PostgreSQL, MinIO, and backend
