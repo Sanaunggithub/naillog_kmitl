@@ -21,14 +21,18 @@ RUN apk add --no-cache openssl \
   && adduser -S app -G app
 
 COPY package*.json ./
-RUN npm ci --omit=dev --ignore-scripts \
+RUN npm ci --omit=dev \
   && npm cache clean --force
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY tsconfig.json ./
 COPY prisma ./prisma
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 USER app
 EXPOSE 3001
 
-CMD ["node", "dist/main.js"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["node", "dist/src/main.js"]

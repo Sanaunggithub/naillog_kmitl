@@ -6,3 +6,558 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum HospitalStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("hospital_status")
+}
+
+enum ConsentStatementStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+
+  @@map("consent_statement_status")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+
+  @@map("user_status")
+}
+
+enum HospitalRole {
+  HOSPITAL_ADMIN
+  HOSPITAL_STAFF
+  DOCTOR
+
+  @@map("hospital_role")
+}
+
+enum InvitationRole {
+  SYSTEM_ADMIN
+  HOSPITAL_ADMIN
+  HOSPITAL_STAFF
+  DOCTOR
+
+  @@map("invitation_role")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+
+  @@map("invitation_status")
+}
+
+enum PatientConsentLanguage {
+  TH
+  EN
+
+  @@map("patient_consent_language")
+}
+
+enum ConsentSignerRole {
+  PATIENT
+  LEGAL_REPRESENTATIVE
+
+  @@map("consent_signer_role")
+}
+
+enum PatientConsentStatus {
+  VALID
+  WITHDRAWN
+
+  @@map("patient_consent_status")
+}
+
+enum ActorRole {
+  SYSTEM_ADMIN
+  HOSPITAL_ADMIN
+  HOSPITAL_STAFF
+  DOCTOR
+
+  @@map("actor_role")
+}
+
+enum PhotoArea {
+  LEFT_HAND
+  RIGHT_HAND
+  LEFT_FOOT
+  RIGHT_FOOT
+
+  @@map("photo_area")
+}
+
+enum PhotoMode {
+  CLINICAL
+  DERMOSCOPE
+
+  @@map("photo_mode")
+}
+
+enum PhotoSource {
+  CAMERA
+  GALLERY
+
+  @@map("photo_source")
+}
+
+enum AccessAction {
+  VIEW
+  PRINT
+  EXPORT
+
+  @@map("access_action")
+}
+
+enum BackupType {
+  SCHEDULED
+  ON_DEMAND
+
+  @@map("backup_type")
+}
+
+enum BackupStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+
+  @@map("backup_status")
+}
+
+/// BR-07: Hospital removal is soft deletion; names are reusable only after deletion.
+model Hospital {
+  id           String         @id @default(uuid()) @db.Uuid
+  name         String         @db.VarChar(255)
+  address      String?
+  phone        String?        @db.VarChar(50)
+  status       HospitalStatus @default(ACTIVE)
+  deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  deletedBy    String?        @map("deleted_by") @db.Uuid
+  deleteReason String?        @map("delete_reason")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  consentVersions ConsentStatementVersion[]
+  memberships     HospitalMembership[]
+  invitations     Invitation[]
+  patients        Patient[]
+  patientConsents PatientConsent[]
+  photoLogs       PhotoLog[]
+  tags            Tag[]
+  preferences     UserPatientPref[]
+  auditLogs       AuditLog[]
+  accessLogs      AccessLog[]
+
+  @@map("hospital")
+}
+
+/// BR-17: Published consent statements are locked by a database trigger.
+model ConsentStatementVersion {
+  id            String                 @id @default(uuid()) @db.Uuid
+  hospitalId    String                 @map("hospital_id") @db.Uuid
+  versionNumber Int                    @map("version_number")
+  status        ConsentStatementStatus @default(DRAFT)
+  textTh        String                 @map("text_th")
+  textEn        String                 @map("text_en")
+  effectiveDate DateTime?              @map("effective_date") @db.Date
+  authorId      String                 @map("author_id") @db.Uuid
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  hospital        Hospital         @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  author          UserAccount      @relation("ConsentVersionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  patientConsents PatientConsent[]
+
+  @@unique([hospitalId, versionNumber])
+  @@map("consent_statement_version")
+}
+
+model UserAccount {
+  id                   String     @id @default(uuid()) @db.Uuid
+  firstName            String     @map("first_name") @db.VarChar(150)
+  lastName             String     @map("last_name") @db.VarChar(150)
+  title                String?    @db.VarChar(50)
+  gender               String?    @db.VarChar(50)
+  phone                String?    @db.VarChar(50)
+  nationalId           String?    @map("national_id") @db.VarChar(100)
+  medicalLicenseNumber String?    @map("medical_license_number") @db.VarChar(100)
+  passwordHash         String     @map("password_hash")
+  status               UserStatus @default(ACTIVE)
+  twoStepEnabled       Boolean    @default(false) @map("two_step_enabled")
+  twoStepMethod        String?    @map("two_step_method") @db.VarChar(30)
+  twoStepSecret        String?    @map("two_step_secret")
+  termsVersion         String?    @map("terms_version") @db.VarChar(100)
+  termsAcceptedAt      DateTime?  @map("terms_accepted_at") @db.Timestamptz(6)
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  emails                  UserEmail[]
+  systemAdmin             SystemAdmin?
+  memberships             HospitalMembership[]
+  grantedSystemAdmins     SystemAdmin[]             @relation("SystemAdminGrantor")
+  grantedMembershipRoles  MembershipRole[]          @relation("MembershipRoleGrantor")
+  sentInvitations         Invitation[]              @relation("InvitationSender")
+  authoredConsentVersions ConsentStatementVersion[] @relation("ConsentVersionAuthor")
+  createdPatients         Patient[]                 @relation("PatientCreator")
+  photoHistoryChanges     PatientPhotoHistory[]     @relation("PhotoHistoryChanger")
+  obtainedConsents        PatientConsent[]          @relation("ConsentObtainer")
+  createdPhotoLogs        PhotoLog[]                @relation("PhotoLogCreator")
+  capturedPhotos          Photo[]                   @relation("PhotoCapturer")
+  authoredNotes           Note[]                    @relation("NoteAuthor")
+  editedNoteVersions      NoteVersion[]             @relation("NoteVersionEditor")
+  ownedTags               Tag[]
+  preferences             UserPatientPref[]
+  auditLogs               AuditLog[]
+  accessLogs              AccessLog[]
+  startedBackupJobs       BackupJob[]
+
+  @@map("user_account")
+}
+
+/// BR-05: Active email uniqueness is case-insensitive and enforced by a partial index.
+model UserEmail {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  email     String   @db.VarChar(320)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  account      UserAccount          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  systemAdmins SystemAdmin[]
+  memberships  HospitalMembership[]
+
+  @@map("user_email")
+}
+
+model SystemAdmin {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @unique @map("account_id") @db.Uuid
+  userEmailId String   @map("user_email_id") @db.Uuid
+  grantedBy   String   @map("granted_by") @db.Uuid
+  grantedAt   DateTime @default(now()) @map("granted_at") @db.Timestamptz(6)
+
+  account   UserAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  userEmail UserEmail   @relation(fields: [userEmailId], references: [id], onDelete: Restrict)
+  grantor   UserAccount @relation("SystemAdminGrantor", fields: [grantedBy], references: [id], onDelete: Restrict)
+
+  @@map("system_admin")
+}
+
+/// BR-04: Membership email is scoped to the user's hospital membership.
+model HospitalMembership {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  hospitalId  String   @map("hospital_id") @db.Uuid
+  userEmailId String   @map("user_email_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  account   UserAccount      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  hospital  Hospital         @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  userEmail UserEmail        @relation(fields: [userEmailId], references: [id], onDelete: Restrict)
+  roles     MembershipRole[]
+
+  @@unique([accountId, hospitalId])
+  @@map("hospital_membership")
+}
+
+model MembershipRole {
+  id           String       @id @default(uuid()) @db.Uuid
+  membershipId String       @map("membership_id") @db.Uuid
+  role         HospitalRole
+  grantedBy    String       @map("granted_by") @db.Uuid
+  grantedAt    DateTime     @default(now()) @map("granted_at") @db.Timestamptz(6)
+
+  membership HospitalMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  grantor    UserAccount        @relation("MembershipRoleGrantor", fields: [grantedBy], references: [id], onDelete: Restrict)
+
+  @@unique([membershipId, role])
+  @@map("membership_role")
+}
+
+model Invitation {
+  id         String           @id @default(uuid()) @db.Uuid
+  email      String           @db.VarChar(320)
+  hospitalId String?          @map("hospital_id") @db.Uuid
+  roles      InvitationRole[] @default([])
+  senderId   String           @map("sender_id") @db.Uuid
+  message    String?
+  tokenHash  String           @unique @map("token_hash") @db.VarChar(255)
+  status     InvitationStatus @default(PENDING)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime         @map("expires_at") @db.Timestamptz(6)
+  acceptedAt DateTime?        @map("accepted_at") @db.Timestamptz(6)
+  revokedAt  DateTime?        @map("revoked_at") @db.Timestamptz(6)
+
+  hospital Hospital?   @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  sender   UserAccount @relation("InvitationSender", fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@map("invitation")
+}
+
+/// BR-02, BR-07, BR-12: Patients are hospital-scoped and soft deleted.
+model Patient {
+  id             String    @id @default(uuid()) @db.Uuid
+  hospitalId     String    @map("hospital_id") @db.Uuid
+  hn             String    @db.VarChar(100)
+  firstName      String    @map("first_name") @db.VarChar(150)
+  lastName       String    @map("last_name") @db.VarChar(150)
+  gender         String?   @db.VarChar(50)
+  dateOfBirth    DateTime? @map("date_of_birth") @db.Date
+  nationality    String?   @db.VarChar(100)
+  phone          String?   @db.VarChar(50)
+  email          String?   @db.VarChar(320)
+  photoKey       String?   @map("photo_key")
+  diagnosisLabel String?   @map("diagnosis_label")
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      String?   @map("deleted_by") @db.Uuid
+  deleteReason   String?   @map("delete_reason")
+
+  hospital     Hospital              @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  creator      UserAccount           @relation("PatientCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  photoHistory PatientPhotoHistory[]
+  consents     PatientConsent[]
+  photoLogs    PhotoLog[]
+  tags         PatientTag[]
+  preferences  UserPatientPref[]
+  auditLogs    AuditLog[]
+  accessLogs   AccessLog[]
+
+  @@index([hospitalId, lastName, firstName])
+  @@index([hospitalId, hn])
+  @@map("patient")
+}
+
+model PatientPhotoHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  patientId String   @map("patient_id") @db.Uuid
+  photoKey  String   @map("photo_key")
+  changedBy String   @map("changed_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  patient Patient     @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  changer UserAccount @relation("PhotoHistoryChanger", fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@map("patient_photo_history")
+}
+
+model PatientConsent {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  patientId          String                 @map("patient_id") @db.Uuid
+  hospitalId         String                 @map("hospital_id") @db.Uuid
+  statementVersionId String                 @map("statement_version_id") @db.Uuid
+  language           PatientConsentLanguage
+  exactTextCopy      String                 @map("exact_text_copy")
+  signatureKey       String                 @map("signature_key")
+  signerName         String                 @map("signer_name") @db.VarChar(255)
+  signerRole         ConsentSignerRole      @map("signer_role")
+  relationship       String?                @db.VarChar(100)
+  signedAt           DateTime               @map("signed_at") @db.Timestamptz(6)
+  obtainedBy         String                 @map("obtained_by") @db.Uuid
+  status             PatientConsentStatus   @default(VALID)
+  withdrawnAt        DateTime?              @map("withdrawn_at") @db.Timestamptz(6)
+  withdrawnReason    String?                @map("withdrawn_reason")
+
+  patient          Patient                 @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  hospital         Hospital                @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  statementVersion ConsentStatementVersion @relation(fields: [statementVersionId], references: [id], onDelete: Restrict)
+  obtainer         UserAccount             @relation("ConsentObtainer", fields: [obtainedBy], references: [id], onDelete: Restrict)
+
+  @@map("patient_consent")
+}
+
+/// BR-02, BR-07, BR-10: Photo logs are hospital-scoped, soft deleted and require valid consent in application logic.
+model PhotoLog {
+  id            String    @id @default(uuid()) @db.Uuid
+  hospitalId    String    @map("hospital_id") @db.Uuid
+  patientId     String    @map("patient_id") @db.Uuid
+  capturedAt    DateTime  @map("captured_at") @db.Timestamptz(6)
+  createdBy     String    @map("created_by") @db.Uuid
+  createdByRole ActorRole @map("created_by_role")
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy     String?   @map("deleted_by") @db.Uuid
+  deleteReason  String?   @map("delete_reason")
+
+  hospital Hospital    @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  patient  Patient     @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  creator  UserAccount @relation("PhotoLogCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  photos   Photo[]
+  notes    Note[]
+
+  @@index([patientId, capturedAt])
+  @@map("photo_log")
+}
+
+/// BR-07: Photos are soft deleted and retain their object key metadata.
+model Photo {
+  id              String      @id @default(uuid()) @db.Uuid
+  photoLogId      String      @map("photo_log_id") @db.Uuid
+  area            PhotoArea
+  digit           Int         @db.SmallInt
+  mode            PhotoMode
+  takenAt         DateTime    @map("taken_at") @db.Timestamptz(6)
+  source          PhotoSource
+  capturedBy      String      @map("captured_by") @db.Uuid
+  capturedByRole  ActorRole   @map("captured_by_role")
+  deviceType      String?     @map("device_type") @db.VarChar(100)
+  originalKey     String      @map("original_key")
+  width           Int?
+  height          Int?
+  cropSettings    Json?       @map("crop_settings") @db.JsonB
+  rotationDegrees Int         @default(0) @map("rotation_degrees")
+  deletedAt       DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  deletedBy       String?     @map("deleted_by") @db.Uuid
+  deleteReason    String?     @map("delete_reason")
+
+  photoLog PhotoLog    @relation(fields: [photoLogId], references: [id], onDelete: Restrict)
+  capturer UserAccount @relation("PhotoCapturer", fields: [capturedBy], references: [id], onDelete: Restrict)
+  notes    Note[]
+
+  @@index([photoLogId, area, digit])
+  @@map("photo")
+}
+
+/// BR-07: Notes are soft deleted; edits are retained in note_version.
+model Note {
+  id           String    @id @default(uuid()) @db.Uuid
+  photoLogId   String    @map("photo_log_id") @db.Uuid
+  photoId      String?   @map("photo_id") @db.Uuid
+  authorId     String    @map("author_id") @db.Uuid
+  authorRole   ActorRole @map("author_role")
+  text         String
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy    String?   @map("deleted_by") @db.Uuid
+  deleteReason String?   @map("delete_reason")
+
+  photoLog PhotoLog      @relation(fields: [photoLogId], references: [id], onDelete: Restrict)
+  photo    Photo?        @relation(fields: [photoId], references: [id], onDelete: Restrict)
+  author   UserAccount   @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  versions NoteVersion[]
+
+  @@map("note")
+}
+
+model NoteVersion {
+  id       String   @id @default(uuid()) @db.Uuid
+  noteId   String   @map("note_id") @db.Uuid
+  text     String
+  editorId String   @map("editor_id") @db.Uuid
+  editedAt DateTime @default(now()) @map("edited_at") @db.Timestamptz(6)
+
+  note   Note        @relation(fields: [noteId], references: [id], onDelete: Restrict)
+  editor UserAccount @relation("NoteVersionEditor", fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@map("note_version")
+}
+
+/// BR-06: Tags are private to one owner within one hospital.
+model Tag {
+  id         String @id @default(uuid()) @db.Uuid
+  ownerId    String @map("owner_id") @db.Uuid
+  hospitalId String @map("hospital_id") @db.Uuid
+  name       String @db.VarChar(30)
+  colour     String @db.VarChar(20)
+
+  owner    UserAccount  @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  hospital Hospital     @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  patients PatientTag[]
+
+  @@unique([ownerId, hospitalId, name])
+  @@map("tag")
+}
+
+model PatientTag {
+  id        String @id @default(uuid()) @db.Uuid
+  tagId     String @map("tag_id") @db.Uuid
+  patientId String @map("patient_id") @db.Uuid
+
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([tagId, patientId])
+  @@map("patient_tag")
+}
+
+/// BR-06: Hidden-patient preferences are private to a user and hospital.
+model UserPatientPref {
+  id         String  @id @default(uuid()) @db.Uuid
+  accountId  String  @map("account_id") @db.Uuid
+  hospitalId String  @map("hospital_id") @db.Uuid
+  patientId  String  @map("patient_id") @db.Uuid
+  hidden     Boolean @default(false)
+
+  account  UserAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  hospital Hospital    @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  patient  Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, hospitalId, patientId])
+  @@map("user_patient_pref")
+}
+
+/// BR-09: Audit records are append-only and changes are written in the same transaction.
+model AuditLog {
+  id         String    @id @default(uuid()) @db.Uuid
+  occurredAt DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  userId     String?   @map("user_id") @db.Uuid
+  role       ActorRole
+  hospitalId String?   @map("hospital_id") @db.Uuid
+  action     String    @db.VarChar(100)
+  itemType   String    @map("item_type") @db.VarChar(100)
+  itemId     String?   @map("item_id") @db.Uuid
+  patientId  String?   @map("patient_id") @db.Uuid
+  changes    Json?     @db.JsonB
+  interface  String?   @db.VarChar(100)
+  device     String?   @db.VarChar(255)
+  ipAddress  String?   @map("ip_address") @db.Inet
+
+  user     UserAccount? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  hospital Hospital?    @relation(fields: [hospitalId], references: [id], onDelete: SetNull)
+  patient  Patient?     @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@index([hospitalId, occurredAt])
+  @@index([patientId, occurredAt])
+  @@map("audit_log")
+}
+
+/// BR-09: Views, prints and exports are recorded separately from audit changes.
+model AccessLog {
+  id         String       @id @default(uuid()) @db.Uuid
+  occurredAt DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  userId     String?      @map("user_id") @db.Uuid
+  role       ActorRole
+  hospitalId String?      @map("hospital_id") @db.Uuid
+  action     AccessAction
+  patientId  String?      @map("patient_id") @db.Uuid
+  itemType   String       @map("item_type") @db.VarChar(100)
+  itemId     String?      @map("item_id") @db.Uuid
+  ipAddress  String?      @map("ip_address") @db.Inet
+
+  user     UserAccount? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  hospital Hospital?    @relation(fields: [hospitalId], references: [id], onDelete: SetNull)
+  patient  Patient?     @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@map("access_log")
+}
+
+model BackupJob {
+  id         String       @id @default(uuid()) @db.Uuid
+  type       BackupType
+  status     BackupStatus @default(PENDING)
+  sizeBytes  BigInt?      @map("size_bytes")
+  startedBy  String       @map("started_by") @db.Uuid
+  startedAt  DateTime     @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime?    @map("finished_at") @db.Timestamptz(6)
+
+  starter UserAccount @relation(fields: [startedBy], references: [id], onDelete: Restrict)
+
+  @@map("backup_job")
+}

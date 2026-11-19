@@ -102,5 +102,6 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Repo cloned; branches: `dev`, `feat/create-system-admin-login-page` (teammate's UI)
 - [x] Backend project skeleton created in `backend/` with Prisma and a database-aware health endpoint
 - [ ] Issue 1 created in GitHub
+- [x] Issue 2 database schema, initial migration, idempotent development seed, and schema acceptance tests implemented
 - [x] ORM choice: Prisma
 - [ ] Docker Compose services for PostgreSQL, MinIO, and backend

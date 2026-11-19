@@ -15,7 +15,7 @@ provided by Prisma; schema changes are applied with Prisma migrations (never
 ```bash
 cd backend
 npm ci
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
 Set `DATABASE_URL` to your PostgreSQL connection string and replace
@@ -46,36 +46,86 @@ health check remains unversioned at `/health`.
   behavior, go in a new version. Keep the old version available until the
   frontend has migrated.
 
-The initial Prisma schema intentionally has no domain models. When adding the
-first model, create a migration with:
+The Prisma schema is in `prisma/schema.prisma`. It includes the hospital,
+account, consent, patient, photo-log, audit, access-log, and backup tables.
+PostgreSQL-specific partial indexes, checks, and triggers live in the initial
+migration under `prisma/migrations/`.
 
 ```bash
-npx prisma migrate dev --name init
+npm run db:migrate
+npm run db:seed
 ```
 
-For subsequent schema changes, use a descriptive migration name. To apply
-committed migrations in a deployment, run:
+The seed is idempotent and creates development-only accounts using the
+password `Password123`. Never use these accounts or password outside a local
+development database.
+
+For a schema change, edit `prisma/schema.prisma`, create a migration, inspect
+it, and add any PostgreSQL-only SQL before applying it:
 
 ```bash
-npx prisma migrate deploy
+npx prisma migrate dev --create-only --name descriptive_change
+npm run db:migrate
 ```
 
-## Docker
-
-Build the image from this directory:
+For deployment, apply only committed migrations with:
 
 ```bash
-docker build -t naillog-backend .
+npm run db:migrate:deploy
 ```
 
-Run it with your local environment file:
+`npm run db:reset` drops and recreates the schema, reapplies migrations, and
+runs the seed. It is destructive: verify `DATABASE_URL` points to a disposable
+development or test database before using it.
+
+Run the schema acceptance tests against an isolated database after applying
+migrations. Set `DATABASE_URL` in the process environment to the test database;
+do not point the suite at production or shared data:
 
 ```bash
-docker run --rm --env-file .env -p 3001:3001 naillog-backend
+npm run test:e2e -- --runInBand
 ```
 
-The runtime image runs as a non-root user. PostgreSQL must be reachable at the
-host specified by `DATABASE_URL`.
+The schema diagram is in [`docs/er-diagram.md`](../docs/er-diagram.md).
+
+## Docker Compose
+
+Run these commands from the repository root. Create the Compose environment
+file from the development defaults if you do not already have one:
+
+```bash
+test -f .env || cp .env.example .env
+docker compose up -d --build
+```
+
+Compose starts PostgreSQL and waits for it to become healthy. The backend
+applies committed Prisma migrations before starting the API; it does not seed
+the database automatically. Seed it explicitly when needed:
+
+```bash
+docker compose exec backend npx prisma db seed
+```
+
+The database is published on host port `5434` by default, with user, password,
+and database name from the root `.env`. A host application can connect with
+`postgresql://naillog:naillog@127.0.0.1:5434/naillog?schema=public`; change
+these values if you customized the root `.env`.
+
+Stop the services while keeping PostgreSQL data:
+
+```bash
+docker compose down
+```
+
+To delete the database volume and all stored data as well:
+
+```bash
+docker compose down -v
+```
+
+For running the backend directly on the host instead, use `backend/.env.example`
+as the starting point for `backend/.env`; its database URL connects to
+`127.0.0.1:5434`.
 
 ## Modules
 

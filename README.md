@@ -22,15 +22,34 @@ Open [http://localhost:3000](http://localhost:3000).
 Install Docker with Docker Compose, then run this from the repository root:
 
 ```bash
-docker compose up --build
+test -f .env || cp .env.example .env
+docker compose up -d --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Stop the container with
-`Ctrl+C`, or run `docker compose down` in another terminal.
+Open [http://localhost:3000](http://localhost:3000) for the frontend or
+[http://localhost:3001/health](http://localhost:3001/health) for the backend
+health check. PostgreSQL is available from the host on port `5434` by default
+(user/database/password: `naillog`); the backend connects to the `db` service
+on Docker's internal port `5432`. The root `.env` can override the database
+credentials and `DB_HOST_PORT`.
 
-The Docker image uses a production Next.js standalone build and runs as a
-non-root user. Docker Compose currently runs only the frontend; the backend
-skeleton can be run separately from `backend/` as described in its README.
+The backend runs committed Prisma migrations on startup. Seeding is manual:
+
+```bash
+docker compose exec backend npx prisma db seed
+```
+
+Stop containers without deleting the database volume:
+
+```bash
+docker compose down
+```
+
+Remove containers and the database volume (this deletes the stored data):
+
+```bash
+docker compose down -v
+```
 
 ### Build for production
 
