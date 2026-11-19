@@ -1,24 +1,43 @@
-FROM node:20-alpine AS dependencies
+
+# Stage 1: Install dependencies
+FROM node:24-alpine AS dependencies
+
 WORKDIR /app
+
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:20-alpine AS builder
+
+# Stage 2: Build application
+FROM node:24-alpine AS builder
+
 WORKDIR /app
+
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
+
 RUN npm run build
 
-FROM node:20-alpine AS runner
+
+# Stage 3: Production runner
+FROM node:24-alpine AS runner
+
 WORKDIR /app
+
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 
 RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
+
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# Copy public assets if the directory exists
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+
 USER nextjs
+
 EXPOSE 3000
+
 CMD ["node", "server.js"]
