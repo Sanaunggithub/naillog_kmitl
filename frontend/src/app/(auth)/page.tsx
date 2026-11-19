@@ -1,5 +1,3 @@
-import HospitalAdminLoginPage from "@/features/auth/components/AdminLoginPage";
-
 export default function Home() {
-  return <HospitalAdminLoginPage />;
+  return null;
 }
