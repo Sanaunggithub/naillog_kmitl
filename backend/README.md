@@ -46,10 +46,12 @@ health check remains unversioned at `/health`.
   behavior, go in a new version. Keep the old version available until the
   frontend has migrated.
 
-The Prisma schema is in `prisma/schema.prisma`. It includes the hospital,
-account, consent, patient, photo-log, audit, access-log, and backup tables.
+The Prisma schema is in `prisma/schema.prisma`; the professor-approved schema
+source is [`docs/naillog_20261119.dbml`](../docs/naillog_20261119.dbml).
 PostgreSQL-specific partial indexes, checks, and triggers live in the initial
-migration under `prisma/migrations/`.
+migration under `prisma/migrations/`. The DBML does not define a separate
+`access_logs` table; exports and prints are represented by audit actions pending
+resolution of the BR-09 conflict.
 
 ```bash
 npm run db:migrate
@@ -61,12 +63,22 @@ password `Password123`. Never use these accounts or password outside a local
 development database.
 
 For a schema change, edit `prisma/schema.prisma`, create a migration, inspect
-it, and add any PostgreSQL-only SQL before applying it:
+it, and add any PostgreSQL-only SQL before applying it. New installations use:
 
 ```bash
-npx prisma migrate dev --create-only --name descriptive_change
-npm run db:migrate
+npx prisma migrate dev --create-only --name init
+# Add the required PostgreSQL-only SQL to the generated migration.
+npx prisma migrate reset
 ```
+
+For later changes, generate and apply a migration with:
+
+```bash
+npx prisma migrate dev --name descriptive_change
+```
+
+`migrate reset` is destructive. Only use it with a disposable local development
+database, and review the DBML notes before adding non-Prisma constraints.
 
 For deployment, apply only committed migrations with:
 

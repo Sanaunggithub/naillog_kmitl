@@ -1,197 +1,344 @@
 # Naillog database ER diagram
 
+Generated from [`backend/prisma/schema.prisma`](../backend/prisma/schema.prisma),
+which follows the professor-approved [`naillog_20261119.dbml`](./naillog_20261119.dbml).
+
 ```mermaid
 erDiagram
-    hospital {
+    hospitals {
         uuid id PK
-        string name
+        string name_en
+        string address
+        string phone_number
         string status
+        uuid created_by FK
+        uuid deleted_by FK
         timestamptz deleted_at
     }
-    consent_statement_version {
+    consent_statement_versions {
         uuid id PK
         uuid hospital_id FK
-        int version_number
+        string version_number
         string status
-        uuid author_id FK
+        timestamptz effective_at
+        uuid authored_by FK
+        uuid published_by FK
+        timestamptz published_at
+        timestamptz superseded_at
     }
-    user_account {
+    consent_statement_translations {
+        uuid id PK
+        uuid consent_statement_version_id FK
+        string language_code
+        text statement_text
+    }
+    users {
         uuid id PK
         string first_name
         string last_name
-        string national_id
+        string identity_document_number_hash
         string medical_license_number
         string status
+        uuid disabled_by FK
     }
-    user_email {
+    user_email_addresses {
         uuid id PK
-        uuid account_id FK
-        string email
-        boolean is_active
+        uuid user_id FK
+        citext email
+        timestamptz verified_at
+        boolean is_user_active
     }
-    system_admin {
+    email_change_requests {
         uuid id PK
-        uuid account_id FK
-        uuid user_email_id FK
+        uuid user_id FK
+        uuid membership_id FK
+        uuid system_admin_grant_id FK
+        citext new_email
+        string token_hash
+        uuid requested_by FK
+    }
+    system_admin_grants {
+        uuid id PK
+        uuid user_id FK
+        uuid email_address_id FK
         uuid granted_by FK
+        uuid revoked_by FK
+        timestamptz revoked_at
     }
-    hospital_membership {
+    hospital_memberships {
         uuid id PK
-        uuid account_id FK
+        uuid user_id FK
         uuid hospital_id FK
-        uuid user_email_id FK
+        uuid email_address_id FK
+        string status
     }
-    membership_role {
+    membership_roles {
         uuid id PK
         uuid membership_id FK
         string role
         uuid granted_by FK
+        uuid revoked_by FK
+        timestamptz revoked_at
     }
-    invitation {
+    invitations {
         uuid id PK
-        string email
         uuid hospital_id FK
-        string roles
-        uuid sender_id FK
+        citext email
+        uuid sender_user_id FK
         string token_hash
         string status
+        uuid accepted_by FK
+        uuid revoked_by FK
     }
-    patient {
+    invitation_roles {
+        uuid id PK
+        uuid invitation_id FK
+        string role
+    }
+    user_sessions {
+        uuid id PK
+        uuid user_id FK
+        string interface
+        uuid current_hospital_id FK
+        string current_role
+        inet ip_address
+        timestamptz expires_at
+        timestamptz revoked_at
+    }
+    password_reset_tokens {
+        uuid id PK
+        uuid user_id FK
+        string token_hash
+        citext sent_to
+        timestamptz expires_at
+        timestamptz used_at
+    }
+    login_attempts {
+        bigint id PK
+        uuid user_id FK
+        string identifier_hash
+        boolean succeeded
+        timestamptz attempted_at
+    }
+    two_step_recovery_codes {
+        uuid id PK
+        uuid user_id FK
+        string code_hash
+        timestamptz used_at
+    }
+    user_hospital_preferences {
+        uuid id PK
+        uuid user_id FK
+        uuid hospital_id FK
+        string language
+        string default_imaging_mode
+        string gallery_sort_order
+        jsonb notification_settings
+    }
+    user_tags {
+        uuid id PK
+        uuid user_id FK
+        uuid hospital_id FK
+        string tag_name
+        string color
+    }
+    user_tag_assignments {
+        uuid tag_id PK, FK
+        uuid patient_id PK, FK
+        uuid user_id FK
+        uuid hospital_id FK
+        timestamptz assigned_at
+    }
+    user_hidden_patients {
+        uuid user_id PK, FK
+        uuid patient_id PK, FK
+        uuid hospital_id FK
+        timestamptz hidden_at
+    }
+    user_notifications {
+        uuid id PK
+        uuid user_id FK
+        uuid hospital_id FK
+        string type
+        jsonb payload
+        timestamptz read_at
+    }
+    patients {
         uuid id PK
         uuid hospital_id FK
-        string hn
+        string patient_hn
+        string first_name
+        string last_name
+        date date_of_birth
+        citext email
+        string status
         uuid created_by FK
+        uuid deleted_by FK
         timestamptz deleted_at
     }
-    patient_photo_history {
+    patient_photos {
         uuid id PK
-        uuid patient_id FK
-        string photo_key
-        uuid changed_by FK
-    }
-    patient_consent {
-        uuid id PK
-        uuid patient_id FK
         uuid hospital_id FK
-        uuid statement_version_id FK
-        string status
-        uuid obtained_by FK
+        uuid patient_id FK
+        string file_key
+        boolean is_current
+        uuid uploaded_by FK
+        timestamptz deleted_at
     }
-    photo_log {
+    patient_diagnosis_history {
+        uuid id PK
+        uuid hospital_id FK
+        uuid patient_id FK
+        string diagnosis_label
+        uuid created_by FK
+        timestamptz ended_at
+        uuid superseded_by FK
+    }
+    patient_consents {
+        uuid id PK
+        uuid hospital_id FK
+        uuid patient_id FK
+        uuid consent_statement_version_id FK
+        string language_code
+        string status
+        string signature_file_key
+        uuid obtained_by FK
+        uuid withdrawn_by FK
+    }
+    photo_logs {
         uuid id PK
         uuid hospital_id FK
         uuid patient_id FK
         timestamptz captured_at
-        uuid created_by FK
+        uuid captured_by FK
+        string status
+        uuid client_session_id
     }
-    photo {
+    photos {
         uuid id PK
+        uuid hospital_id FK
+        uuid patient_id FK
         uuid photo_log_id FK
         string area
         smallint digit
-        string original_key
-        timestamptz deleted_at
+        string mode
+        uuid captured_by FK
+        string original_file_key
+        string status
     }
-    note {
+    notes {
         uuid id PK
+        uuid hospital_id FK
         uuid photo_log_id FK
         uuid photo_id FK
         uuid author_id FK
-        string text
-        timestamptz deleted_at
+        string current_text
+        string status
     }
-    note_version {
+    note_versions {
         uuid id PK
         uuid note_id FK
-        string text
-        uuid editor_id FK
-        timestamptz edited_at
+        int version_number
+        text text_content
+        uuid edited_by FK
     }
-    tag {
-        uuid id PK
-        uuid owner_id FK
-        uuid hospital_id FK
-        string name
-        string colour
-    }
-    patient_tag {
-        uuid id PK
-        uuid tag_id FK
-        uuid patient_id FK
-    }
-    user_patient_pref {
-        uuid id PK
-        uuid account_id FK
-        uuid hospital_id FK
-        uuid patient_id FK
-        boolean hidden
-    }
-    audit_log {
-        uuid id PK
+    audit_logs {
+        bigint id PK
         timestamptz occurred_at
-        uuid user_id FK
-        uuid hospital_id FK
-        uuid patient_id FK
-        json changes
+        uuid user_id
+        string role_at_time
+        uuid hospital_id
+        uuid session_id
+        string action
+        uuid patient_id
+        jsonb changes
     }
-    access_log {
+    backup_runs {
         uuid id PK
-        timestamptz occurred_at
-        uuid user_id FK
-        uuid hospital_id FK
-        uuid patient_id FK
-    }
-    backup_job {
-        uuid id PK
-        string type
+        string backup_type
+        string trigger_type
+        string retention_class
         string status
         uuid started_by FK
         timestamptz started_at
     }
+    backup_artifacts {
+        uuid id PK
+        uuid backup_run_id FK
+        string component
+        string status
+        string storage_location
+    }
+    backup_retention_policies {
+        uuid id PK
+        string retention_class
+        int keep_count
+        uuid updated_by FK
+    }
+    backup_notifications {
+        uuid id PK
+        uuid backup_run_id FK
+        uuid recipient_user_id FK
+        citext recipient_email
+        string status
+    }
 
-    hospital ||--o{ consent_statement_version : publishes
-    user_account ||--o{ consent_statement_version : authors
-    user_account ||--o{ user_email : has
-    user_account ||--o| system_admin : is
-    user_email ||--o{ system_admin : identifies
-    user_account ||--o{ system_admin : grants
-    user_account ||--o{ hospital_membership : joins
-    hospital ||--o{ hospital_membership : has
-    user_email ||--o{ hospital_membership : identifies
-    hospital_membership ||--o{ membership_role : grants
-    user_account ||--o{ membership_role : grants
-    hospital o|--o{ invitation : receives
-    user_account ||--o{ invitation : sends
-    hospital ||--o{ patient : owns
-    user_account ||--o{ patient : creates
-    patient ||--o{ patient_photo_history : tracks
-    user_account ||--o{ patient_photo_history : changes
-    patient ||--o{ patient_consent : has
-    hospital ||--o{ patient_consent : scopes
-    consent_statement_version ||--o{ patient_consent : records
-    user_account ||--o{ patient_consent : obtains
-    hospital ||--o{ photo_log : scopes
-    patient ||--o{ photo_log : has
-    user_account ||--o{ photo_log : creates
-    photo_log ||--o{ photo : contains
-    user_account ||--o{ photo : captures
-    photo_log ||--o{ note : has
-    photo o|--o{ note : annotates
-    user_account ||--o{ note : authors
-    note ||--o{ note_version : versions
-    user_account ||--o{ note_version : edits
-    user_account ||--o{ tag : owns
-    hospital ||--o{ tag : scopes
-    tag ||--o{ patient_tag : labels
-    patient ||--o{ patient_tag : tagged
-    user_account ||--o{ user_patient_pref : configures
-    hospital ||--o{ user_patient_pref : scopes
-    patient ||--o{ user_patient_pref : hidden_for
-    user_account o|--o{ audit_log : acts
-    hospital o|--o{ audit_log : scopes
-    patient o|--o{ audit_log : concerns
-    user_account o|--o{ access_log : accesses
-    hospital o|--o{ access_log : scopes
-    patient o|--o{ access_log : concerns
-    user_account ||--o{ backup_job : starts
+    users ||--o{ user_email_addresses : has
+    users ||--o{ users : disables
+    users ||--o{ hospital_memberships : joins
+    hospitals ||--o{ hospital_memberships : has
+    user_email_addresses ||--o{ hospital_memberships : identifies
+    hospital_memberships ||--o{ membership_roles : grants
+    users ||--o{ membership_roles : grants_or_revokes
+    users ||--o{ system_admin_grants : receives_or_grants
+    user_email_addresses ||--o{ system_admin_grants : identifies
+    users ||--o{ email_change_requests : requests
+    hospital_memberships o|--o{ email_change_requests : changes_email
+    system_admin_grants o|--o{ email_change_requests : changes_email
+    hospitals ||--o{ consent_statement_versions : publishes
+    users ||--o{ consent_statement_versions : authors_or_publishes
+    consent_statement_versions ||--o{ consent_statement_translations : translates
+    hospitals o|--o{ invitations : scopes
+    users ||--o{ invitations : sends_or_accepts
+    invitations ||--o{ invitation_roles : grants
+    users ||--o{ user_sessions : opens
+    hospital_memberships o|--o{ user_sessions : selects
+    users ||--o{ password_reset_tokens : resets
+    users o|--o{ login_attempts : attempts
+    users ||--o{ two_step_recovery_codes : receives
+    hospital_memberships ||--o{ user_hospital_preferences : configures
+    hospital_memberships ||--o{ user_tags : owns
+    user_tags ||--o{ user_tag_assignments : labels
+    patients ||--o{ user_tag_assignments : receives
+    hospital_memberships ||--o{ user_hidden_patients : hides
+    patients ||--o{ user_hidden_patients : hidden_for
+    users ||--o{ user_notifications : receives
+    hospitals o|--o{ user_notifications : relates_to
+    hospitals ||--o{ patients : owns
+    users ||--o{ patients : creates_or_deletes
+    patients ||--o{ patient_photos : has
+    users ||--o{ patient_photos : uploads_or_deletes
+    patients ||--o{ patient_diagnosis_history : records
+    users ||--o{ patient_diagnosis_history : creates
+    patients ||--o{ patient_consents : has
+    consent_statement_versions ||--o{ patient_consents : records
+    users ||--o{ patient_consents : obtains_or_withdraws
+    patients ||--o{ photo_logs : has
+    users ||--o{ photo_logs : captures_or_deletes
+    photo_logs ||--o{ photos : contains
+    users ||--o{ photos : captures_or_deletes
+    photo_logs ||--o{ notes : has
+    photos o|--o{ notes : annotates
+    users ||--o{ notes : authors_or_deletes
+    notes ||--o{ note_versions : versions
+    users ||--o{ note_versions : edits
+    users o|--o{ backup_runs : starts
+    backup_runs ||--o{ backup_artifacts : contains
+    users ||--o{ backup_retention_policies : updates
+    backup_runs ||--o{ backup_notifications : notifies
+    users o|--o{ backup_notifications : receives
 ```
+
+`audit_logs` intentionally has no foreign keys so audit history survives
+deletion of the referenced records. The DBML does not define a separate
+`access_logs` table.

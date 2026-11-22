@@ -1,4 +1,5 @@
-import { PrismaClient, UserStatus, HospitalRole } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
@@ -8,120 +9,176 @@ const TERMS_VERSION = '0.4';
 type AccountData = {
   firstName: string;
   lastName: string;
-  status?: UserStatus;
+  status?: 'active' | 'disabled';
   nationalId?: string;
   medicalLicenseNumber?: string;
 };
+
+function hashIdentifier(identifier: string) {
+  return createHash('sha256').update(identifier).digest('hex');
+}
 
 async function ensureAccount(
   email: string,
   data: AccountData,
   passwordHash: string,
 ) {
-  const foundEmail = await prisma.userEmail.findFirst({
+  const foundEmail = await prisma.userEmailAddress.findFirst({
     where: { email },
-    include: { account: true },
+    include: { user: true },
   });
-  const status = data.status ?? UserStatus.ACTIVE;
   const accountData = {
-    ...data,
-    status,
+    firstName: data.firstName,
+    lastName: data.lastName,
+    status: data.status ?? 'active',
+    identityDocumentNumberHash: data.nationalId
+      ? hashIdentifier(data.nationalId)
+      : undefined,
+    medicalLicenseNumber: data.medicalLicenseNumber,
     passwordHash,
     termsVersion: TERMS_VERSION,
     termsAcceptedAt: new Date(),
   };
 
   if (foundEmail) {
-    const account = await prisma.userAccount.update({
-      where: { id: foundEmail.accountId },
+    const user = await prisma.user.update({
+      where: { id: foundEmail.userId },
       data: accountData,
     });
-    const emailRecord = await prisma.userEmail.findUniqueOrThrow({
-      where: { id: foundEmail.id },
-    });
-    return { account, emailRecord };
+    return { user, emailAddress: foundEmail };
   }
 
-  const account = await prisma.userAccount.create({ data: accountData });
-  const emailRecord = await prisma.userEmail.create({
-    data: { accountId: account.id, email },
+  const user = await prisma.user.create({ data: accountData });
+  const emailAddress = await prisma.userEmailAddress.create({
+    data: { userId: user.id, email },
   });
-  return { account, emailRecord };
+  return { user, emailAddress };
 }
 
-async function ensureEmail(accountId: string, email: string) {
-  const found = await prisma.userEmail.findFirst({ where: { email } });
-  if (found && found.accountId !== accountId) {
+async function ensureEmailAddress(userId: string, email: string) {
+  const found = await prisma.userEmailAddress.findFirst({ where: { email } });
+  if (found && found.userId !== userId) {
     throw new Error(
-      `Seed email ${email} is already assigned to another account`,
+      `Seed email ${email} is already assigned to another user`,
     );
   }
   if (found) return found;
-  return prisma.userEmail.create({ data: { accountId, email } });
+  return prisma.userEmailAddress.create({ data: { userId, email } });
 }
 
-async function ensureHospital(name: string, address: string) {
+async function ensureHospital(
+  nameEn: string,
+  address: string,
+  phoneNumber: string,
+  createdBy: string,
+) {
   const found = await prisma.hospital.findFirst({
-    where: { name, deletedAt: null },
+    where: { nameEn, status: 'active' },
   });
   if (found) return found;
-  return prisma.hospital.create({ data: { name, address } });
+  return prisma.hospital.create({
+    data: { nameEn, address, phoneNumber, createdBy },
+  });
 }
 
 async function ensurePublishedConsent(hospitalId: string, authorId: string) {
   const found = await prisma.consentStatementVersion.findUnique({
-    where: { hospitalId_versionNumber: { hospitalId, versionNumber: 1 } },
+    where: { hospitalId_versionNumber: { hospitalId, versionNumber: '1' } },
   });
   if (found) return found;
-  return prisma.consentStatementVersion.create({
+
+  const version = await prisma.consentStatementVersion.create({
     data: {
       hospitalId,
-      versionNumber: 1,
-      status: 'PUBLISHED',
-      textTh: 'ข้าพเจ้ายินยอมให้บันทึกและจัดเก็บภาพเล็บเพื่อประกอบการดูแลรักษา',
-      textEn:
-        'I consent to nail photographs being recorded and stored for my care.',
-      effectiveDate: new Date('2026-01-01T00:00:00.000Z'),
-      authorId,
+      versionNumber: '1',
+      authoredBy: authorId,
+    },
+  });
+  await prisma.consentStatementTranslation.createMany({
+    data: [
+      {
+        consentStatementVersionId: version.id,
+        languageCode: 'th',
+        statementText:
+          'ข้าพเจ้ายินยอมให้บันทึกและจัดเก็บภาพเล็บเพื่อประกอบการดูแลรักษา',
+      },
+      {
+        consentStatementVersionId: version.id,
+        languageCode: 'en',
+        statementText:
+          'I consent to nail photographs being recorded and stored for my care.',
+      },
+    ],
+  });
+  return prisma.consentStatementVersion.update({
+    where: { id: version.id },
+    data: {
+      status: 'published',
+      effectiveAt: new Date('2026-01-01T00:00:00.000Z'),
+      publishedBy: authorId,
+      publishedAt: new Date(),
     },
   });
 }
 
+async function ensureSystemAdminGrant(
+  userId: string,
+  emailAddressId: string,
+) {
+  const grant = await prisma.systemAdminGrant.findFirst({
+    where: { userId, revokedAt: null },
+  });
+  if (grant) return grant;
+  return prisma.systemAdminGrant.create({
+    data: { userId, emailAddressId, grantedBy: userId },
+  });
+}
+
 async function ensureMembership(
-  accountId: string,
+  userId: string,
   hospitalId: string,
-  userEmailId: string,
+  emailAddressId: string,
   grantorId: string,
-  roles: HospitalRole[],
+  roles: string[],
 ) {
   const membership = await prisma.hospitalMembership.upsert({
-    where: { accountId_hospitalId: { accountId, hospitalId } },
-    create: { accountId, hospitalId, userEmailId },
-    update: { userEmailId },
+    where: { userId_hospitalId: { userId, hospitalId } },
+    create: { userId, hospitalId, emailAddressId },
+    update: { emailAddressId },
   });
 
   for (const role of roles) {
-    await prisma.membershipRole.upsert({
-      where: { membershipId_role: { membershipId: membership.id, role } },
-      create: { membershipId: membership.id, role, grantedBy: grantorId },
-      update: { grantedBy: grantorId },
+    const activeRole = await prisma.membershipRole.findFirst({
+      where: { membershipId: membership.id, role, revokedAt: null },
     });
+    if (!activeRole) {
+      await prisma.membershipRole.create({
+        data: { membershipId: membership.id, role, grantedBy: grantorId },
+      });
+    }
   }
 }
 
 async function ensurePatient(
   hospitalId: string,
-  hn: string,
+  patientHn: string,
   firstName: string,
   lastName: string,
   createdBy: string,
 ) {
   const found = await prisma.patient.findFirst({
-    where: { hospitalId, hn, deletedAt: null },
+    where: { hospitalId, patientHn, status: 'active' },
   });
   if (found) return found;
   return prisma.patient.create({
-    data: { hospitalId, hn, firstName, lastName, createdBy },
+    data: {
+      hospitalId,
+      patientHn,
+      firstName,
+      lastName,
+      createdBy,
+      createdByRole: 'doctor',
+    },
   });
 }
 
@@ -136,22 +193,24 @@ async function main() {
     },
     passwordHash,
   );
-  const hospitalA = await ensureHospital('Naillog Hospital A', 'Bangkok');
-  const hospitalB = await ensureHospital('Naillog Hospital B', 'Nonthaburi');
+  const hospitalA = await ensureHospital(
+    'Naillog Hospital A',
+    'Bangkok',
+    '+6620000001',
+    sysadmin.user.id,
+  );
+  const hospitalB = await ensureHospital(
+    'Naillog Hospital B',
+    'Nonthaburi',
+    '+6620000002',
+    sysadmin.user.id,
+  );
 
   await Promise.all([
-    ensurePublishedConsent(hospitalA.id, sysadmin.account.id),
-    ensurePublishedConsent(hospitalB.id, sysadmin.account.id),
+    ensurePublishedConsent(hospitalA.id, sysadmin.user.id),
+    ensurePublishedConsent(hospitalB.id, sysadmin.user.id),
+    ensureSystemAdminGrant(sysadmin.user.id, sysadmin.emailAddress.id),
   ]);
-  await prisma.systemAdmin.upsert({
-    where: { accountId: sysadmin.account.id },
-    create: {
-      accountId: sysadmin.account.id,
-      userEmailId: sysadmin.emailRecord.id,
-      grantedBy: sysadmin.account.id,
-    },
-    update: { userEmailId: sysadmin.emailRecord.id },
-  });
 
   const adminA = await ensureAccount(
     'admin-a@naillog.test',
@@ -183,8 +242,8 @@ async function main() {
     },
     passwordHash,
   );
-  const multiEmailB = await ensureEmail(
-    multiUser.account.id,
+  const multiEmailB = await ensureEmailAddress(
+    multiUser.user.id,
     'multi-b@naillog.test',
   );
   await ensureAccount(
@@ -192,7 +251,7 @@ async function main() {
     {
       firstName: 'Disabled',
       lastName: 'User',
-      status: UserStatus.DISABLED,
+      status: 'disabled',
       nationalId: 'SEED-DISABLED-ID',
     },
     passwordHash,
@@ -200,39 +259,39 @@ async function main() {
 
   await Promise.all([
     ensureMembership(
-      adminA.account.id,
+      adminA.user.id,
       hospitalA.id,
-      adminA.emailRecord.id,
-      sysadmin.account.id,
-      [HospitalRole.HOSPITAL_ADMIN],
+      adminA.emailAddress.id,
+      sysadmin.user.id,
+      ['hospital_admin'],
     ),
     ensureMembership(
-      doctorA.account.id,
+      doctorA.user.id,
       hospitalA.id,
-      doctorA.emailRecord.id,
-      sysadmin.account.id,
-      [HospitalRole.DOCTOR],
+      doctorA.emailAddress.id,
+      sysadmin.user.id,
+      ['doctor'],
     ),
     ensureMembership(
-      staffA.account.id,
+      staffA.user.id,
       hospitalA.id,
-      staffA.emailRecord.id,
-      sysadmin.account.id,
-      [HospitalRole.HOSPITAL_STAFF],
+      staffA.emailAddress.id,
+      sysadmin.user.id,
+      ['hospital_staff'],
     ),
     ensureMembership(
-      multiUser.account.id,
+      multiUser.user.id,
       hospitalA.id,
-      multiUser.emailRecord.id,
-      sysadmin.account.id,
-      [HospitalRole.DOCTOR],
+      multiUser.emailAddress.id,
+      sysadmin.user.id,
+      ['doctor'],
     ),
     ensureMembership(
-      multiUser.account.id,
+      multiUser.user.id,
       hospitalB.id,
       multiEmailB.id,
-      sysadmin.account.id,
-      [HospitalRole.DOCTOR, HospitalRole.HOSPITAL_ADMIN],
+      sysadmin.user.id,
+      ['doctor', 'hospital_admin'],
     ),
   ]);
 
@@ -243,21 +302,21 @@ async function main() {
       'A-001',
       'Patient',
       'Alpha',
-      doctorA.account.id,
+      doctorA.user.id,
     ),
     ensurePatient(
       hospitalA.id,
       'SHARED-001',
       'Patient',
       'Shared A',
-      doctorA.account.id,
+      doctorA.user.id,
     ),
     ensurePatient(
       hospitalB.id,
       'SHARED-001',
       'Patient',
       'Shared B',
-      multiUser.account.id,
+      multiUser.user.id,
     ),
   ]);
 

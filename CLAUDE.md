@@ -16,7 +16,7 @@ Repo: https://github.com/Sanaunggithub/naillog_kmitl.git (default branch: `dev`)
 ## Tech stack
 - Frontend: Next.js (teammates)
 - Backend: NestJS (TypeScript), in `backend/`
-- Database: PostgreSQL (ORM not decided yet: Prisma or TypeORM; must use real migrations, never auto-sync)
+- Database: PostgreSQL with Prisma; use real migrations, never auto-sync
 - File storage: MinIO (store only object keys in the DB; serve photos via short-lived presigned URLs)
 - Email: SMTP (Mailpit in dev)
 - Docker + Docker Compose (db, minio, mailpit, backend, frontend)
@@ -67,7 +67,7 @@ Personal info: global fields (name, title, gender, phone, national ID/passport, 
 Auth security: lockout after 5 failures in 15 min, generic failure messages, reset links valid 30 min, password min 8 chars with letters and numbers, keep-me-logged-in up to 30 days.
 
 ## Core entities (for schema)
-`hospital`, `consent_statement_version`, `user_account`, `system_admin` (flag/table), `hospital_membership` (account, hospital, email), `membership_role`, `invitation`, `patient` (hospital_id, hn), `patient_consent`, `patient_photo_history`, `photo_log`, `photo`, `note`, `note_version`, `tag`, `user_patient_pref`, `audit_log`, `access_log`, `backup_job`.
+The professor-approved schema source is [`docs/naillog_20261119.dbml`](docs/naillog_20261119.dbml). Its entities are `hospitals`, `consent_statement_versions`, `consent_statement_translations`, `users`, `user_email_addresses`, `email_change_requests`, `system_admin_grants`, `hospital_memberships`, `membership_roles`, `invitations`, `invitation_roles`, `user_sessions`, `password_reset_tokens`, `login_attempts`, `two_step_recovery_codes`, `user_hospital_preferences`, `user_tags`, `user_tag_assignments`, `user_hidden_patients`, `user_notifications`, `patients`, `patient_photos`, `patient_diagnosis_history`, `patient_consents`, `photo_logs`, `photos`, `notes`, `note_versions`, `audit_logs`, `backup_runs`, `backup_artifacts`, `backup_retention_policies`, and `backup_notifications`.
 
 ## Git workflow
 - Branches: `main` (stable), `dev` (integration, default), `feature/*` (one per task). Never commit directly to `main` or `dev`.
@@ -103,5 +103,6 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Backend project skeleton created in `backend/` with Prisma and a database-aware health endpoint
 - [ ] Issue 1 created in GitHub
 - [x] Issue 2 database schema, initial migration, idempotent development seed, and schema acceptance tests implemented
+- [x] Issue 13 schema, initial migration, seed, acceptance tests, and ER diagram aligned with the professor-approved DBML
 - [x] ORM choice: Prisma
 - [ ] Docker Compose services for PostgreSQL, MinIO, and backend

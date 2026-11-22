@@ -1,0 +1,946 @@
+// NailLog Database Design — revised
+// DBML for dbdiagram.io
+// Database: PostgreSQL 15+
+// Architecture: Shared database, shared tables, multi-hospital SaaS
+// Version: 2 — review of the initial logical design against the User Functional
+//          Requirements v0.4 (Sections 3.2, 4, 10 and the BR-xx business rules).
+//
+// Changes from version 1 are marked in this file:
+//   [NEW]     table or column added
+//   [CHANGED] type, nullability, index or meaning changed
+//   [REMOVED] noted where something from version 1 was dropped
+//
+// IMPORTANT DESIGN NOTES
+// 1. Hospital-owned data is tenant-scoped by hospital_id.
+// 2. Enforce tenant isolation in backend authorization AND PostgreSQL RLS
+//    (NFR: every patient-data query restricted to the current hospital on the server side).
+// 3. [CHANGED] Composite tenant-safe foreign keys are now declared below
+//    (e.g. photo_logs.(hospital_id, patient_id) > patients.(hospital_id, id)).
+//    Each referenced table has UNIQUE (hospital_id, id) to support them.
+// 4. Partial unique indexes, CHECK constraints, immutability triggers and RLS
+//    policies are listed in each table's Note and must be written in migrations;
+//    DBML cannot express them.
+// 5. Store image binaries in private object storage, not PostgreSQL. Store object keys here.
+// 6. All timestamps are timestamptz stored in UTC (BR-16).
+// 7. [NEW] Use the citext extension for email addresses so uniqueness is case-insensitive
+//    in the database, not only in application code.
+// 8. [NEW] Use pg_trgm GIN indexes for search (FR-SRCH: partial-match search over names,
+//    HN, contact fields, diagnosis, tags and note text within 2 s at 10,000 patients /
+//    100,000 notes). They are listed in table notes because DBML cannot declare GIN.
+//
+// ENUM-LIKE VALUES (enforce with PostgreSQL enums or CHECK constraints):
+// hospital_status: active, deleted
+// user_status: active, disabled
+// membership_status: active, suspended, revoked
+// membership_role: hospital_admin, hospital_staff, doctor
+// invitation_role: hospital_admin, hospital_staff, doctor, system_admin
+// invitation_status: pending, accepted, expired, revoked
+// consent_version_status: draft, published, superseded
+// patient_consent_status: pending, valid, withdrawn, superseded            [NEW in list]
+// consent_signer_role: patient, legal_representative                       [NEW]
+// patient_status: active, deleted
+// gender (user and patient): male, female, other                           [NEW]
+// identity_document_type: thai_national_id, passport                       [NEW]
+// photo_area: left_hand, right_hand, left_foot, right_foot                 [NEW]
+// photo_digit: 1..5 (smallint)                                             [CHANGED]
+// imaging_mode: clinical, dermoscope                                       [NEW]
+// photo_source: camera, gallery
+// upload_status: uploading, uploaded, failed                               [NEW]
+// record_status: active, deleted
+// tag_color: orange, red, yellow, green, teal, blue, purple, grey          [NEW]
+// session_interface: app, hospital_admin_web, system_admin_web             [NEW]
+// audit action: created, updated, soft_deleted, restored, role_added,
+//               role_removed, invitation_sent, invitation_accepted, login,
+//               login_failed, login_locked, logout, password_changed,
+//               password_reset, account_disabled, account_enabled,
+//               switched_hospital, switched_role, consent_recorded,
+//               consent_withdrawn, exported, printed, backup_started,
+//               backup_completed, backup_failed, etc.                      [CHANGED]
+
+// -----------------------------------------------------------------------------
+// 1. HOSPITAL MANAGEMENT
+// -----------------------------------------------------------------------------
+
+Table hospitals {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name_en varchar(120) [not null]
+  address varchar(300) [not null]
+  phone_number varchar(32) [not null, note: 'E.164 format; validate and normalize in application']
+  status varchar(20) [not null, default: 'active', note: 'active or deleted']
+  deleted_by uuid
+  deleted_at timestamptz
+  created_by uuid [note: '[NEW] System admin who created the hospital']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  Hospital tenant.
+  - Partial unique index: lower(name_en) WHERE status = 'active'.
+  - CHECK: (status = 'deleted') = (deleted_at IS NOT NULL AND deleted_by IS NOT NULL).
+  '''
+}
+
+Table consent_statement_versions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  version_number varchar(30) [not null]
+  status varchar(20) [not null, default: 'draft', note: 'draft, published, superseded']
+  effective_at timestamptz
+  authored_by uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  published_by uuid [note: '[NEW] Who published this version']
+  published_at timestamptz
+  superseded_at timestamptz
+
+  Note: '''
+  - Partial unique index: (hospital_id) WHERE status = 'published' (one current version per hospital).
+  - Trigger: once published, the row and its translations cannot be updated or deleted
+    (only status -> superseded and superseded_at may change).
+  - Publication must check that both th and en translations exist (Section 10.1).
+  '''
+  Indexes {
+    (hospital_id, version_number) [unique]
+    (hospital_id, id) [unique, note: '[NEW] Target for composite tenant FK']
+    (hospital_id, status)
+  }
+}
+
+Table consent_statement_translations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  consent_statement_version_id uuid [not null]
+  language_code varchar(5) [not null, note: 'th or en']
+  statement_text text [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (consent_statement_version_id, language_code) [unique]
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 2. GLOBAL USER ACCOUNTS, IDENTIFIERS AND ACCESS CONTROL
+// -----------------------------------------------------------------------------
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  // [REMOVED] email: there is no global account email in the requirements.
+  //           Every login email lives in user_email_addresses (BR-04, FR-PI-03).
+  password_hash varchar(255) [not null]
+  title varchar(40) [note: '[NEW] Optional, doctors only (e.g. Dr., Assoc. Prof.)']
+  first_name varchar(60) [not null, note: '[CHANGED] Required for every role (Section 3.2)']
+  last_name varchar(60) [not null, note: '[CHANGED] Required for every role (Section 3.2)']
+  gender varchar(10) [note: '[NEW] male, female, other; optional for staff and doctors']
+  phone_number varchar(32) [note: '[NEW] E.164; optional for all roles']
+  identity_document_type varchar(20) [note: '[NEW] thai_national_id or passport']
+  identity_document_number_encrypted bytea [note: '[NEW] Encrypted at rest (PDPA); never returned in lists']
+  identity_document_number_hash varchar(64) [note: '[NEW] Keyed hash (HMAC) of the normalized number, used for login lookup and uniqueness']
+  medical_license_number varchar(30) [note: '[NEW] Doctors only; letters and digits; normalized upper case']
+  status varchar(20) [not null, default: 'active', note: 'active or disabled']
+  disabled_by uuid [note: '[NEW]']
+  disabled_at timestamptz [note: '[NEW]']
+  password_changed_at timestamptz [note: '[NEW] Sessions issued before this are invalid (FR-AUTH)']
+  two_step_enabled boolean [not null, default: false]
+  two_step_method varchar(30) [note: 'authenticator_app or sms']
+  two_step_secret_encrypted text [note: 'Encrypted secret or reference to secure credential storage; never store plaintext']
+  terms_version varchar(30)
+  terms_accepted_at timestamptz
+  time_zone varchar(64) [not null, default: 'Asia/Bangkok', note: '[NEW] Display time zone (BR-16)']
+  last_login_at timestamptz [note: '[NEW] Shown on the admin Users pages']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  Global personal account (one per person, BR-04).
+  BR-05 uniqueness among ACTIVE users only (disabled users release their identifiers):
+  - Partial unique index: (identity_document_number_hash) WHERE status = 'active' AND identity_document_number_hash IS NOT NULL
+  - Partial unique index: upper(medical_license_number) WHERE status = 'active' AND medical_license_number IS NOT NULL
+  Re-enabling a user must re-check these and the email rule, and fail on conflict (FR-SAU).
+  [REMOVED] preferred_language: language is a per-hospital preference (Section 10.2).
+  '''
+}
+
+Table user_email_addresses {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  email citext [not null]
+  verified_at timestamptz [note: 'Set when the confirmation link is used (FR-PI-07)']
+  is_user_active boolean [not null, default: true, note: 'Copy of users.status = active, maintained by trigger so the partial index below can use it']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  [NEW] Every email address an account can log in with. Memberships and the system admin
+  grant point here, so the same address can serve several hospitals for the same user
+  (BR-04) while BR-05 is enforced across ALL hospitals:
+  - Unique index: (user_id, email)
+  - Partial unique index: (email) WHERE is_user_active  -> no two active users share an address
+  An address no longer referenced by any membership or grant can be deleted.
+  '''
+  Indexes {
+    (user_id, email) [unique]
+    (user_id, id) [unique, note: 'Target for composite FKs from memberships and admin grants']
+    email
+  }
+}
+
+Table email_change_requests {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  membership_id uuid [note: 'Set when changing the email for one hospital']
+  system_admin_grant_id uuid [note: 'Set when changing the system admin email']
+  new_email citext [not null]
+  token_hash varchar(255) [not null, unique]
+  requested_by uuid [not null, note: 'The user, or the admin who made the change']
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null]
+  confirmed_at timestamptz
+  cancelled_at timestamptz
+
+  Note: '[NEW] Pending email changes awaiting confirmation by link (FR-PI-07). CHECK: exactly one of membership_id / system_admin_grant_id is set.'
+}
+
+Table system_admin_grants {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  email_address_id uuid [not null, note: '[CHANGED] Was system_admin_email varchar; now references user_email_addresses']
+  granted_by uuid [note: '[CHANGED] Nullable only for the bootstrap admin created by deployment']
+  granted_at timestamptz [not null, default: `now()`]
+  revoked_by uuid
+  revoked_at timestamptz
+  // [REMOVED] is_active: duplicated revoked_at and could disagree with it.
+
+  Note: '''
+  - Partial unique index: (user_id) WHERE revoked_at IS NULL.
+  - BR-03: application transaction must refuse to revoke the last active grant.
+  - Composite FK (user_id, email_address_id) ensures the address belongs to this user.
+  '''
+  Indexes {
+    (user_id, revoked_at)
+    (user_id, email_address_id)
+  }
+}
+
+Table hospital_memberships {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  hospital_id uuid [not null]
+  email_address_id uuid [not null, note: '[CHANGED] Was hospital_email varchar; now references user_email_addresses']
+  status varchar(20) [not null, default: 'active', note: 'active, suspended, revoked']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  Connects one global account to one hospital, with the email used there.
+  [REMOVED] unique (hospital_id, hospital_email): superseded by the global BR-05 rule on user_email_addresses.
+  Hospital admins may read only the email_address_id of memberships at their own hospital (RLS).
+  '''
+  Indexes {
+    (user_id, hospital_id) [unique]
+    (hospital_id, status)
+    (user_id, email_address_id)
+  }
+}
+
+Table membership_roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  membership_id uuid [not null]
+  role varchar(30) [not null, note: 'hospital_admin, hospital_staff, doctor']
+  granted_by uuid [not null]
+  granted_at timestamptz [not null, default: `now()`]
+  revoked_by uuid
+  revoked_at timestamptz
+  // [REMOVED] is_active: duplicated revoked_at.
+
+  Note: '''
+  Role grant history.
+  - [CHANGED] Partial unique index: (membership_id, role) WHERE revoked_at IS NULL.
+  - BR-03: refuse to revoke the last active hospital_admin of an active hospital.
+  - Granting doctor/staff/admin must check the Section 3.2 required fields for that role.
+  '''
+  Indexes {
+    (membership_id, role, revoked_at)
+  }
+}
+
+Table invitations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [note: 'NULL for system-admin invitations']
+  email citext [not null, note: '[CHANGED] citext']
+  sender_user_id uuid [not null]
+  message text
+  token_hash varchar(255) [not null, unique, note: 'Store only a cryptographic hash of the invitation token']
+  status varchar(20) [not null, default: 'pending', note: 'pending, accepted, expired, revoked']
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null, note: 'created_at + 7 days (FR-INV)']
+  accepted_at timestamptz
+  accepted_by uuid
+  revoked_at timestamptz
+  revoked_by uuid
+
+  Note: '''
+  - [NEW] Partial unique index: (coalesce(hospital_id, nil-uuid), email) WHERE status = 'pending' (no duplicate open invitations).
+  - CHECK: expires_at > created_at.
+  - Treat pending rows with expires_at < now() as expired when read; a job may set status = expired.
+  '''
+  Indexes {
+    (hospital_id, email, status)
+    (email, status)
+  }
+}
+
+Table invitation_roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  invitation_id uuid [not null]
+  role varchar(30) [not null, note: 'hospital_admin, hospital_staff, doctor, or system_admin']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'Trigger/application: system_admin only when invitations.hospital_id IS NULL; hospital roles only when it is NOT NULL.'
+  Indexes {
+    (invitation_id, role) [unique]
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 3. AUTHENTICATION AND SESSIONS  [NEW SECTION]
+// -----------------------------------------------------------------------------
+
+Table user_sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  interface varchar(30) [not null, note: 'app, hospital_admin_web, system_admin_web']
+  refresh_token_hash varchar(255) [not null, unique]
+  keep_logged_in boolean [not null, default: false]
+  current_hospital_id uuid [note: 'Hospital the user is working in (NULL in system admin web)']
+  current_role varchar(30) [note: 'Role the user is working as; copied into audit_logs.role_at_time']
+  device_label varchar(255) [note: 'Device and browser shown in the active-sessions list']
+  ip_address inet
+  created_at timestamptz [not null, default: `now()`]
+  last_active_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null, note: 'At most created_at + 30 days (FR-AUTH)']
+  revoked_at timestamptz
+  revoked_reason varchar(40) [note: 'logout, logout_other_sessions, password_changed, password_reset, account_disabled, roles_changed']
+
+  Note: '''
+  [NEW] Supports Keep me logged in, the 30-day limit, "see active sessions and log out others",
+  forced logout on password change / disable / role change, and hospital-and-role switching.
+  CHECK: (current_hospital_id IS NULL) = (current_role IS NULL).
+  '''
+  Indexes {
+    (user_id, revoked_at)
+    (expires_at)
+  }
+}
+
+Table password_reset_tokens {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  token_hash varchar(255) [not null, unique]
+  sent_to citext [not null, note: 'Address the link was sent to']
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null, note: 'created_at + 30 minutes']
+  used_at timestamptz
+  requested_ip inet
+
+  Note: '[NEW] Single-use reset links (FR-AUTH). Using one revokes all other sessions of the user.'
+  Indexes {
+    (user_id, created_at)
+  }
+}
+
+Table login_attempts {
+  id bigint [pk, increment]
+  user_id uuid [note: 'NULL when the identifier matched no account']
+  identifier_hash varchar(64) [not null, note: 'Keyed hash of the typed identifier; never store it in clear']
+  interface varchar(30) [not null]
+  succeeded boolean [not null]
+  attempted_at timestamptz [not null, default: `now()`]
+  ip_address inet
+
+  Note: '[NEW] Drives the lockout rule (5 failures in 15 minutes -> 15-minute lock and email). Short retention (e.g. 90 days); successful/failed logins are also written to audit_logs.'
+  Indexes {
+    (user_id, attempted_at)
+    (identifier_hash, attempted_at)
+  }
+}
+
+Table two_step_recovery_codes {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  code_hash varchar(255) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  used_at timestamptz
+
+  Note: '[NEW] Resolves item M. Generated when two-step verification is turned on.'
+  Indexes {
+    (user_id, used_at)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 4. USER PREFERENCES PER HOSPITAL
+// -----------------------------------------------------------------------------
+
+Table user_hospital_preferences {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  hospital_id uuid [not null]
+  language varchar(5) [note: 'th or en']
+  default_imaging_mode varchar(30) [note: 'clinical or dermoscope']
+  gallery_sort_order varchar(30) [note: 'newest_first or oldest_first']
+  notification_settings jsonb [not null, default: '{}']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Note: '[CHANGED] Composite FK (user_id, hospital_id) -> hospital_memberships so preferences only exist where the user is a member.'
+  Indexes {
+    (user_id, hospital_id) [unique]
+  }
+}
+
+Table user_tags {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  hospital_id uuid [not null]
+  tag_name varchar(30) [not null, note: '[CHANGED] 30 characters (FR-TAG), was 80']
+  color varchar(20) [not null, note: '[NEW] One of the tag_color values']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`, note: '[NEW] Tags can be renamed and recoloured']
+
+  Note: '''
+  Personal tag of one user at one hospital (BR-06). Tags are hard-deleted (they are personal
+  preferences, not records); deleting cascades to user_tag_assignments and is audited.
+  - [CHANGED] Unique index: (user_id, hospital_id, lower(tag_name)) — case-insensitive.
+  - Composite FK (user_id, hospital_id) -> hospital_memberships.
+  '''
+  Indexes {
+    (user_id, hospital_id, tag_name) [unique]
+    (id, user_id, hospital_id) [unique, note: 'Target for composite FK from assignments']
+  }
+}
+
+Table user_tag_assignments {
+  tag_id uuid [not null]
+  user_id uuid [not null, note: 'Denormalized from the tag so RLS and the composite FK can check ownership']
+  hospital_id uuid [not null]
+  patient_id uuid [not null]
+  assigned_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  [NEW] Which of the user's tags are on which patient. Version 1 had no link between a tag
+  and a patient. Section 10.2 "tags and assignments" refers to this table.
+  - Composite FK (tag_id, user_id, hospital_id) -> user_tags  (ON DELETE CASCADE)
+  - Composite FK (hospital_id, patient_id) -> patients        (tag and patient in the same hospital)
+  '''
+  Indexes {
+    (tag_id, patient_id) [pk]
+    (user_id, hospital_id, patient_id)
+  }
+}
+
+// [REMOVED] user_patient_assignments — the requirements do not assign patients to users.
+// "Added by me" is patients.created_by. If a care-team feature is wanted later, add it
+// as a requirement first.
+
+Table user_hidden_patients {
+  user_id uuid [not null]
+  hospital_id uuid [not null]
+  patient_id uuid [not null]
+  hidden_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  Unhide = delete the row (audited). [CHANGED] Natural primary key instead of a surrogate id.
+  - Composite FK (user_id, hospital_id) -> hospital_memberships
+  - Composite FK (hospital_id, patient_id) -> patients
+  '''
+  Indexes {
+    (user_id, patient_id) [pk]
+    (user_id, hospital_id)
+  }
+}
+
+Table user_notifications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  hospital_id uuid [note: 'Hospital the event relates to, if any']
+  type varchar(40) [not null, note: 'role_granted, role_removed, personal_info_changed, account_disabled, account_enabled, ...']
+  payload jsonb [not null, default: '{}', note: 'Must not contain patient names or photos (FR-NOT)']
+  created_at timestamptz [not null, default: `now()`]
+  read_at timestamptz
+  emailed_at timestamptz
+
+  Note: '[NEW] In-app notifications (Section 4.15).'
+  Indexes {
+    (user_id, read_at, created_at)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 5. PATIENT MANAGEMENT
+// -----------------------------------------------------------------------------
+
+Table patients {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  patient_hn varchar(20) [not null, note: 'Letters, digits and hyphen only; unique within hospital']
+  first_name varchar(60) [not null]
+  last_name varchar(60) [not null]
+  gender varchar(10) [note: '[CHANGED] male, female, other']
+  date_of_birth date
+  nationality char(2) [note: '[CHANGED] ISO 3166-1 alpha-2 code (searchable list, default TH)']
+  mobile_phone varchar(32)
+  email citext
+  status varchar(20) [not null, default: 'active', note: 'active or deleted']
+  created_by uuid [not null]
+  created_by_role varchar(30) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_by uuid
+  deleted_at timestamptz
+  deletion_reason text
+
+  Note: '''
+  Hospital is fixed at creation (trigger: hospital_id immutable).
+  - CHECK: patient_hn ~ '^[A-Za-z0-9-]{1,20}$'
+  - CHECK: date_of_birth <= current_date
+  - [CHANGED] Unique index on (hospital_id, upper(patient_hn)) so "hn-1" and "HN-1" cannot coexist.
+  - [NEW] GIN trigram indexes: (first_name || ' ' || last_name), patient_hn, mobile_phone, email.
+  '''
+  Indexes {
+    (hospital_id, patient_hn) [unique]
+    (hospital_id, id) [unique, note: '[NEW] Target for composite tenant FKs']
+    (hospital_id, status)
+    (hospital_id, last_name, first_name)
+    (hospital_id, created_by) [note: '[NEW] "Added by me" filter']
+  }
+}
+
+Table patient_photos {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  patient_id uuid [not null]
+  file_key varchar(500) [not null, note: 'Private object-storage key; not a public URL']
+  content_type varchar(100)
+  file_size_bytes bigint
+  width_pixels integer
+  height_pixels integer
+  is_current boolean [not null, default: false]
+  uploaded_by uuid [not null]
+  uploaded_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+  deleted_by uuid
+
+  Note: 'Partial unique index: (patient_id) WHERE is_current AND deleted_at IS NULL. Composite FK (hospital_id, patient_id) -> patients.'
+  Indexes {
+    (hospital_id, patient_id)
+  }
+}
+
+Table patient_diagnosis_history {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  patient_id uuid [not null]
+  diagnosis_label varchar(100) [not null]
+  created_by uuid [not null]
+  created_by_role varchar(30) [not null, note: '[NEW] BR-14: role recorded with every action']
+  created_at timestamptz [not null, default: `now()`]
+  ended_at timestamptz
+  superseded_by uuid
+
+  Note: '''
+  Append a new row when the label changes; set ended_at and superseded_by on the old row.
+  - [NEW] Partial unique index: (patient_id) WHERE ended_at IS NULL (one current label).
+  - [NEW] GIN trigram index on diagnosis_label (search).
+  - Clearing the label = set ended_at with no new row.
+  '''
+  Indexes {
+    (hospital_id, patient_id, created_at)
+  }
+}
+
+Table patient_consents {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  patient_id uuid [not null]
+  consent_statement_version_id uuid [not null]
+  language_code varchar(5) [not null]
+  exact_statement_text text [not null, note: 'Immutable snapshot of the exact text shown to the patient']
+  statement_text_sha256 char(64) [not null, note: '[NEW] Hash of the snapshot, for integrity checks']
+  signature_file_key varchar(500) [note: '[CHANGED] Required when status is valid: Accept is disabled until a signature is drawn (FR-CON)']
+  signer_name varchar(120) [not null]
+  signer_role varchar(30) [not null, note: '[CHANGED] patient or legal_representative']
+  signer_relationship varchar(80) [note: '[NEW] Relationship to the patient when a legal representative signs']
+  obtained_by uuid [not null]
+  obtained_by_role varchar(30) [not null]
+  consented_at timestamptz [not null]
+  status varchar(20) [not null, default: 'valid', note: 'pending, valid, withdrawn, superseded']
+  withdrawal_reason text
+  withdrawn_at timestamptz
+  withdrawn_by uuid
+  withdrawn_by_role varchar(30) [note: '[NEW] BR-14']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  Keep the snapshot even if the hospital later publishes a new version. Row is immutable
+  except for the withdrawal/superseded fields (trigger).
+  - [NEW] Partial unique index: (patient_id) WHERE status = 'valid'   (one valid consent, BR-10)
+  - [NEW] CHECK: status <> 'valid' OR signature_file_key IS NOT NULL
+  - [NEW] CHECK: signer_role = 'patient' OR signer_relationship IS NOT NULL
+  - [NEW] CHECK: (status = 'withdrawn') = (withdrawn_at IS NOT NULL)
+  - Composite FKs: (hospital_id, patient_id) -> patients;
+    (hospital_id, consent_statement_version_id) -> consent_statement_versions (same hospital).
+  '''
+  Indexes {
+    (hospital_id, patient_id, consented_at)
+    (consent_statement_version_id)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 6. PHOTO LOG, PHOTOS AND NOTES
+// -----------------------------------------------------------------------------
+
+Table photo_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  patient_id uuid [not null]
+  captured_at timestamptz [not null]
+  captured_by uuid [not null]
+  captured_by_role varchar(30) [not null]
+  client_session_id uuid [note: '[NEW] Capture-session id generated on the device; makes Done idempotent on retry']
+  status varchar(20) [not null, default: 'active', note: 'active or deleted']
+  deleted_by uuid
+  deleted_at timestamptz
+  deletion_reason text
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  - Composite FK (hospital_id, patient_id) -> patients.
+  - Application/trigger: creating a log requires a valid consent for the patient (BR-10).
+  '''
+  Indexes {
+    (hospital_id, patient_id, captured_at)
+    (hospital_id, status)
+    (hospital_id, id) [unique, note: '[NEW] Target for composite tenant FKs']
+    (hospital_id, patient_id, id) [unique, note: '[NEW] Lets photos carry patient_id safely']
+    (captured_by, client_session_id) [unique, note: '[NEW] Idempotent upload']
+  }
+}
+
+Table photos {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  patient_id uuid [not null, note: '[NEW] BR-11 labels every photo with the patient; also lets the gallery query by patient + position without joining logs']
+  photo_log_id uuid [not null]
+  area varchar(20) [not null, note: '[CHANGED] left_hand, right_hand, left_foot, right_foot']
+  digit smallint [not null, note: '[CHANGED] 1..5 and NOT NULL — every capture has a digit']
+  mode varchar(20) [not null, note: '[CHANGED] clinical or dermoscope']
+  taken_at timestamptz [not null]
+  source varchar(20) [not null, note: 'camera or gallery']
+  captured_by uuid [not null]
+  captured_by_role varchar(30) [not null]
+  device_type varchar(100)
+  client_photo_id uuid [note: '[NEW] Id generated on the device for idempotent upload']
+  upload_status varchar(20) [not null, default: 'uploaded', note: '[NEW] uploading, uploaded, failed (Upload activity screen)']
+  original_file_key varchar(500) [not null]
+  display_file_key varchar(500) [note: '[NEW] Rendered copy with crop and rotation applied']
+  thumbnail_file_key varchar(500) [note: '[NEW] Small image for galleries and thumbnails']
+  content_type varchar(100)
+  file_size_bytes bigint
+  original_width_pixels integer
+  original_height_pixels integer
+  crop_settings jsonb [note: '{x, y, width, height} in original pixels']
+  rotation_degrees smallint [not null, default: 0]
+  status varchar(20) [not null, default: 'active', note: 'active or deleted']
+  deleted_by uuid
+  deleted_at timestamptz
+  deletion_reason text
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+  Image binaries live in private object storage.
+  - [NEW] CHECK: digit BETWEEN 1 AND 5; rotation_degrees IN (0, 90, 180, 270);
+          file_size_bytes >= 0; widths and heights > 0.
+  - [NEW] Composite FK (hospital_id, patient_id, photo_log_id) -> photo_logs (hospital_id, patient_id, id).
+  '''
+  Indexes {
+    (hospital_id, photo_log_id)
+    (hospital_id, status)
+    (hospital_id, patient_id, area, digit, mode, taken_at) [note: '[NEW] Gallery: one position over time']
+    (photo_log_id, id) [unique, note: '[NEW] Target for notes composite FK']
+    (captured_by, client_photo_id) [unique, note: '[NEW] Idempotent upload']
+  }
+}
+
+Table notes {
+  id uuid [pk, default: `gen_random_uuid()`]
+  hospital_id uuid [not null]
+  photo_log_id uuid [not null]
+  photo_id uuid [note: 'Optional: note can belong to a photo log or a specific photo']
+  author_id uuid [not null]
+  author_role varchar(30) [not null]
+  current_text text [not null]
+  status varchar(20) [not null, default: 'active', note: 'active or deleted']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_by uuid
+  deleted_at timestamptz
+
+  Note: '''
+  current_text mirrors the latest note_versions row; the first version is written on creation.
+  - [NEW] Composite FK (hospital_id, photo_log_id) -> photo_logs.
+  - [NEW] Composite FK (photo_log_id, photo_id) -> photos (photo_log_id, id): a note's photo must be in the same log.
+  - [NEW] GIN trigram (or full-text) index on current_text for search.
+  '''
+  Indexes {
+    (hospital_id, photo_log_id)
+    (photo_id)
+    (hospital_id, author_id) [note: '[NEW] Search filter by note author']
+  }
+}
+
+Table note_versions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  note_id uuid [not null]
+  version_number integer [not null, note: '[NEW] 1 = original text']
+  text_content text [not null]
+  edited_by uuid [not null]
+  editor_role varchar(30) [not null]
+  edited_at timestamptz [not null, default: `now()`]
+
+  Note: 'Append-only (no UPDATE/DELETE grants).'
+  Indexes {
+    (note_id, version_number) [unique]
+    (note_id, edited_at)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 7. AUDIT LOG
+// -----------------------------------------------------------------------------
+
+Table audit_logs {
+  id bigint [pk, increment, note: '[CHANGED] bigint identity: cheaper, naturally ordered, works with partitioning']
+  occurred_at timestamptz [not null, default: `now()`, note: 'UTC timestamp; retain precision to at least seconds']
+  user_id uuid [note: 'NULL only for explicitly supported system-generated events']
+  role_at_time varchar(30)
+  hospital_id uuid [note: 'NULL for system-level actions without hospital context']
+  session_id uuid [note: '[NEW] Links an action to the session (and so the device and IP)']
+  action varchar(60) [not null]
+  item_type varchar(40) [not null]
+  item_id uuid
+  patient_id uuid [note: 'Set when the audited action relates to a patient']
+  changes jsonb [note: 'Field names with old and new values; redact secrets (password hashes, ID numbers)']
+  interface varchar(40) [not null, note: 'app, hospital_admin_web, system_admin_web']
+  device varchar(255)
+  ip_address inet
+
+  Note: '''
+  Append-only audit trail (BR-09): REVOKE UPDATE, DELETE; consider partitioning by month on occurred_at.
+  [CHANGED] No foreign keys from this table: an audit row must survive anything that
+  happens to the referenced row, and FKs on a large partitioned table are costly.
+  Store ids only and validate in the application.
+  '''
+  Indexes {
+    (occurred_at)
+    (hospital_id, occurred_at)
+    (user_id, occurred_at)
+    (item_type, item_id)
+    (patient_id, occurred_at)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 8. BACKUP MANAGEMENT
+// -----------------------------------------------------------------------------
+
+Table backup_runs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  backup_type varchar(30) [not null, note: 'full, database, photo_storage']
+  trigger_type varchar(20) [not null, note: 'scheduled or on_demand']
+  retention_class varchar(20) [not null, note: 'daily or monthly; determines which retention policy applies']
+  status varchar(20) [not null, default: 'queued', note: 'queued, running, completed, failed, partially_failed, cancelled']
+  started_by uuid [note: 'NULL for automatically scheduled backups; user ID for on-demand backups']
+  started_at timestamptz
+  completed_at timestamptz
+  total_size_bytes bigint [note: 'Total size of successful backup artifacts; may be partial if the run failed']
+  error_summary text
+  expires_at timestamptz [note: '[NEW] When retention cleanup may remove this run']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'CHECK: trigger_type = scheduled OR started_by IS NOT NULL.'
+  Indexes {
+    (started_at)
+    (status, started_at)
+    (trigger_type, started_at)
+    (retention_class, started_at)
+  }
+}
+
+Table backup_artifacts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  backup_run_id uuid [not null]
+  component varchar(30) [not null, note: 'database or photo_storage']
+  status varchar(20) [not null, note: 'pending, running, completed, failed']
+  storage_provider varchar(40)
+  storage_location text [note: 'Private object-storage key/path; never expose publicly']
+  size_bytes bigint
+  checksum varchar(128) [note: 'Optional integrity checksum, e.g. SHA-256']
+  started_at timestamptz
+  completed_at timestamptz
+  error_summary text
+
+  Indexes {
+    (backup_run_id, component) [unique]
+    (component, status)
+  }
+}
+
+Table backup_retention_policies {
+  id uuid [pk, default: `gen_random_uuid()`]
+  retention_class varchar(20) [not null, note: 'daily or monthly']
+  keep_count int [not null, note: 'CHECK keep_count > 0']
+  enabled boolean [not null, default: true]
+  updated_by uuid [not null]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (retention_class) [unique]
+  }
+}
+
+Table backup_notifications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  backup_run_id uuid [not null]
+  notification_type varchar(40) [not null, default: 'backup_failed']
+  recipient_user_id uuid [note: '[NEW] System admin the email was sent to']
+  recipient_email citext [not null]
+  status varchar(20) [not null, default: 'pending', note: 'pending, sent, failed']
+  sent_at timestamptz
+  error_summary text
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (backup_run_id, created_at)
+    (status, created_at)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// RELATIONSHIPS
+// -----------------------------------------------------------------------------
+
+// Hospital management
+Ref: hospitals.deleted_by > users.id            // [NEW] missing in v1
+Ref: hospitals.created_by > users.id            // [NEW]
+Ref: consent_statement_versions.hospital_id > hospitals.id
+Ref: consent_statement_versions.authored_by > users.id
+Ref: consent_statement_versions.published_by > users.id   // [NEW]
+Ref: consent_statement_translations.consent_statement_version_id > consent_statement_versions.id [delete: restrict]
+
+// Accounts, identifiers and admin roles
+Ref: users.disabled_by > users.id               // [NEW]
+Ref: user_email_addresses.user_id > users.id    // [NEW]
+Ref: email_change_requests.user_id > users.id
+Ref: email_change_requests.membership_id > hospital_memberships.id
+Ref: email_change_requests.system_admin_grant_id > system_admin_grants.id
+Ref: email_change_requests.requested_by > users.id
+Ref: system_admin_grants.user_id > users.id
+Ref: system_admin_grants.(user_id, email_address_id) > user_email_addresses.(user_id, id)   // [NEW] address belongs to this user
+Ref: system_admin_grants.granted_by > users.id
+Ref: system_admin_grants.revoked_by > users.id
+
+// Hospital memberships and role history
+Ref: hospital_memberships.user_id > users.id
+Ref: hospital_memberships.hospital_id > hospitals.id
+Ref: hospital_memberships.(user_id, email_address_id) > user_email_addresses.(user_id, id) // [NEW]
+Ref: membership_roles.membership_id > hospital_memberships.id
+Ref: membership_roles.granted_by > users.id
+Ref: membership_roles.revoked_by > users.id
+
+// Invitations
+Ref: invitations.hospital_id > hospitals.id
+Ref: invitations.sender_user_id > users.id
+Ref: invitations.accepted_by > users.id
+Ref: invitations.revoked_by > users.id
+Ref: invitation_roles.invitation_id > invitations.id [delete: cascade]
+
+// Authentication and sessions  [NEW]
+Ref: user_sessions.user_id > users.id
+Ref: user_sessions.(user_id, current_hospital_id) > hospital_memberships.(user_id, hospital_id)
+Ref: password_reset_tokens.user_id > users.id
+Ref: login_attempts.user_id > users.id
+Ref: two_step_recovery_codes.user_id > users.id [delete: cascade]
+
+// User preferences — [CHANGED] composite FKs to memberships
+Ref: user_hospital_preferences.(user_id, hospital_id) > hospital_memberships.(user_id, hospital_id)
+Ref: user_tags.(user_id, hospital_id) > hospital_memberships.(user_id, hospital_id)
+Ref: user_tag_assignments.(tag_id, user_id, hospital_id) > user_tags.(id, user_id, hospital_id) [delete: cascade]
+Ref: user_tag_assignments.(hospital_id, patient_id) > patients.(hospital_id, id)
+Ref: user_hidden_patients.(user_id, hospital_id) > hospital_memberships.(user_id, hospital_id)
+Ref: user_hidden_patients.(hospital_id, patient_id) > patients.(hospital_id, id)
+Ref: user_notifications.user_id > users.id
+Ref: user_notifications.hospital_id > hospitals.id
+
+// Patients and patient history — [CHANGED] tenant-safe composite FKs
+Ref: patients.hospital_id > hospitals.id
+Ref: patients.created_by > users.id
+Ref: patients.deleted_by > users.id
+Ref: patient_photos.(hospital_id, patient_id) > patients.(hospital_id, id)
+Ref: patient_photos.uploaded_by > users.id
+Ref: patient_photos.deleted_by > users.id
+Ref: patient_diagnosis_history.(hospital_id, patient_id) > patients.(hospital_id, id)
+Ref: patient_diagnosis_history.created_by > users.id
+Ref: patient_diagnosis_history.superseded_by > patient_diagnosis_history.id
+Ref: patient_consents.(hospital_id, patient_id) > patients.(hospital_id, id)
+Ref: patient_consents.(hospital_id, consent_statement_version_id) > consent_statement_versions.(hospital_id, id)
+Ref: patient_consents.obtained_by > users.id
+Ref: patient_consents.withdrawn_by > users.id
+
+// Photo logs, photos, notes and note history — [CHANGED] tenant-safe composite FKs
+Ref: photo_logs.(hospital_id, patient_id) > patients.(hospital_id, id)
+Ref: photo_logs.captured_by > users.id
+Ref: photo_logs.deleted_by > users.id
+Ref: photos.(hospital_id, patient_id, photo_log_id) > photo_logs.(hospital_id, patient_id, id)
+Ref: photos.captured_by > users.id
+Ref: photos.deleted_by > users.id
+Ref: notes.(hospital_id, photo_log_id) > photo_logs.(hospital_id, id)
+Ref: notes.(photo_log_id, photo_id) > photos.(photo_log_id, id)
+Ref: notes.author_id > users.id
+Ref: notes.deleted_by > users.id
+Ref: note_versions.note_id > notes.id
+Ref: note_versions.edited_by > users.id
+
+// Audit log — [CHANGED] intentionally no FKs (see table note)
+
+// Backup management
+Ref: backup_runs.started_by > users.id
+Ref: backup_artifacts.backup_run_id > backup_runs.id
+Ref: backup_retention_policies.updated_by > users.id
+Ref: backup_notifications.backup_run_id > backup_runs.id
+Ref: backup_notifications.recipient_user_id > users.id
+
+// -----------------------------------------------------------------------------
+// ITEMS STILL TO CONFIRM BEFORE PRODUCTION
+// -----------------------------------------------------------------------------
+//
+// Resolved by this revision (from v1 list): C (yes, multi-hospital memberships),
+// E (composite FKs declared), K (tags are per user per hospital — BR-06),
+// M (sessions, reset tokens, lockout, recovery codes added).
+//
+// A. Confirm whether a hospital Thai name (name_th) is needed alongside name_en.
+// B. Patients are separate records per hospital (BR-02, BR-12); confirm that no
+//    cross-hospital identity matching is ever required.
+// D. Role permissions per BR-14: doctors and staff have identical rights.
+// F. Partial unique indexes listed in table notes (active hospital name, one current
+//    consent version, one valid consent, one current photo, one current diagnosis,
+//    one active role grant, active-user identifiers, pending invitations).
+// G. CHECK constraints listed in table notes; enum values listed in the header.
+// H. Consent publication transaction: publish new -> supersede old, in one transaction.
+// I. Consent "Pending" (Section 10.3): define when a patient can exist with pending
+//    consent, given that the Add Patient flow creates the patient on Accept.
+// J. PDPA: retention, legal hold, data-subject requests and breach logging for health
+//    data; decide which patient fields need column-level encryption.
+// L. Set role_at_time and hospital_id in audit_logs from user_sessions, not the client.
+// N. Backup encryption, off-site copy, integrity verification and restore testing.
+// P. Monthly retention: calendar-month snapshot vs promoted daily backup.
+// Q. [NEW] Optional saved/recent searches (FR-SRCH, priority Optional) — add a
+//    user_saved_searches table if it is kept in scope.
