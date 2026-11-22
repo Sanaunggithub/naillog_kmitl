@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { ActorRole, PrismaClient, UserStatus } from '@prisma/client';
+import { createHash, randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
 
 if (!process.env.DATABASE_URL) {
   throw new Error(
@@ -11,72 +11,92 @@ const prisma = new PrismaClient();
 const suffix = randomUUID();
 const passwordHash = 'schema-test-hash';
 const email = `schema-test-${suffix}@naillog.test`;
-const nationalId = `schema-test-id-${suffix}`;
-const license = `schema-test-license-${suffix}`;
+const identityNumber = `schema-test-id-${suffix}`;
+const identityHash = createHash('sha256').update(identityNumber).digest('hex');
+const license = `license-${suffix.slice(0, 20)}`;
 const hospitalNameA = `Schema Test A ${suffix}`;
 const hospitalNameB = `Schema Test B ${suffix}`;
-const extraAccountIds: string[] = [];
+const extraUserIds: string[] = [];
 
 describe('Database schema acceptance rules', () => {
-  let originalAccountId: string;
-  let duplicateAccountId: string;
+  let originalUserId: string;
+  let duplicateUserId: string;
   let hospitalAId: string;
   let hospitalBId: string;
 
   beforeAll(async () => {
-    const [account, hospitalA, hospitalB] = await Promise.all([
-      prisma.userAccount.create({
+    const [user, hospitalA, hospitalB] = await Promise.all([
+      prisma.user.create({
         data: {
           firstName: 'Schema',
           lastName: 'Original',
-          nationalId,
+          identityDocumentNumberHash: identityHash,
           medicalLicenseNumber: license,
           passwordHash,
         },
       }),
-      prisma.hospital.create({ data: { name: hospitalNameA } }),
-      prisma.hospital.create({ data: { name: hospitalNameB } }),
+      prisma.hospital.create({
+        data: {
+          nameEn: hospitalNameA,
+          address: 'Test address A',
+          phoneNumber: '+6620000003',
+        },
+      }),
+      prisma.hospital.create({
+        data: {
+          nameEn: hospitalNameB,
+          address: 'Test address B',
+          phoneNumber: '+6620000004',
+        },
+      }),
     ]);
-    originalAccountId = account.id;
+    originalUserId = user.id;
     hospitalAId = hospitalA.id;
     hospitalBId = hospitalB.id;
-    await prisma.userEmail.create({
-      data: { accountId: account.id, email },
+    const emailAddress = await prisma.userEmailAddress.create({
+      data: { userId: user.id, email },
+    });
+    await prisma.hospitalMembership.create({
+      data: {
+        userId: user.id,
+        hospitalId: hospitalA.id,
+        emailAddressId: emailAddress.id,
+      },
     });
   });
 
-  it('rejects duplicate active email, national ID, and license; permits them after disable', async () => {
-    const anotherAccount = await prisma.userAccount.create({
+  it('rejects duplicate active email, identity number, and license; permits them after disable', async () => {
+    const anotherUser = await prisma.user.create({
       data: {
         firstName: 'Schema',
         lastName: 'Duplicate',
         passwordHash,
       },
     });
-    extraAccountIds.push(anotherAccount.id);
+    extraUserIds.push(anotherUser.id);
 
     await expect(
-      prisma.userEmail.create({
+      prisma.userEmailAddress.create({
         data: {
-          accountId: anotherAccount.id,
+          userId: anotherUser.id,
           email: `SCHEMA-TEST-${suffix}@naillog.test`,
         },
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
 
     await expect(
-      prisma.userAccount.create({
+      prisma.user.create({
         data: {
           firstName: 'Duplicate',
-          lastName: 'National ID',
-          nationalId,
+          lastName: 'Identity',
+          identityDocumentNumberHash: identityHash,
           passwordHash,
         },
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
 
     await expect(
-      prisma.userAccount.create({
+      prisma.user.create({
         data: {
           firstName: 'Duplicate',
           lastName: 'License',
@@ -86,73 +106,257 @@ describe('Database schema acceptance rules', () => {
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
 
-    await prisma.userAccount.update({
-      where: { id: originalAccountId },
-      data: { status: UserStatus.DISABLED },
+    await prisma.user.update({
+      where: { id: originalUserId },
+      data: { status: 'disabled' },
     });
     await expect(
-      prisma.userEmail.findFirst({
-        where: { accountId: originalAccountId, email },
+      prisma.userEmailAddress.findFirst({
+        where: { userId: originalUserId, email },
       }),
-    ).resolves.toMatchObject({ isActive: false });
+    ).resolves.toMatchObject({ isUserActive: false });
 
-    const replacement = await prisma.userAccount.create({
+    const replacement = await prisma.user.create({
       data: {
         firstName: 'Schema',
         lastName: 'Replacement',
-        nationalId,
+        identityDocumentNumberHash: identityHash,
         medicalLicenseNumber: license,
         passwordHash,
       },
     });
-    duplicateAccountId = replacement.id;
+    duplicateUserId = replacement.id;
     await expect(
-      prisma.userEmail.create({
-        data: { accountId: replacement.id, email },
+      prisma.userEmailAddress.create({
+        data: { userId: replacement.id, email },
       }),
-    ).resolves.toMatchObject({ isActive: true });
+    ).resolves.toMatchObject({ isUserActive: true });
   });
 
-  it('allows the same HN at different hospitals but rejects it within one hospital', async () => {
-    const hn = `SHARED-${suffix}`;
-    await prisma.patient.createMany({
+  it('allows the same HN across hospitals, compares HNs case-insensitively, and releases a deleted HN', async () => {
+    const patientHn = `SHARED-${suffix.slice(0, 10)}`;
+    const patients = await prisma.patient.createManyAndReturn({
       data: [
         {
           hospitalId: hospitalAId,
-          hn,
+          patientHn,
           firstName: 'Patient',
           lastName: 'A',
-          createdBy: originalAccountId,
+          createdBy: originalUserId,
+          createdByRole: 'doctor',
         },
         {
           hospitalId: hospitalBId,
-          hn,
+          patientHn,
           firstName: 'Patient',
           lastName: 'B',
-          createdBy: originalAccountId,
+          createdBy: originalUserId,
+          createdByRole: 'doctor',
         },
       ],
     });
 
     await expect(
+      prisma.photoLog.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientId: patients[1].id,
+          capturedAt: new Date(),
+          capturedBy: originalUserId,
+          capturedByRole: 'doctor',
+        },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
       prisma.patient.create({
         data: {
           hospitalId: hospitalAId,
-          hn,
+          patientHn: `invalid/${suffix.slice(0, 10)}`,
+          firstName: 'Invalid',
+          lastName: 'HN',
+          createdBy: originalUserId,
+          createdByRole: 'doctor',
+        },
+      }),
+    ).rejects.toThrow(/patients_hn_format_check/);
+
+    await expect(
+      prisma.patient.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientHn: patientHn.toLowerCase(),
           firstName: 'Duplicate',
           lastName: 'Patient',
-          createdBy: originalAccountId,
+          createdBy: originalUserId,
+          createdByRole: 'doctor',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+
+    await prisma.patient.update({
+      where: { id: patients[0].id },
+      data: {
+        status: 'deleted',
+        deletedAt: new Date(),
+        deletedBy: originalUserId,
+      },
+    });
+    await expect(
+      prisma.patient.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientHn: patientHn.toLowerCase(),
+          firstName: 'Replacement',
+          lastName: 'Patient',
+          createdBy: originalUserId,
+          createdByRole: 'doctor',
+        },
+      }),
+    ).resolves.toMatchObject({ hospitalId: hospitalAId });
+  });
+
+  it('allows only one published consent version per hospital and requires both translations', async () => {
+    const createVersion = async (versionNumber: string) => {
+      const version = await prisma.consentStatementVersion.create({
+        data: {
+          hospitalId: hospitalAId,
+          versionNumber,
+          authoredBy: originalUserId,
+        },
+      });
+      await prisma.consentStatementTranslation.createMany({
+        data: [
+          {
+            consentStatementVersionId: version.id,
+            languageCode: 'th',
+            statementText: 'ข้อความยินยอม',
+          },
+          {
+            consentStatementVersionId: version.id,
+            languageCode: 'en',
+            statementText: 'Consent text',
+          },
+        ],
+      });
+      return version;
+    };
+
+    const missingTranslations = await prisma.consentStatementVersion.create({
+      data: {
+        hospitalId: hospitalAId,
+        versionNumber: `0-${suffix.slice(0, 20)}`,
+        authoredBy: originalUserId,
+      },
+    });
+    await expect(
+      prisma.consentStatementVersion.update({
+        where: { id: missingTranslations.id },
+        data: {
+          status: 'published',
+          publishedBy: originalUserId,
+          publishedAt: new Date(),
+        },
+      }),
+    ).rejects.toThrow(
+      /both Thai and English consent translations are required/,
+    );
+
+    const first = await createVersion(`1-${suffix.slice(0, 20)}`);
+    await prisma.consentStatementVersion.update({
+      where: { id: first.id },
+      data: {
+        status: 'published',
+        publishedBy: originalUserId,
+        publishedAt: new Date(),
+      },
+    });
+    await expect(
+      prisma.consentStatementTranslation.updateMany({
+        where: { consentStatementVersionId: first.id },
+        data: { statementText: 'Changed after publication' },
+      }),
+    ).rejects.toThrow(
+      /translations of published consent statements are immutable/,
+    );
+    await expect(
+      prisma.consentStatementVersion.update({
+        where: { id: first.id },
+        data: { effectiveAt: new Date() },
+      }),
+    ).rejects.toThrow(/published consent statement versions are immutable/);
+
+    const second = await createVersion(`2-${suffix.slice(0, 20)}`);
+    await expect(
+      prisma.consentStatementVersion.update({
+        where: { id: second.id },
+        data: {
+          status: 'published',
+          publishedBy: originalUserId,
+          publishedAt: new Date(),
         },
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 
-  it('rejects UPDATE and DELETE on audit_log', async () => {
+  it('enforces photo digit and tag name checks', async () => {
+    const patient = await prisma.patient.create({
+      data: {
+        hospitalId: hospitalAId,
+        patientHn: `DIGIT-${suffix.slice(0, 10)}`,
+        firstName: 'Patient',
+        lastName: 'Digit',
+        createdBy: originalUserId,
+        createdByRole: 'doctor',
+      },
+    });
+    const photoLog = await prisma.photoLog.create({
+      data: {
+        hospitalId: hospitalAId,
+        patientId: patient.id,
+        capturedAt: new Date(),
+        capturedBy: originalUserId,
+        capturedByRole: 'doctor',
+      },
+    });
+
+    await expect(
+      prisma.photo.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientId: patient.id,
+          photoLogId: photoLog.id,
+          area: 'left_hand',
+          digit: 0,
+          mode: 'clinical',
+          takenAt: new Date(),
+          source: 'camera',
+          capturedBy: originalUserId,
+          capturedByRole: 'doctor',
+          originalFileKey: 'schema-test/photo.jpg',
+        },
+      }),
+    ).rejects.toThrow(/photos_digit_check/);
+
+    await expect(
+      prisma.userTag.create({
+        data: {
+          userId: originalUserId,
+          hospitalId: hospitalAId,
+          tagName: 'x'.repeat(31),
+          color: 'blue',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'P2000' });
+  });
+
+  it('rejects UPDATE and DELETE on audit_logs', async () => {
     const entry = await prisma.auditLog.create({
       data: {
-        role: ActorRole.DOCTOR,
+        roleAtTime: 'doctor',
         action: 'SCHEMA_TEST',
         itemType: 'schema_test',
+        interface: 'app',
       },
     });
 
@@ -169,23 +373,66 @@ describe('Database schema acceptance rules', () => {
 
   afterAll(async () => {
     if (hospitalAId && hospitalBId) {
+      const hospitalIds = [hospitalAId, hospitalBId];
+      await prisma.photo.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.note.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.photoLog.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.patientConsent.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.patientPhoto.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.patientDiagnosisHistory.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.userTagAssignment.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.userHiddenPatient.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
       await prisma.patient.deleteMany({
-        where: { hospitalId: { in: [hospitalAId, hospitalBId] } },
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.consentStatementVersion.updateMany({
+        where: { hospitalId: { in: hospitalIds }, status: 'published' },
+        data: { status: 'superseded', supersededAt: new Date() },
+      });
+      await prisma.consentStatementTranslation.deleteMany({
+        where: { version: { hospitalId: { in: hospitalIds } } },
+      });
+      await prisma.consentStatementVersion.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.membershipRole.deleteMany({
+        where: { membership: { hospitalId: { in: hospitalIds } } },
+      });
+      await prisma.hospitalMembership.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.userNotification.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
       });
       await prisma.hospital.deleteMany({
-        where: { id: { in: [hospitalAId, hospitalBId] } },
+        where: { id: { in: hospitalIds } },
       });
     }
 
-    const accountIds = [
-      originalAccountId,
-      duplicateAccountId,
-      ...extraAccountIds,
-    ].filter((id): id is string => Boolean(id));
-    if (accountIds.length) {
-      await prisma.userAccount.deleteMany({
-        where: { id: { in: accountIds } },
+    const userIds = [originalUserId, duplicateUserId, ...extraUserIds].filter(
+      (id): id is string => Boolean(id),
+    );
+    if (userIds.length) {
+      await prisma.userEmailAddress.deleteMany({
+        where: { userId: { in: userIds } },
       });
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
     await prisma.$disconnect();
   });
