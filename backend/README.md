@@ -111,6 +111,37 @@ Every query for patient data must take `hospitalId` from the context, never
 from the request body or URL. Protected handlers obtain this context with
 `@CurrentContext()`; system-admin sessions have no hospital context.
 
+### How to write an audit entry from another module
+
+Build the actor and request metadata from the authenticated request context, then
+write the business change and audit row through the same Prisma transaction.
+This keeps the audit entry and business change atomic (BR-09).
+
+```typescript
+const auditContext = buildAuditContext(context, request);
+
+await prisma.$transaction(async (tx) => {
+  const patient = await tx.patient.create({ data: patientData });
+  await audit.record(
+    {
+      ...auditContext,
+      action: AuditAction.CREATED,
+      itemType: AuditItemType.PATIENT,
+      itemId: patient.id,
+      patientId: patient.id,
+    },
+    tx,
+  );
+});
+```
+
+`AuditService` is exported globally by `AuditModule`. It validates actor and
+hospital context before writing. Audit rows are append-only; do not add update
+or delete operations. `diffObjects` creates old/new change payloads while
+redacting passwords, tokens, secrets, identity numbers, signatures, and hashes.
+This module provides write support only; read/list/export access is not
+implemented here.
+
 For a schema change, edit `prisma/schema.prisma`, create a migration, inspect
 it, and add any PostgreSQL-only SQL before applying it. New installations use:
 
@@ -197,5 +228,6 @@ as the starting point for `backend/.env`; its database URL connects to
 ## Modules
 
 Authentication and user lookup/session authorization are implemented in the
-`auth` and `users` modules. Invitations, hospitals, consent, patients, photo
-logs, media, audit, and backup modules remain future work.
+`auth` and `users` modules. Audit writes and authentication event listeners are
+implemented in the `audit` module. Invitations, hospitals, consent, patients,
+photo logs, media, and backup modules remain future work.
