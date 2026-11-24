@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { RolesGuard } from './auth/guards/roles.guard';
 import { BackupModule } from './backup/backup.module';
 import { ConsentModule } from './consent/consent.module';
 import { HealthModule } from './health/health.module';
@@ -12,10 +16,12 @@ import { PatientsModule } from './patients/patients.module';
 import { PhotoLogsModule } from './photo-logs/photo-logs.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
+import { validateEnvironment } from './config/validate-environment';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
+    EventEmitterModule.forRoot(),
     PrismaModule,
     HealthModule,
     AuthModule,
@@ -28,6 +34,10 @@ import { UsersModule } from './users/users.module';
     MediaModule,
     AuditModule,
     BackupModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useExisting: JwtAuthGuard },
+    { provide: APP_GUARD, useExisting: RolesGuard },
   ],
 })
 export class AppModule {}

@@ -62,6 +62,55 @@ The seed is idempotent and creates development-only accounts using the
 password `Password123`. Never use these accounts or password outside a local
 development database.
 
+## Authentication
+
+Authentication routes are globally versioned under `/api/v1/auth`:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/auth/system-admin/login` | System admin email and password |
+| POST | `/api/v1/auth/hospital-admin/login` | Hospital admin email or identity document |
+| POST | `/api/v1/auth/app/login` | Doctor/staff email, identity document, or doctor license |
+| POST | `/api/v1/auth/select-hospital` | Complete a multi-hospital login |
+| POST | `/api/v1/auth/refresh` | Rotate the refresh token |
+| POST | `/api/v1/auth/logout` | Revoke the current session |
+| GET | `/api/v1/auth/me` | Return the authenticated user's safe profile |
+| POST | `/api/v1/auth/change-password` | Change password and revoke sessions |
+
+Access and refresh tokens are sent only as `HttpOnly`, `SameSite=Lax` cookies.
+The access cookie expires with the configured `JWT_ACCESS_TTL` (15 minutes by
+default). The refresh cookie is scoped to the auth route. With
+`keepLoggedIn=true`, it persists for up to 30 days; otherwise it is a browser
+session cookie and expires after 30 minutes of inactivity. Set `COOKIE_SECURE`
+to `true` when serving the application over HTTPS. Browser clients must send
+credentials and use the explicit `FRONTEND_URL` CORS origin.
+During hospital selection, a separate five-minute, HTTP-only binding cookie
+ties the signed login ticket to the browser and interface.
+
+`JWT_SECRET` and `NATIONAL_ID_HASH_KEY` must each be long, random secrets. Keep
+`NATIONAL_ID_HASH_KEY` stable: changing it makes existing identity-document
+hashes unsearchable unless the hashes are recomputed. Never commit production
+secrets.
+
+The development seed creates these test-only logins (password `Password123`):
+
+| Interface | Email | Other supported identifier |
+|---|---|---|
+| System admin | `sysadmin@naillog.test` | Email only |
+| Hospital admin | `admin-a@naillog.test` | `SEED-ADMIN-A-ID` |
+| Clinical app | `doctor-a@naillog.test` | `SEED-DOCTOR-A-ID`, license `SEED-LICENSE-A` |
+| Clinical app | `staff-a@naillog.test` | `SEED-STAFF-A-ID` |
+| Clinical app | `multi-a@naillog.test` or `multi-b@naillog.test` | `SEED-MULTI-ID`, license `SEED-MULTI-LICENSE` |
+
+The multi-hospital account must choose Hospital A or B in the clinical app.
+The disabled seed account is `disabled@naillog.test` and cannot log in.
+
+### Patient-data query scoping
+
+Every query for patient data must take `hospitalId` from the context, never
+from the request body or URL. Protected handlers obtain this context with
+`@CurrentContext()`; system-admin sessions have no hospital context.
+
 For a schema change, edit `prisma/schema.prisma`, create a migration, inspect
 it, and add any PostgreSQL-only SQL before applying it. New installations use:
 
@@ -90,11 +139,17 @@ npm run db:migrate:deploy
 runs the seed. It is destructive: verify `DATABASE_URL` points to a disposable
 development or test database before using it.
 
-Run the schema acceptance tests against an isolated database after applying
-migrations. Set `DATABASE_URL` in the process environment to the test database;
-do not point the suite at production or shared data:
+Run the schema and authentication acceptance tests against a dedicated,
+disposable PostgreSQL database whose name contains `test`. The e2e setup
+requires `TEST_DATABASE_URL` and sets `DATABASE_URL` from it; the ordinary
+development `DATABASE_URL` is never used by the suite. Apply migrations and
+seed only that test database before running:
 
 ```bash
+export TEST_DATABASE_URL='postgresql://USER:PASSWORD@HOST:PORT/naillog_test?schema=public'
+export DATABASE_URL="$TEST_DATABASE_URL"
+npx prisma migrate deploy
+npx prisma db seed
 npm run test:e2e -- --runInBand
 ```
 
@@ -141,7 +196,6 @@ as the starting point for `backend/.env`; its database URL connects to
 
 ## Modules
 
-The application includes empty modules for authentication, users, invitations,
-hospitals, consent, patients, photo logs, media, audit, and backup. The health
-endpoint and Prisma connection service are infrastructure only; no domain
-business logic has been added.
+Authentication and user lookup/session authorization are implemented in the
+`auth` and `users` modules. Invitations, hospitals, consent, patients, photo
+logs, media, audit, and backup modules remain future work.

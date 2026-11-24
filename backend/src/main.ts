@@ -13,7 +13,10 @@ async function bootstrap() {
     type: VersioningType.URI,
     defaultVersion: '1',
   });
-  app.enableCors({ origin: config.getOrThrow<string>('FRONTEND_URL') });
+  app.enableCors({
+    origin: config.getOrThrow<string>('FRONTEND_URL'),
+    credentials: true,
+  });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new HttpExceptionFilter());
 
