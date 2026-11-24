@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import { hashIdentityDocument } from '../src/common/identity-hash';
 
 const prisma = new PrismaClient();
 const DEVELOPMENT_PASSWORD = 'Password123';
@@ -15,7 +15,11 @@ type AccountData = {
 };
 
 function hashIdentifier(identifier: string) {
-  return createHash('sha256').update(identifier).digest('hex');
+  const key = process.env.NATIONAL_ID_HASH_KEY;
+  if (!key || key.length < 32) {
+    throw new Error('NATIONAL_ID_HASH_KEY must be set to at least 32 characters');
+  }
+  return hashIdentityDocument(identifier, key);
 }
 
 async function ensureAccount(

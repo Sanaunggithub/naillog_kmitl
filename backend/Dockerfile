@@ -55,7 +55,8 @@ COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 
 COPY package*.json ./
 COPY prisma ./prisma
-
+COPY tsconfig.json ./
+COPY --from=build /app/src/common/identity-hash.ts ./src/common/identity-hash.ts
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \

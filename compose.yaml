@@ -29,11 +29,16 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-naillog}:${POSTGRES_PASSWORD:-naillog}@db:5432/${POSTGRES_DB:-naillog}?schema=public
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      NATIONAL_ID_HASH_KEY: ${NATIONAL_ID_HASH_KEY:?Set NATIONAL_ID_HASH_KEY in the root .env file}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      NODE_ENV: ${NODE_ENV:-development}
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
-
+    
   frontend:
     build:
       context: ./frontend

@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { hashIdentityDocument } from '../src/common/identity-hash';
 
 if (!process.env.DATABASE_URL) {
   throw new Error(
@@ -12,7 +13,13 @@ const suffix = randomUUID();
 const passwordHash = 'schema-test-hash';
 const email = `schema-test-${suffix}@naillog.test`;
 const identityNumber = `schema-test-id-${suffix}`;
-const identityHash = createHash('sha256').update(identityNumber).digest('hex');
+const identityKey = process.env.NATIONAL_ID_HASH_KEY;
+if (!identityKey) {
+  throw new Error(
+    'NATIONAL_ID_HASH_KEY must be set for schema acceptance tests',
+  );
+}
+const identityHash = hashIdentityDocument(identityNumber, identityKey);
 const license = `license-${suffix.slice(0, 20)}`;
 const hospitalNameA = `Schema Test A ${suffix}`;
 const hospitalNameB = `Schema Test B ${suffix}`;
