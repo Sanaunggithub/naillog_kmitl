@@ -18,6 +18,7 @@ import bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashIdentityDocument } from '../common/identity-hash';
+import { buildAuditContext } from '../audit/audit-context';
 import { UsersService } from '../users/users.service';
 import {
   AuthContext,
@@ -118,13 +119,18 @@ export class AuthService {
         false,
         metadata.ip,
       );
-      this.emitLoginEvent('failed', {
-        userId: user?.id ?? null,
-        authInterface,
-        hospitalId: null,
-        role: null,
-        ...metadata,
-      });
+      await this.emitLoginEvent(
+        'failed',
+        {
+          userId: user?.id ?? null,
+          authInterface,
+          hospitalId: null,
+          role: null,
+          ...metadata,
+        },
+        request,
+        identifierHash,
+      );
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
 
@@ -137,13 +143,18 @@ export class AuthService {
         false,
         metadata.ip,
       );
-      this.emitLoginEvent('failed', {
-        userId: user.id,
-        authInterface,
-        hospitalId: null,
-        role: null,
-        ...metadata,
-      });
+      await this.emitLoginEvent(
+        'failed',
+        {
+          userId: user.id,
+          authInterface,
+          hospitalId: null,
+          role: null,
+          ...metadata,
+        },
+        request,
+        identifierHash,
+      );
       throw new UnauthorizedException(CONTACT_ADMIN_ERROR);
     }
 
@@ -155,13 +166,18 @@ export class AuthService {
         false,
         metadata.ip,
       );
-      this.emitLoginEvent('failed', {
-        userId: user.id,
-        authInterface,
-        hospitalId: null,
-        role: null,
-        ...metadata,
-      });
+      await this.emitLoginEvent(
+        'failed',
+        {
+          userId: user.id,
+          authInterface,
+          hospitalId: null,
+          role: null,
+          ...metadata,
+        },
+        request,
+        identifierHash,
+      );
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
 
@@ -178,13 +194,18 @@ export class AuthService {
           false,
           metadata.ip,
         );
-        this.emitLoginEvent('failed', {
-          userId: user.id,
-          authInterface,
-          hospitalId: null,
-          role: null,
-          ...metadata,
-        });
+        await this.emitLoginEvent(
+          'failed',
+          {
+            userId: user.id,
+            authInterface,
+            hospitalId: null,
+            role: null,
+            ...metadata,
+          },
+          request,
+          identifierHash,
+        );
         throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
       }
 
@@ -195,14 +216,7 @@ export class AuthService {
         true,
         metadata.ip,
       );
-      this.emitLoginEvent('succeeded', {
-        userId: user.id,
-        authInterface,
-        hospitalId: null,
-        role: 'system_admin',
-        ...metadata,
-      });
-      await this.createSession(
+      const sessionId = await this.createSession(
         user.id,
         authInterface,
         null,
@@ -211,6 +225,18 @@ export class AuthService {
         metadata,
         request,
         response,
+      );
+      await this.emitLoginEvent(
+        'succeeded',
+        {
+          userId: user.id,
+          authInterface,
+          hospitalId: null,
+          role: 'system_admin',
+          sessionId,
+          ...metadata,
+        },
+        request,
       );
       return { requiresHospitalChoice: false };
     }
@@ -231,13 +257,18 @@ export class AuthService {
         false,
         metadata.ip,
       );
-      this.emitLoginEvent('failed', {
-        userId: user.id,
-        authInterface,
-        hospitalId: null,
-        role: null,
-        ...metadata,
-      });
+      await this.emitLoginEvent(
+        'failed',
+        {
+          userId: user.id,
+          authInterface,
+          hospitalId: null,
+          role: null,
+          ...metadata,
+        },
+        request,
+        identifierHash,
+      );
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
     if (eligibleHospitals.length === 0) {
@@ -252,13 +283,18 @@ export class AuthService {
         false,
         metadata.ip,
       );
-      this.emitLoginEvent('failed', {
-        userId: user.id,
-        authInterface,
-        hospitalId: null,
-        role: null,
-        ...metadata,
-      });
+      await this.emitLoginEvent(
+        'failed',
+        {
+          userId: user.id,
+          authInterface,
+          hospitalId: null,
+          role: null,
+          ...metadata,
+        },
+        request,
+        identifierHash,
+      );
       if (!hasEligibleRole && !isSystemAdmin) {
         throw new UnauthorizedException(CONTACT_ADMIN_ERROR);
       }
@@ -274,13 +310,6 @@ export class AuthService {
         true,
         metadata.ip,
       );
-      this.emitLoginEvent('succeeded', {
-        userId: user.id,
-        authInterface,
-        hospitalId: null,
-        role: null,
-        ...metadata,
-      });
       const nonce = randomBytes(32).toString('base64url');
       const loginTicket = await this.jwt.signAsync(
         {
@@ -318,14 +347,7 @@ export class AuthService {
       true,
       metadata.ip,
     );
-    this.emitLoginEvent('succeeded', {
-      userId: user.id,
-      authInterface,
-      hospitalId: hospital.id,
-      role,
-      ...metadata,
-    });
-    await this.createSession(
+    const sessionId = await this.createSession(
       user.id,
       authInterface,
       hospital,
@@ -334,6 +356,18 @@ export class AuthService {
       metadata,
       request,
       response,
+    );
+    await this.emitLoginEvent(
+      'succeeded',
+      {
+        userId: user.id,
+        authInterface,
+        hospitalId: hospital.id,
+        role,
+        sessionId,
+        ...metadata,
+      },
+      request,
     );
     return {
       requiresHospitalChoice: false,
@@ -395,7 +429,7 @@ export class AuthService {
 
     const role = startingRole(hospital.roles, payload.interface);
     const metadata = getRequestMetadata(request);
-    await this.createSession(
+    const sessionId = await this.createSession(
       user.id,
       payload.interface,
       hospital,
@@ -405,7 +439,17 @@ export class AuthService {
       request,
       response,
     );
-    this.clearLoginChoiceCookie(response, request);
+    const auditContext = this.createTrustedAuditContext(
+      user.id,
+      payload.interface,
+      hospital.id,
+      role,
+      sessionId,
+      request,
+    );
+    await this.events.emitAsync('auth.login.succeeded', auditContext);
+    await this.events.emitAsync('auth.hospital.selected', auditContext);
+    this.clearLoginChoiceCookie(response);
     return {
       requiresHospitalChoice: false,
       hospital: { id: hospital.id, name: hospital.name },
@@ -481,6 +525,10 @@ export class AuthService {
   async logout(context: AuthContext, request: Request, response: Response) {
     // FR-SES-02: revoke the session before clearing the browser cookies.
     await this.revokeSession(context.sessionId, 'logout');
+    await this.events.emitAsync(
+      'auth.logout',
+      buildAuditContext(context, request),
+    );
     this.clearCookies(response, request);
     return { success: true };
   }
@@ -524,6 +572,10 @@ export class AuthService {
         data: { revokedAt: now, revokedReason: 'password_changed' },
       }),
     ]);
+    await this.events.emitAsync(
+      'auth.password.changed',
+      buildAuditContext(context, request),
+    );
     this.clearCookies(response, request);
     return { success: true };
   }
@@ -596,7 +648,7 @@ export class AuthService {
     metadata: { ip: string | undefined; device: string | null },
     request: RequestMetadata,
     response: Response,
-  ): Promise<void> {
+  ): Promise<string> {
     const now = new Date();
     const sessionId = randomUUID();
     const refreshToken = this.createRefreshToken(sessionId);
@@ -624,6 +676,7 @@ export class AuthService {
 
     const accessToken = await this.createAccessToken(userId, sessionId);
     this.setCookies(response, request, accessToken, refreshToken, keepLoggedIn);
+    return sessionId;
   }
 
   private async createAccessToken(
@@ -711,10 +764,7 @@ export class AuthService {
     });
   }
 
-  private clearLoginChoiceCookie(
-    response: Response,
-    request: RequestMetadata,
-  ): void {
+  private clearLoginChoiceCookie(response: Response): void {
     response.clearCookie(LOGIN_CHOICE_COOKIE, {
       httpOnly: true,
       secure: this.cookieSecure,
@@ -754,26 +804,52 @@ export class AuthService {
     });
   }
 
-  private emitLoginEvent(
+  private async emitLoginEvent(
     outcome: 'succeeded' | 'failed',
     payload: {
       userId: string | null;
       authInterface: AuthInterface;
       hospitalId: string | null;
       role: AuthRole | null;
+      sessionId?: string;
       ip: string | undefined;
       device: string | null;
     },
-  ): void {
-    // TODO(part 2): the audit module subscribes to auth login events.
-    this.events.emit(`auth.login.${outcome}`, {
+    request: RequestMetadata,
+    identifierHash?: string,
+  ): Promise<void> {
+    const requestMetadata = getRequestMetadata(request);
+    const event = {
       userId: payload.userId,
-      interface: payload.authInterface,
+      roleAtTime: payload.role,
       hospitalId: payload.hospitalId,
-      role: payload.role,
-      ip: payload.ip,
-      device: payload.device,
-    });
+      sessionId: payload.sessionId ?? null,
+      interface: payload.authInterface,
+      ipAddress: requestMetadata.ip ?? payload.ip ?? null,
+      device: requestMetadata.device ?? payload.device,
+      ...(outcome === 'failed' && identifierHash ? { identifierHash } : {}),
+    };
+    await this.events.emitAsync(`auth.login.${outcome}`, event);
+  }
+
+  private createTrustedAuditContext(
+    userId: string,
+    authInterface: AuthInterface,
+    hospitalId: string,
+    role: AuthRole,
+    sessionId: string,
+    request: RequestMetadata,
+  ) {
+    const metadata = getRequestMetadata(request);
+    return {
+      userId,
+      roleAtTime: role,
+      hospitalId,
+      sessionId,
+      interface: authInterface,
+      ipAddress: metadata.ip ?? null,
+      device: metadata.device,
+    };
   }
 
   private async revokeSession(

@@ -105,5 +105,6 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Issue 2 database schema, initial migration, idempotent development seed, and schema acceptance tests implemented
 - [x] Issue 13 schema, initial migration, seed, acceptance tests, and ER diagram aligned with the professor-approved DBML
 - [x] Authentication part 1: login, hospital selection, sessions, guards, context, password change, and e2e coverage
+- [x] Audit log module: append-only writes, auth event auditing, sensitive diff redaction, and PostgreSQL e2e coverage (BR-09)
 - [x] ORM choice: Prisma
 - [ ] Docker Compose services for PostgreSQL, MinIO, and backend
