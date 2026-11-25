@@ -20,3 +20,7 @@ process.env.NATIONAL_ID_HASH_KEY =
   'test-only-identity-hash-key-with-at-least-thirty-two-characters';
 process.env.JWT_ACCESS_TTL = '15m';
 process.env.COOKIE_SECURE = 'false';
+process.env.MINIO_ENDPOINT = 'http://127.0.0.1:9000';
+process.env.MINIO_ACCESS_KEY = 'test-minio-access-key';
+process.env.MINIO_SECRET_KEY = 'test-minio-secret-key';
+process.env.MINIO_BUCKET = 'naillog-test';
