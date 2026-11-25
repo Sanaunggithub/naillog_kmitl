@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import { createHash } from 'node:crypto';
 import { hashIdentityDocument } from '../src/common/identity-hash';
 
 const prisma = new PrismaClient();
@@ -186,6 +187,50 @@ async function ensurePatient(
   });
 }
 
+async function ensureValidPatientConsent(
+  hospitalId: string,
+  patientId: string,
+  obtainedBy: string,
+) {
+  const found = await prisma.patientConsent.findFirst({
+    where: { hospitalId, patientId, status: 'valid' },
+  });
+  if (found) return found;
+
+  const version = await prisma.consentStatementVersion.findFirstOrThrow({
+    where: { hospitalId, status: 'published' },
+    include: {
+      translations: {
+        where: { languageCode: 'en' },
+        select: { statementText: true },
+      },
+    },
+  });
+  const statementText = version.translations[0]?.statementText;
+  if (!statementText) {
+    throw new Error('Published consent statement must include English text');
+  }
+  return prisma.patientConsent.create({
+    data: {
+      hospitalId,
+      patientId,
+      consentStatementVersionId: version.id,
+      languageCode: 'en',
+      exactStatementText: statementText,
+      statementTextSha256: createHash('sha256')
+        .update(statementText, 'utf8')
+        .digest('hex'),
+      signatureFileKey: `seed/hospitals/${hospitalId}/patients/${patientId}/consent-signature.png`,
+      signerName: 'Patient Alpha',
+      signerRole: 'patient',
+      obtainedBy,
+      obtainedByRole: 'doctor',
+      consentedAt: new Date('2026-01-01T00:00:00.000Z'),
+      status: 'valid',
+    },
+  });
+}
+
 async function main() {
   const passwordHash = await bcrypt.hash(DEVELOPMENT_PASSWORD, 12);
   const sysadmin = await ensureAccount(
@@ -300,14 +345,20 @@ async function main() {
   ]);
 
   // BR-12: The same HN is valid at different hospitals.
+  const patientAlpha = await ensurePatient(
+    hospitalA.id,
+    'A-001',
+    'Patient',
+    'Alpha',
+    doctorA.user.id,
+  );
+  await ensureValidPatientConsent(
+    hospitalA.id,
+    patientAlpha.id,
+    doctorA.user.id,
+  );
+
   await Promise.all([
-    ensurePatient(
-      hospitalA.id,
-      'A-001',
-      'Patient',
-      'Alpha',
-      doctorA.user.id,
-    ),
     ensurePatient(
       hospitalA.id,
       'SHARED-001',

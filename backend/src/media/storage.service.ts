@@ -24,14 +24,18 @@ export class StorageService {
     this.bucket = config.getOrThrow<string>('MINIO_BUCKET');
   }
 
-  async putObject(key: string, contents: Buffer): Promise<void> {
+  async putObject(
+    key: string,
+    contents: Buffer,
+    contentType = 'image/png',
+  ): Promise<void> {
     await this.ensureBucket();
     await this.client.putObject(
       this.bucket,
       key,
       contents,
       contents.byteLength,
-      { 'Content-Type': 'image/png' },
+      { 'Content-Type': contentType },
     );
   }
 
