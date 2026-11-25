@@ -2,6 +2,7 @@
   "moduleFileExtensions": ["js", "json", "ts"],
   "rootDir": ".",
   "setupFiles": ["<rootDir>/e2e-setup.ts"],
+  "globalTeardown": "<rootDir>/e2e-global-teardown.ts",
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {

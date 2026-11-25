@@ -1,11 +1,12 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
 
 @Injectable()
-export class StorageService implements OnModuleInit {
+export class StorageService {
   private readonly client: Client;
   private readonly bucket: string;
+  private bucketReady: Promise<void> | null = null;
 
   constructor(config: ConfigService) {
     const endpoint = new URL(config.getOrThrow<string>('MINIO_ENDPOINT'));
@@ -23,13 +24,8 @@ export class StorageService implements OnModuleInit {
     this.bucket = config.getOrThrow<string>('MINIO_BUCKET');
   }
 
-  async onModuleInit(): Promise<void> {
-    if (!(await this.client.bucketExists(this.bucket))) {
-      await this.client.makeBucket(this.bucket);
-    }
-  }
-
   async putObject(key: string, contents: Buffer): Promise<void> {
+    await this.ensureBucket();
     await this.client.putObject(
       this.bucket,
       key,
@@ -45,5 +41,14 @@ export class StorageService implements OnModuleInit {
 
   async presignedGetUrl(key: string, expirySeconds = 300): Promise<string> {
     return this.client.presignedGetObject(this.bucket, key, expirySeconds);
+  }
+
+  private async ensureBucket(): Promise<void> {
+    this.bucketReady ??= (async () => {
+      if (!(await this.client.bucketExists(this.bucket))) {
+        await this.client.makeBucket(this.bucket);
+      }
+    })();
+    await this.bucketReady;
   }
 }

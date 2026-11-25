@@ -1,7 +1,5 @@
-import {
-  VersioningType,
-  ValidationPipe,
-} from '@nestjs/common';
+import { VersioningType, ValidationPipe } from '@nestjs/common';
+import bcrypt from 'bcrypt';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -10,9 +8,11 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { AuditAction } from '../src/audit/audit.constants';
 import { AuditService } from '../src/audit/audit.service';
+import type { AuditEntry } from '../src/audit/audit.types';
 import { ConsentService } from '../src/consent/consent.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { StorageService } from '../src/media/storage.service';
+import { InMemoryStorageFake } from './storage.fake';
 
 const API = '/api/v1';
 const PASSWORD = 'Password123';
@@ -47,27 +47,22 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
   let doctor: TestUser;
   let staff: TestUser;
   let multi: TestUser;
+  let noConsentDoctor: TestUser | undefined;
   let hospitalA: { id: string };
   let hospitalB: { id: string };
-  const storedObjects = new Map<string, Buffer>();
-  const storage = {
-    putObject: jest.fn((key: string, value: Buffer) => {
-      storedObjects.set(key, value);
-      return Promise.resolve();
-    }),
-    removeObject: jest.fn((key: string) => {
-      storedObjects.delete(key);
-      return Promise.resolve();
-    }),
-    presignedGetUrl: jest.fn((key: string, expiry: number) => {
-      expect(expiry).toBe(300);
-      return Promise.resolve(
-        `https://object-storage.test/presigned/${encodeURIComponent(key)}`,
-      );
-    }),
-  };
+  let noConsentHospitalId: string | undefined;
+  let noConsentMembershipId: string | undefined;
+  let noConsentRoleId: string | undefined;
+  let testSuiteStartedAt = new Date();
+  let baselineSessionIds = new Set<string>();
+  const createdPatientIds = new Set<string>();
+  const storage = new InMemoryStorageFake();
+  const storedObjects = storage.objects;
+  let removeObjectSpy: jest.SpyInstance;
 
   beforeAll(async () => {
+    testSuiteStartedAt = new Date();
+    removeObjectSpy = jest.spyOn(storage, 'removeObject');
     const module = await Test.createTestingModule({
       imports: [AppModule],
     })
@@ -138,23 +133,156 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       throw new Error('Seed TEST_DATABASE_URL before e2e tests');
     }
 
-    await prisma.userSession.deleteMany({
+    const existingSessions = await prisma.userSession.findMany({
       where: {
         userId: {
           in: [systemAdmin.id, hospitalAdmin.id, doctor.id, staff.id, multi.id],
         },
       },
+      select: { id: true },
     });
+    baselineSessionIds = new Set(existingSessions.map(({ id }) => id));
   });
 
   afterAll(async () => {
-    await prisma.userSession.deleteMany({
-      where: {
-        userId: {
-          in: [systemAdmin.id, hospitalAdmin.id, doctor.id, staff.id, multi.id],
+    if (prisma && systemAdmin) {
+      const seededUserIds = [
+        systemAdmin.id,
+        hospitalAdmin.id,
+        doctor.id,
+        staff.id,
+        multi.id,
+      ];
+      await prisma.userSession.deleteMany({
+        where: {
+          userId: { in: seededUserIds },
+          ...(baselineSessionIds.size
+            ? { id: { notIn: [...baselineSessionIds] } }
+            : {}),
         },
-      },
-    });
+      });
+      await prisma.loginAttempt.deleteMany({
+        where: {
+          userId: { in: seededUserIds },
+          attemptedAt: { gte: testSuiteStartedAt },
+        },
+      });
+
+      const patientsCreatedDuringSuite = await prisma.patient.findMany({
+        where: {
+          hospitalId: { in: [hospitalA.id, hospitalB.id] },
+          createdBy: { in: [doctor.id, hospitalAdmin.id, multi.id] },
+          status: 'active',
+          OR: [
+            { createdAt: { gte: testSuiteStartedAt } },
+            { patientHn: { startsWith: 'HN-' } },
+            { patientHn: { startsWith: 'B-' } },
+            { patientHn: { startsWith: 'CROSS-' } },
+            { patientHn: { startsWith: 'DUP-' } },
+            { patientHn: { startsWith: 'Pag' } },
+            { patientHn: { startsWith: 'Page' } },
+            { patientHn: { startsWith: 'TH-' } },
+          ],
+        },
+        select: { id: true, hospitalId: true, status: true },
+      });
+      const patientIds = [
+        ...new Set([
+          ...createdPatientIds,
+          ...patientsCreatedDuringSuite.map(({ id }) => id),
+        ]),
+      ];
+      if (patientIds.length) {
+        const patientFilter = { patientId: { in: patientIds } };
+        // Consent snapshots are immutable; retain them and soft-delete their test patients.
+        await prisma.noteVersion.deleteMany({
+          where: { note: { photoLog: patientFilter } },
+        });
+        await prisma.note.deleteMany({
+          where: { photoLog: patientFilter },
+        });
+        await prisma.photo.deleteMany({ where: patientFilter });
+        await prisma.photoLog.deleteMany({ where: patientFilter });
+        await prisma.patientPhoto.deleteMany({ where: patientFilter });
+        await prisma.patientDiagnosisHistory.deleteMany({
+          where: patientFilter,
+        });
+        await prisma.userTagAssignment.deleteMany({ where: patientFilter });
+        await prisma.userHiddenPatient.deleteMany({ where: patientFilter });
+
+        const patientRows = await prisma.patient.findMany({
+          where: { id: { in: patientIds } },
+          select: { id: true, hospitalId: true, status: true },
+        });
+        const activePatientsA = patientRows.filter(
+          (patient) =>
+            patient.hospitalId === hospitalA.id && patient.status === 'active',
+        );
+        const activePatientsB = patientRows.filter(
+          (patient) =>
+            patient.hospitalId === hospitalB.id && patient.status === 'active',
+        );
+        if (activePatientsA.length) {
+          const adminBrowser = await browserFor(
+            hospitalAdmin,
+            'hospital-admin',
+            hospitalA.id,
+          );
+          for (const patient of activePatientsA) {
+            await adminBrowser
+              .delete(`${API}/patients/${patient.id}`)
+              .send({ reason: 'E2E test cleanup' })
+              .expect(200);
+          }
+        }
+        if (activePatientsB.length) {
+          const adminBrowser = await browserFor(
+            multi,
+            'hospital-admin',
+            hospitalB.id,
+          );
+          for (const patient of activePatientsB) {
+            await adminBrowser
+              .delete(`${API}/patients/${patient.id}`)
+              .send({ reason: 'E2E test cleanup' })
+              .expect(200);
+          }
+        }
+      }
+
+      if (noConsentDoctor) {
+        await prisma.userSession.deleteMany({
+          where: { userId: noConsentDoctor.id },
+        });
+        await prisma.loginAttempt.deleteMany({
+          where: {
+            userId: noConsentDoctor.id,
+            attemptedAt: { gte: testSuiteStartedAt },
+          },
+        });
+      }
+      if (noConsentRoleId) {
+        await prisma.membershipRole.deleteMany({
+          where: { id: noConsentRoleId },
+        });
+      }
+      if (noConsentMembershipId) {
+        await prisma.hospitalMembership.deleteMany({
+          where: { id: noConsentMembershipId },
+        });
+      }
+      if (noConsentDoctor) {
+        await prisma.userEmailAddress.deleteMany({
+          where: { userId: noConsentDoctor.id },
+        });
+        await prisma.user.deleteMany({ where: { id: noConsentDoctor.id } });
+      }
+      if (noConsentHospitalId) {
+        await prisma.hospital.deleteMany({
+          where: { id: noConsentHospitalId },
+        });
+      }
+    }
     await app?.close();
   });
 
@@ -162,7 +290,7 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
     return {
       patientHn: `HN-${randomUUID().slice(0, 8)}`,
       firstName: 'Patient',
-      lastName: `Test${randomUUID().slice(0, 6)}`,
+      lastName: `Test${lettersOnly(randomUUID().slice(0, 6))}`,
       gender: 'other',
       dateOfBirth: '1984-05-06',
       nationality: 'TH',
@@ -225,7 +353,9 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       .post(`${API}/patients`)
       .send({ ...body, consent: signedConsent })
       .expect(201);
-    return responseBody<PatientResponse>(response);
+    const patient = responseBody<PatientResponse>(response);
+    createdPatientIds.add(patient.id);
+    return patient;
   }
 
   it('serves the current published statement in both languages', async () => {
@@ -237,10 +367,8 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       hospitalId?: string;
     }>(response);
     expect(body.version).toBeDefined();
-    expect(body.translations).toMatchObject({
-      th: expect.any(String),
-      en: expect.any(String),
-    });
+    expect(typeof body.translations.th).toBe('string');
+    expect(typeof body.translations.en).toBe('string');
     expect(body).not.toHaveProperty('hospitalId');
   });
 
@@ -264,10 +392,14 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
     expect(row).toMatchObject({
       status: 'valid',
       languageCode: 'en',
-      exactStatementText: expect.any(String),
-      statementTextSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-      signatureFileKey: `hospitals/${hospitalA.id}/patients/${patient.id}/consent/${expect.any(String)}.png`,
     });
+    expect(typeof row.exactStatementText).toBe('string');
+    expect(row.statementTextSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(row.signatureFileKey).toMatch(
+      new RegExp(
+        `^hospitals/${hospitalA.id}/patients/${patient.id}/consent/[0-9a-f-]+\\.png$`,
+      ),
+    );
     expect(storedObjects.has(row.signatureFileKey!)).toBe(true);
 
     const rows = await prisma.auditLog.findMany({
@@ -309,17 +441,16 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
         action: AuditAction.CREATED,
       },
     });
-    const record = audit.record.bind(audit);
     const spy = jest
       .spyOn(audit, 'record')
-      .mockImplementation((entry, tx) => {
+      .mockImplementation((entry: AuditEntry) => {
         if (
           entry.itemType === 'patient' &&
           entry.action === AuditAction.CREATED
         ) {
           return Promise.reject(new Error('forced audit failure'));
         }
-        return record(entry, tx);
+        return Promise.resolve();
       });
 
     await browser
@@ -342,14 +473,14 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
         },
       }),
     ).toBe(auditRowsBefore);
-    expect(storage.removeObject).toHaveBeenCalled();
+    expect(removeObjectSpy).toHaveBeenCalled();
   });
 
   it('enforces hospital-scoped HN uniqueness, duplicate warnings and confirmation', async () => {
     const doctorBrowser = await browserFor(doctor);
     const multiBrowser = await browserFor(multi, 'app', hospitalB.id);
     const sameHn = `CROSS-${randomUUID().slice(0, 8)}`;
-    const sameName = `Twin${randomUUID().slice(0, 6)}`;
+    const sameName = `Twin${lettersOnly(randomUUID().slice(0, 6))}`;
     const aPatient = await createSignedPatient(
       doctorBrowser,
       patientBody({
@@ -404,12 +535,14 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
         consent: consentBody(),
       })
       .expect(201);
-    expect(responseBody<PatientResponse>(confirmed).id).toBeDefined();
+    const confirmedPatient = responseBody<PatientResponse>(confirmed);
+    createdPatientIds.add(confirmedPatient.id);
+    expect(confirmedPatient.id).toBeDefined();
   });
 
   it('searches by partial names, HN and Thai text and pages with a stable cursor', async () => {
     const browser = await browserFor(doctor);
-    const prefix = `Pag${randomUUID().slice(0, 6)}`;
+    const prefix = `Pag${lettersOnly(randomUUID().slice(0, 6))}`;
     const created = await Promise.all(
       ['Alpha', 'Beta', 'Gamma'].map((lastName) =>
         createSignedPatient(
@@ -427,9 +560,7 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       .query({ search: prefix.slice(1, 5), sort: 'name' })
       .expect(200);
     expect(
-      responseBody<PatientListResponse>(partialName).items.map(
-        ({ id }) => id,
-      ),
+      responseBody<PatientListResponse>(partialName).items.map(({ id }) => id),
     ).toEqual(expect.arrayContaining(created.map(({ id }) => id)));
 
     const byHn = await browser
@@ -445,7 +576,8 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       patientBody({
         patientHn: `TH-${randomUUID().slice(0, 8)}`,
         firstName: 'กมล',
-        lastName: 'ใจดี',
+        lastName: `ใจดี${lettersOnly(randomUUID().slice(0, 6))}`,
+        dateOfBirth: '1984-05-07',
       }),
     );
     const byThai = await browser
@@ -565,6 +697,12 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
     });
   });
 
+  function lettersOnly(value: string): string {
+    return value.replace(/[0-9]/g, (digit) =>
+      String.fromCharCode(71 + Number(digit)),
+    );
+  }
+
   it('allows only hospital admins to soft-delete and restore; withdrawn consent blocks capture', async () => {
     const doctorBrowser = await browserFor(doctor);
     const staffBrowser = await browserFor(staff);
@@ -612,9 +750,7 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
     await doctorBrowser.get(`${API}/patients/${patient.id}`).expect(404);
     await doctorBrowser.get(`${API}/patients`).then((response) => {
       expect(
-        responseBody<PatientListResponse>(response).items.map(
-          ({ id }) => id,
-        ),
+        responseBody<PatientListResponse>(response).items.map(({ id }) => id),
       ).not.toContain(patient.id);
     });
     const restored = await adminBrowser
@@ -640,6 +776,7 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       .send(patientBody())
       .expect(201);
     const createdBody = responseBody<PatientResponse>(created);
+    createdPatientIds.add(createdBody.id);
     expect(createdBody.consentStatus).toBe('pending');
     await expect(
       consent.assertValidConsent(createdBody.id, hospitalA.id),
@@ -667,8 +804,20 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
   });
 
   it('returns CONSENT_NOT_PUBLISHED for hospitals without a published statement', async () => {
-    const email = await prisma.userEmailAddress.findFirstOrThrow({
-      where: { userId: doctor.id },
+    const user = await prisma.user.create({
+      data: {
+        firstName: 'No Consent',
+        lastName: 'Doctor',
+        passwordHash: await bcrypt.hash(PASSWORD, 4),
+      },
+      select: { id: true },
+    });
+    noConsentDoctor = {
+      id: user.id,
+      email: `no-consent-${randomUUID()}@naillog.test`,
+    };
+    const emailAddress = await prisma.userEmailAddress.create({
+      data: { userId: user.id, email: noConsentDoctor.email },
       select: { id: true },
     });
     const hospital = await prisma.hospital.create({
@@ -680,23 +829,27 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       },
       select: { id: true },
     });
+    noConsentHospitalId = hospital.id;
     const membership = await prisma.hospitalMembership.create({
       data: {
-        userId: doctor.id,
+        userId: user.id,
         hospitalId: hospital.id,
-        emailAddressId: email.id,
+        emailAddressId: emailAddress.id,
         status: 'active',
       },
       select: { id: true },
     });
-    await prisma.membershipRole.create({
+    noConsentMembershipId = membership.id;
+    const role = await prisma.membershipRole.create({
       data: {
         membershipId: membership.id,
         role: 'doctor',
         grantedBy: systemAdmin.id,
       },
+      select: { id: true },
     });
-    const browser = await browserFor(doctor, 'app', hospital.id);
+    noConsentRoleId = role.id;
+    const browser = await browserFor(noConsentDoctor, 'app', hospital.id);
     const response = await browser
       .post(`${API}/patients`)
       .send({ ...patientBody(), consent: consentBody() })

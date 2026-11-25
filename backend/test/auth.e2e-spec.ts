@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { hashIdentityDocument } from '../src/common/identity-hash';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { StorageService } from '../src/media/storage.service';
+import { InMemoryStorageFake } from './storage.fake';
 
 const API = '/api/v1/auth';
 const PASSWORD = 'Password123';
@@ -45,11 +47,17 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
   let multi: TestUser;
   let hospitalA: { id: string };
   let hospitalB: { id: string };
+  let baselineSessionIds = new Set<string>();
+  let baselineLoginAttemptIds = new Set<bigint>();
+  const temporaryRoleIds = new Set<string>();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(StorageService)
+      .useValue(new InMemoryStorageFake())
+      .compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api', { exclude: ['health'] });
     app.enableVersioning({
@@ -110,17 +118,26 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
       );
     }
 
-    await prisma.userSession.deleteMany({
+    const existingSessions = await prisma.userSession.findMany({
       where: {
         userId: {
           in: [systemAdmin.id, hospitalAdmin.id, doctor.id, staff.id, multi.id],
         },
       },
+      select: { id: true },
     });
+    baselineSessionIds = new Set(existingSessions.map(({ id }) => id));
+    const existingAttempts = await prisma.loginAttempt.findMany({
+      select: { id: true },
+    });
+    baselineLoginAttemptIds = new Set(existingAttempts.map(({ id }) => id));
   });
 
   afterAll(async () => {
     if (prisma && systemAdmin) {
+      await prisma.membershipRole.deleteMany({
+        where: { id: { in: [...temporaryRoleIds] } },
+      });
       await prisma.userSession.deleteMany({
         where: {
           userId: {
@@ -132,7 +149,15 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
               multi.id,
             ],
           },
+          ...(baselineSessionIds.size
+            ? { id: { notIn: [...baselineSessionIds] } }
+            : {}),
         },
+      });
+      await prisma.loginAttempt.deleteMany({
+        where: baselineLoginAttemptIds.size
+          ? { id: { notIn: [...baselineLoginAttemptIds] } }
+          : {},
       });
     }
     await app?.close();
@@ -385,6 +410,7 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
         grantedBy: systemAdmin.id,
       },
     });
+    temporaryRoleIds.add(role.id);
 
     try {
       const browser = request.agent(app.getHttpServer());
@@ -408,6 +434,7 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
       });
     } finally {
       await prisma.membershipRole.delete({ where: { id: role.id } });
+      temporaryRoleIds.delete(role.id);
     }
   });
 
@@ -435,6 +462,7 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
         grantedBy: systemAdmin.id,
       },
     });
+    temporaryRoleIds.add(addedRole.id);
     try {
       const response = await request(app.getHttpServer())
         .post(`${API}/app/login`)
@@ -443,6 +471,7 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
       expect(body<{ role: string }>(response).role).toBe('doctor');
     } finally {
       await prisma.membershipRole.delete({ where: { id: addedRole.id } });
+      temporaryRoleIds.delete(addedRole.id);
     }
   });
 

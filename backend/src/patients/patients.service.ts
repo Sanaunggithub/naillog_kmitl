@@ -162,7 +162,7 @@ export class PatientsService {
         deletedFilter,
         searchFilter,
         Prisma.sql`AND p.id = ${query.cursor}::uuid`,
-        Prisma.sql``,
+        sortOrder(query.sort),
         1,
       );
       const anchor = anchorRows[0];
@@ -272,9 +272,7 @@ export class PatientsService {
         'At least one patient field must be provided',
       );
     }
-    validateDateOfBirth(
-      typeof updates.dateOfBirth === 'string' ? updates.dateOfBirth : undefined,
-    );
+    validateDateOfBirth(input.dateOfBirth ?? undefined);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
