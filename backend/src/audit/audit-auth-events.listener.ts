@@ -19,7 +19,7 @@ interface LoginAuditEvent {
 export class AuditAuthEventsListener {
   constructor(private readonly audit: AuditService) {}
 
-  @OnEvent('auth.login.succeeded')
+  @OnEvent('auth.login.succeeded', { suppressErrors: false })
   async onLoginSucceeded(event: LoginAuditEvent): Promise<void> {
     await this.audit.record({
       ...event,
@@ -29,7 +29,7 @@ export class AuditAuthEventsListener {
     });
   }
 
-  @OnEvent('auth.login.failed')
+  @OnEvent('auth.login.failed', { suppressErrors: false })
   async onLoginFailed(event: LoginAuditEvent): Promise<void> {
     await this.audit.record({
       ...event,

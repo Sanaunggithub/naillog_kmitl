@@ -7,6 +7,10 @@ export function validateEnvironment(environment: Environment): Environment {
     'JWT_SECRET',
     'NATIONAL_ID_HASH_KEY',
     'COOKIE_SECURE',
+    'MINIO_ENDPOINT',
+    'MINIO_ACCESS_KEY',
+    'MINIO_SECRET_KEY',
+    'MINIO_BUCKET',
   ];
   const missing = required.filter((name) => !environment[name]?.trim());
   if (missing.length) {
@@ -42,6 +46,17 @@ export function validateEnvironment(environment: Environment): Environment {
     new URL(environment.FRONTEND_URL!);
   } catch {
     throw new Error('FRONTEND_URL must be an absolute URL');
+  }
+  try {
+    const minioEndpoint = new URL(environment.MINIO_ENDPOINT!);
+    if (!['http:', 'https:'].includes(minioEndpoint.protocol)) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error('MINIO_ENDPOINT must be an absolute HTTP(S) URL');
+  }
+  if ((environment.MINIO_BUCKET?.length ?? 0) < 3) {
+    throw new Error('MINIO_BUCKET must contain at least 3 characters');
   }
 
   return { ...environment, JWT_ACCESS_TTL: accessTtl };

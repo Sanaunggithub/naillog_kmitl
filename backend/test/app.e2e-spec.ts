@@ -3,7 +3,9 @@ import { INestApplication, VersioningType } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { StorageService } from './../src/media/storage.service';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { InMemoryStorageFake } from './storage.fake';
 
 describe('Health endpoint (e2e)', () => {
   let app: INestApplication<App>;
@@ -17,6 +19,8 @@ describe('Health endpoint (e2e)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(prisma)
+      .overrideProvider(StorageService)
+      .useValue(new InMemoryStorageFake())
       .compile();
 
     app = moduleFixture.createNestApplication();

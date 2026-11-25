@@ -36,6 +36,24 @@ export class HttpExceptionFilter implements ExceptionFilter {
           typeof details === 'object' && details !== null && 'error' in details
             ? details.error
             : exception.name,
+        ...(typeof details === 'object' && details !== null && 'code' in details
+          ? { code: details.code }
+          : {}),
+        ...(typeof details === 'object' &&
+        details !== null &&
+        'existingPatientId' in details
+          ? { existingPatientId: details.existingPatientId }
+          : {}),
+        ...(typeof details === 'object' &&
+        details !== null &&
+        'matchingPatients' in details
+          ? { matchingPatients: details.matchingPatients }
+          : {}),
+        ...(typeof details === 'object' &&
+        details !== null &&
+        'current' in details
+          ? { current: details.current }
+          : {}),
       });
       return;
     }

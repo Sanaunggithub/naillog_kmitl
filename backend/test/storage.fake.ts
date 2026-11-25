@@ -1,0 +1,29 @@
+export class InMemoryStorageFake {
+  readonly objects = new Map<string, Buffer>();
+  private readonly buckets = new Set<string>();
+
+  bucketExists(bucket = 'naillog-test'): Promise<boolean> {
+    return Promise.resolve(this.buckets.has(bucket));
+  }
+
+  makeBucket(bucket = 'naillog-test'): Promise<void> {
+    this.buckets.add(bucket);
+    return Promise.resolve();
+  }
+
+  async putObject(key: string, contents: Buffer): Promise<void> {
+    if (!(await this.bucketExists())) await this.makeBucket();
+    this.objects.set(key, Buffer.from(contents));
+  }
+
+  removeObject(key: string): Promise<void> {
+    this.objects.delete(key);
+    return Promise.resolve();
+  }
+
+  presignedGetUrl(key: string): Promise<string> {
+    return Promise.resolve(
+      `https://object-storage.test/presigned/${encodeURIComponent(key)}`,
+    );
+  }
+}

@@ -20,8 +20,8 @@ test -f .env || cp .env.example .env
 
 Set `DATABASE_URL` to your PostgreSQL connection string and replace
 `JWT_SECRET` with a long, random value. Configure `FRONTEND_URL` to the URL
-serving the Next.js application. MinIO and SMTP values are included for future
-modules; this skeleton does not connect to those services yet.
+serving the Next.js application. The media module connects to MinIO using
+`MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET`.
 
 ## Run locally
 
@@ -86,6 +86,42 @@ to `true` when serving the application over HTTPS. Browser clients must send
 credentials and use the explicit `FRONTEND_URL` CORS origin.
 During hospital selection, a separate five-minute, HTTP-only binding cookie
 ties the signed login ticket to the browser and interface.
+
+## Patients and consent
+
+These routes use the active hospital from the authenticated request context;
+they do not accept a hospital ID from callers. System administrators cannot
+access patient or consent resources. Doctor and hospital-staff roles can create
+and edit patients, while only hospital administrators can soft-delete or
+restore them.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/consent/current` | Get the current hospital's published consent in Thai and English |
+| POST | `/api/v1/patients` | Create a patient; doctor/staff must include signed consent |
+| GET | `/api/v1/patients` | Search and cursor-page patients |
+| GET | `/api/v1/patients/:id` | Get patient details; writes a VIEW audit entry |
+| PATCH | `/api/v1/patients/:id` | Update patient fields using `expectedUpdatedAt` |
+| DELETE | `/api/v1/patients/:id` | Soft-delete a patient (hospital admin only) |
+| POST | `/api/v1/patients/:id/restore` | Restore a patient (hospital admin only) |
+| GET | `/api/v1/patients/:id/consent` | Get the consent snapshot and a five-minute signature URL |
+| POST | `/api/v1/patients/:id/consent` | Record a signed consent |
+| POST | `/api/v1/patients/:id/consent/withdraw` | Withdraw consent without deleting existing photos |
+
+Patient creation and consent capture write their business and audit rows in one
+Prisma transaction. Hospital admins may create patients without consent; those
+patients remain pending and cannot pass the photo-capture consent check.
+Published consent text is copied into each signed consent record. Signature
+images are stored in MinIO; only the object key is stored in PostgreSQL.
+
+## MinIO
+
+The root `compose.yaml` starts MinIO with a persistent named volume, readiness
+health check, and console on port `9001`. Set `MINIO_ROOT_USER`,
+`MINIO_ROOT_PASSWORD`, `MINIO_BUCKET`, and optionally `MINIO_HOST_PORT` in the
+root `.env` file. The backend container connects to MinIO at
+`http://minio:9000`; do not expose object keys in API responses. The signature
+GET link returned by the consent endpoint expires after five minutes.
 
 `JWT_SECRET` and `NATIONAL_ID_HASH_KEY` must each be long, random secrets. Keep
 `NATIONAL_ID_HASH_KEY` stable: changing it makes existing identity-document

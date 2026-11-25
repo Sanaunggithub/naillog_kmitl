@@ -12,7 +12,9 @@ import { AppModule } from '../src/app.module';
 import { AuditAction, AuditItemType } from '../src/audit/audit.constants';
 import { AuditService } from '../src/audit/audit.service';
 import type { AuditEntry } from '../src/audit/audit.types';
+import { StorageService } from '../src/media/storage.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { InMemoryStorageFake } from './storage.fake';
 
 const API = '/api/v1/auth';
 
@@ -23,11 +25,16 @@ describe('Audit logging (BR-09; real PostgreSQL)', () => {
   let doctorId: string;
   let hospitalId: string;
   let successfulSessionId: string | null = null;
+  let baselineSessionIds = new Set<string>();
+  let baselineLoginAttemptIds = new Set<bigint>();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(StorageService)
+      .useValue(new InMemoryStorageFake())
+      .compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api', { exclude: ['health'] });
     app.enableVersioning({
@@ -53,12 +60,40 @@ describe('Audit logging (BR-09; real PostgreSQL)', () => {
     }
     doctorId = doctorEmail.userId;
     hospitalId = hospital.id;
+    const sessions = await prisma.userSession.findMany({
+      where: { userId: doctorId },
+      select: { id: true },
+    });
+    baselineSessionIds = new Set(sessions.map(({ id }) => id));
+    const attempts = await prisma.loginAttempt.findMany({
+      select: { id: true },
+    });
+    baselineLoginAttemptIds = new Set(attempts.map(({ id }) => id));
   });
 
   afterAll(async () => {
-    if (successfulSessionId) {
+    if (successfulSessionId && !baselineSessionIds.has(successfulSessionId)) {
       await prisma.userSession.deleteMany({
         where: { id: successfulSessionId },
+      });
+    }
+    if (prisma && doctorId) {
+      await prisma.userSession.deleteMany({
+        where: {
+          userId: doctorId,
+          ...(baselineSessionIds.size
+            ? { id: { notIn: [...baselineSessionIds] } }
+            : successfulSessionId
+              ? { id: { not: successfulSessionId } }
+              : {}),
+        },
+      });
+    }
+    if (prisma) {
+      await prisma.loginAttempt.deleteMany({
+        where: baselineLoginAttemptIds.size
+          ? { id: { notIn: [...baselineLoginAttemptIds] } }
+          : {},
       });
     }
     await app?.close();
@@ -159,6 +194,8 @@ describe('Audit logging (BR-09; real PostgreSQL)', () => {
         password: 'Password123',
       })
       .expect(200);
+    const loginBody = response.body as { requiresHospitalChoice: boolean };
+    expect(loginBody.requiresHospitalChoice).toBe(false);
     expect(response.headers['set-cookie']).toBeDefined();
 
     const rows = await prisma.auditLog.findMany({
