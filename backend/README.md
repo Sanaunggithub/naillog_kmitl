@@ -87,6 +87,68 @@ credentials and use the explicit `FRONTEND_URL` CORS origin.
 During hospital selection, a separate five-minute, HTTP-only binding cookie
 ties the signed login ticket to the browser and interface.
 
+## Invitations
+
+Invitation management is available to system administrators in
+`system_admin_web` and hospital administrators in `hospital_admin_web`. Role
+and interface checks are both enforced. Hospital administrator requests always
+use the current hospital from the authenticated context; a caller-supplied
+hospital ID is rejected.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/system-admin/invitations` | Invite a system admin without a hospital, or a hospital admin to an active hospital |
+| GET | `/api/v1/system-admin/invitations` | List invitations across all hospitals |
+| POST | `/api/v1/system-admin/invitations/:id/resend` | Replace a pending invitation token |
+| POST | `/api/v1/system-admin/invitations/:id/revoke` | Revoke a pending invitation |
+| POST | `/api/v1/hospital-admin/invitations` | Invite hospital admins, staff, and doctors to the current hospital |
+| GET | `/api/v1/hospital-admin/invitations` | List invitations for the current hospital |
+| POST | `/api/v1/hospital-admin/invitations/:id/resend` | Replace a pending invitation token in the current hospital |
+| POST | `/api/v1/hospital-admin/invitations/:id/revoke` | Revoke a pending invitation in the current hospital |
+
+Invitation lists accept `cursor` and `limit` (1–100), return roles, sender,
+creation/expiry/acceptance/revocation dates, and report `expired` from the
+expiry timestamp. Only one unexpired pending invitation exists per email and
+hospital: a replacement revokes the previous invitation. A resend generates a
+new random 256-bit token, invalidating the old link. Only the SHA-256 token
+hash is stored. Links point to
+`FRONTEND_URL/accept-invitation?token=...` and expire after seven days.
+
+If an active account already has every offered role at the target hospital,
+creation returns `409 ALREADY_HAS_ROLES` (FR-INV-09); an existing member who
+lacks one or more requested roles receives `409 ALREADY_MEMBER` and must be
+updated through role management. Invitation creation, resend, replacement
+revocation, and explicit revocation write their audit entry inside the same
+database transaction as the invitation change (BR-09).
+
+Email configuration uses `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, and
+`MAIL_TRANSPORT=smtp|console`. Compose connects the backend to Mailpit at
+`mailpit:1025`; its web inbox is at `http://localhost:8025`. Console transport
+is allowed only with `NODE_ENV=development`; it writes the acceptance link to
+the server log for local development. Production must use SMTP. The token is
+never logged in SMTP mode.
+
+Invitation links are handled by public, globally versioned routes:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/invitations/preview?token=...` | Preview sender, hospital, roles, expiry, and whether to use the new- or existing-account flow |
+| POST | `/api/v1/invitations/accept-new` | Create an account and accept the invitation |
+| POST | `/api/v1/invitations/accept-existing` | Verify an existing account and add the invited hospital access |
+
+Unknown tokens return 404. Expired, revoked, and used links return 410 with
+`INVITATION_EXPIRED`, `INVITATION_REVOKED`, and `INVITATION_USED`. Both accept
+routes re-check whether the account is new or existing and return `409
+WRONG_FLOW` when the UI selected the wrong route (FR-INV-06). New-account
+acceptance validates role-specific profile data, password strength, and active
+email/identity/license uniqueness; identity documents are stored as an HMAC
+lookup hash and authenticated ciphertext. Terms version and acceptance time,
+account/access records, invitation state, and `INVITATION_ACCEPTED` audit entry
+are committed in one transaction. Existing-account acceptance requires valid
+credentials and ownership of the invited email as an active address. Neither
+flow logs the user in automatically: success returns `{ accepted: true,
+loginInterface }` for the frontend to route to the appropriate login page.
+
 ## Patients and consent
 
 These routes use the active hospital from the authenticated request context;
@@ -330,5 +392,5 @@ as the starting point for `backend/.env`; its database URL connects to
 Authentication and user lookup/session authorization are implemented in the
 `auth` and `users` modules. Audit writes and authentication event listeners are
 implemented in the `audit` module. Consent, patients, photo logs, media, and
-their documented APIs are implemented. Invitations, hospitals, and backup
+invitations and their documented APIs are implemented. Hospitals and backup
 modules remain future work.

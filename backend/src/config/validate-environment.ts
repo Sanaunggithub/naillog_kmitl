@@ -1,6 +1,10 @@
 type Environment = Record<string, string | undefined>;
 
 export function validateEnvironment(environment: Environment): Environment {
+  const mailTransport = environment.MAIL_TRANSPORT ?? 'smtp';
+  const smtpHost = environment.SMTP_HOST ?? 'localhost';
+  const smtpPort = environment.SMTP_PORT ?? '1025';
+  const mailFrom = environment.MAIL_FROM ?? 'Naillog <no-reply@naillog.local>';
   const required = [
     'DATABASE_URL',
     'FRONTEND_URL',
@@ -34,6 +38,18 @@ export function validateEnvironment(environment: Environment): Environment {
   ) {
     throw new Error('COOKIE_SECURE must be true in production');
   }
+  if (!['smtp', 'console'].includes(mailTransport)) {
+    throw new Error('MAIL_TRANSPORT must be smtp or console');
+  }
+  if (mailTransport === 'console' && environment.NODE_ENV !== 'development') {
+    throw new Error('MAIL_TRANSPORT=console is only allowed in development');
+  }
+  if (!/^[1-9]\d*$/.test(smtpPort)) {
+    throw new Error('SMTP_PORT must be a positive integer');
+  }
+  if (!smtpHost.trim() || !mailFrom.trim()) {
+    throw new Error('SMTP_HOST and MAIL_FROM must not be empty');
+  }
 
   const accessTtl = environment.JWT_ACCESS_TTL ?? '15m';
   if (!/^[1-9]\d*(s|m|h)$/.test(accessTtl)) {
@@ -59,5 +75,12 @@ export function validateEnvironment(environment: Environment): Environment {
     throw new Error('MINIO_BUCKET must contain at least 3 characters');
   }
 
-  return { ...environment, JWT_ACCESS_TTL: accessTtl };
+  return {
+    ...environment,
+    JWT_ACCESS_TTL: accessTtl,
+    MAIL_TRANSPORT: mailTransport,
+    SMTP_HOST: smtpHost,
+    SMTP_PORT: smtpPort,
+    MAIL_FROM: mailFrom,
+  };
 }

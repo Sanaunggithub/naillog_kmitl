@@ -1,4 +1,4 @@
-# Naillog: Project Context for Claude
+gi# Naillog: Project Context for Claude
 
 > Read this file first in every new session. Keep it updated (see "Status" at the bottom).
 
@@ -108,5 +108,7 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Audit log module: append-only writes, auth event auditing, sensitive diff redaction, and PostgreSQL e2e coverage (BR-09)
 - [x] Clinical photo upload, photo logs, and gallery with consent gating, hospital isolation, idempotency, short-lived media URLs, and transactional auditing (BR-02/09/10/11; FR-OFF-01/FR-SAVE-03/FR-SAVE-04/FR-LOG/FR-GAL)
 - [x] Clinical photo/log corrections and soft deletes, hospital-admin restore and recently-deleted listing, note creation/editing with immutable version history, and transactional audit diffs; no schema changes (BR-02/07/08/09; FR-NOTE-06)
+- [x] Invitation API for system and hospital admins: context-scoped roles/interfaces, hashed seven-day tokens, SMTP/console email, replace/resend/revoke, cursor lists, transactional audits, and PostgreSQL e2e coverage; no schema changes (BR-09/15; FR-INV-09)
+- [x] Public invitation preview and new/existing-account acceptance: token-state errors, flow checks, identity validation/encryption, terms capture, transactional access/audit writes, and PostgreSQL e2e coverage; no schema changes (BR-05/09/15; FR-INV-06/08/10)
 - [x] ORM choice: Prisma
-- [ ] Docker Compose services for PostgreSQL, MinIO, and backend
+- [x] Docker Compose services for PostgreSQL, MinIO, Mailpit, backend, and frontend; backend SMTP uses Mailpit
