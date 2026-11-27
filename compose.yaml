@@ -33,6 +33,12 @@ services:
     volumes:
       - minio_data:/data
 
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
   backend:
     build:
       context: ./backend
@@ -50,11 +56,17 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-naillog}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      MAIL_FROM: ${MAIL_FROM:-Naillog <no-reply@naillog.local>}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
       NODE_ENV: ${NODE_ENV:-development}
     depends_on:
       db:
         condition: service_healthy
       minio:
+        condition: service_started
+      mailpit:
         condition: service_started
     restart: unless-stopped
     

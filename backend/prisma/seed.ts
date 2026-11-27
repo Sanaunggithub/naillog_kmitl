@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { createHash } from 'node:crypto';
 import { hashIdentityDocument } from '../src/common/identity-hash';
+import { encryptIdentityDocument } from '../src/common/identity-encryption';
 
 const prisma = new PrismaClient();
 const DEVELOPMENT_PASSWORD = 'Password123';
@@ -18,9 +19,21 @@ type AccountData = {
 function hashIdentifier(identifier: string) {
   const key = process.env.NATIONAL_ID_HASH_KEY;
   if (!key || key.length < 32) {
-    throw new Error('NATIONAL_ID_HASH_KEY must be set to at least 32 characters');
+    throw new Error(
+      'NATIONAL_ID_HASH_KEY must be set to at least 32 characters',
+    );
   }
   return hashIdentityDocument(identifier, key);
+}
+
+function encryptIdentifier(identifier: string) {
+  const key = process.env.NATIONAL_ID_HASH_KEY;
+  if (!key || key.length < 32) {
+    throw new Error(
+      'NATIONAL_ID_HASH_KEY must be set to at least 32 characters',
+    );
+  }
+  return encryptIdentityDocument(identifier, key);
 }
 
 async function ensureAccount(
@@ -38,6 +51,9 @@ async function ensureAccount(
     status: data.status ?? 'active',
     identityDocumentNumberHash: data.nationalId
       ? hashIdentifier(data.nationalId)
+      : undefined,
+    identityDocumentNumberEncrypted: data.nationalId
+      ? encryptIdentifier(data.nationalId)
       : undefined,
     medicalLicenseNumber: data.medicalLicenseNumber,
     passwordHash,
@@ -63,9 +79,7 @@ async function ensureAccount(
 async function ensureEmailAddress(userId: string, email: string) {
   const found = await prisma.userEmailAddress.findFirst({ where: { email } });
   if (found && found.userId !== userId) {
-    throw new Error(
-      `Seed email ${email} is already assigned to another user`,
-    );
+    throw new Error(`Seed email ${email} is already assigned to another user`);
   }
   if (found) return found;
   return prisma.userEmailAddress.create({ data: { userId, email } });
@@ -104,8 +118,7 @@ async function ensurePublishedConsent(hospitalId: string, authorId: string) {
       {
         consentStatementVersionId: version.id,
         languageCode: 'th',
-        statementText:
-          'ข้าพเจ้ายินยอมให้บันทึกและจัดเก็บภาพเล็บเพื่อประกอบการดูแลรักษา',
+        statementText: 'ข้าพเจ้ายินยอมให้บันทึกและจัดเก็บภาพเล็บเพื่อประกอบการดูแลรักษา',
       },
       {
         consentStatementVersionId: version.id,
@@ -126,10 +139,7 @@ async function ensurePublishedConsent(hospitalId: string, authorId: string) {
   });
 }
 
-async function ensureSystemAdminGrant(
-  userId: string,
-  emailAddressId: string,
-) {
+async function ensureSystemAdminGrant(userId: string, emailAddressId: string) {
   const grant = await prisma.systemAdminGrant.findFirst({
     where: { userId, revokedAt: null },
   });
