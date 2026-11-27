@@ -110,5 +110,6 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Clinical photo/log corrections and soft deletes, hospital-admin restore and recently-deleted listing, note creation/editing with immutable version history, and transactional audit diffs; no schema changes (BR-02/07/08/09; FR-NOTE-06)
 - [x] Invitation API for system and hospital admins: context-scoped roles/interfaces, hashed seven-day tokens, SMTP/console email, replace/resend/revoke, cursor lists, transactional audits, and PostgreSQL e2e coverage; no schema changes (BR-09/15; FR-INV-09)
 - [x] Public invitation preview and new/existing-account acceptance: token-state errors, flow checks, identity validation/encryption, terms capture, transactional access/audit writes, and PostgreSQL e2e coverage; no schema changes (BR-05/09/15; FR-INV-06/08/10)
+- [x] System-admin hospitals, users, roles, account disable/enable, and filtered audit-log API with transactional audit writes, identifier-safe search, patient-log redaction, last-admin protections, and PostgreSQL e2e coverage; no schema changes (BR-03/05/09; FR-SAL-02)
 - [x] ORM choice: Prisma
 - [x] Docker Compose services for PostgreSQL, MinIO, Mailpit, backend, and frontend; backend SMTP uses Mailpit
