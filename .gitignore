@@ -24,3 +24,8 @@ Thumbs.db
 next-env.d.ts
 .eslintcache
 .stylelintcache
+*.jar.txt
+jar*.txt
+admin.txt
+doc.txt
+jar.txt

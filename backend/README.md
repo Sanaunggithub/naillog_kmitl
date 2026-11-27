@@ -149,6 +149,40 @@ credentials and ownership of the invited email as an active address. Neither
 flow logs the user in automatically: success returns `{ accepted: true,
 loginInterface }` for the frontend to route to the appropriate login page.
 
+## System administrator management
+
+System-administration routes require both the `system_admin` role and the
+`system_admin_web` interface. Hospital administrators and clinical users
+receive 403 responses. Routes are globally versioned under `/api/v1`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/system-admin/hospitals` | Create a hospital |
+| GET | `/api/v1/system-admin/hospitals` | Search and page hospitals with administrator, doctor, staff, patient, and published-consent counts |
+| GET | `/api/v1/system-admin/hospitals/:id` | Get a hospital and counts |
+| PATCH | `/api/v1/system-admin/hospitals/:id` | Update hospital details |
+| DELETE | `/api/v1/system-admin/hospitals/:id` | Soft-delete a hospital and return user/patient counts |
+| POST | `/api/v1/system-admin/hospitals/:id/restore` | Restore a hospital; conflicts if its active name is already in use |
+| GET | `/api/v1/system-admin/users` | Search users by name, email, identity-document hash, or license |
+| GET | `/api/v1/system-admin/users/:id` | Get a user's safe profile, roles, and hospital memberships |
+| POST/DELETE | `/api/v1/system-admin/users/:id/system-admin` | Grant or revoke system-admin access |
+| POST/DELETE | `/api/v1/system-admin/users/:id/hospitals/:hospitalId/hospital-admin` | Grant or revoke hospital-admin access |
+| POST | `/api/v1/system-admin/users/:id/disable` | Disable a user, revoke their sessions, and release active identifiers |
+| POST | `/api/v1/system-admin/users/:id/enable` | Re-enable a user if their identifiers remain available |
+| GET | `/api/v1/system-admin/audit-logs` | Filter and cursor-page audit entries |
+
+Hospital and user lists accept `search`, `status`, `cursor`, and `limit` where
+applicable. Audit filters include `from`, `to`, `hospitalId`, `userId`, `role`,
+`action`, `cursor`, and `limit`. Hospital names are unique case-insensitively
+among active hospitals. Identity-document lookup compares the configured
+HMAC hash; identity-document and license values are never included in user
+responses. Disabling a user also protects the last active system admin and
+last hospital admin for every active hospital. Removing the last hospital role
+revokes the membership. Role/state changes and their audit records are written
+in the same database transaction. Patient-related audit results expose record
+identifiers but omit change content and patient names; hospital summaries use
+aggregate counts only and do not read patient, photo, or consent records.
+
 ## Patients and consent
 
 These routes use the active hospital from the authenticated request context;
