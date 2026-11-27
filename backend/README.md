@@ -114,6 +114,70 @@ patients remain pending and cannot pass the photo-capture consent check.
 Published consent text is copied into each signed consent record. Signature
 images are stored in MinIO; only the object key is stored in PostgreSQL.
 
+## Photo capture, logs, and gallery
+
+These endpoints use the current hospital from the authenticated context. Only
+doctors and hospital staff can upload photos; doctors, hospital staff, and
+hospital admins can view logs and galleries. System administrators cannot access
+patient records. Capture requires a valid, non-withdrawn patient consent
+(BR-10). Photo originals remain untouched, thumbnails are separate JPEGs with
+a maximum dimension of 400 pixels, and responses contain five-minute
+presigned URLs rather than storage keys. If Sharp cannot decode a HEIC image,
+the original is still saved and `thumbnailUrl` is `null`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/patients/:patientId/photos` | Upload one photo (doctor/staff only) |
+| GET | `/api/v1/patients/:patientId/photo-logs` | List newest logs with counts, filters, and cursor pagination |
+| GET | `/api/v1/photo-logs/:id` | Get a log and its mode/area counts; records a VIEW audit entry |
+| GET | `/api/v1/patients/:patientId/photos` | Get photos grouped by log date with original and thumbnail URLs |
+| PATCH | `/api/v1/photos/:id` | Correct photo area, digit, mode, crop settings, or rotation (clinical roles) |
+| DELETE | `/api/v1/photos/:id` | Soft-delete a photo (clinical roles; optional `reason`) |
+| POST | `/api/v1/photos/:id/restore` | Restore a photo (hospital admin only) |
+| PATCH | `/api/v1/photo-logs/:id` | Correct a log's `capturedAt` (clinical roles) |
+| DELETE | `/api/v1/photo-logs/:id` | Soft-delete a log and hide its photos and notes (clinical roles; optional `reason`) |
+| POST | `/api/v1/photo-logs/:id/restore` | Restore a log and its previously visible contents (hospital admin only) |
+| POST | `/api/v1/photo-logs/:id/notes` | Add a note with optional same-log `photoId` (doctor/staff only) |
+| PATCH | `/api/v1/notes/:id` | Edit note text (clinical roles); preserves the previous version |
+| GET | `/api/v1/notes/:id/versions` | List earlier note versions (clinical roles) |
+| DELETE | `/api/v1/notes/:id` | Soft-delete a note (clinical roles; optional `reason`) |
+| POST | `/api/v1/notes/:id/restore` | Restore a note (hospital admin only) |
+| GET | `/api/v1/patients/:patientId/recently-deleted` | List deleted logs, photos, and notes with deleter and time (hospital admin only) |
+
+The upload uses `multipart/form-data` with exactly one `file` part. Supported
+image bytes are JPEG, PNG, and HEIC; file extensions and client MIME headers are
+not trusted. Files larger than 25 MB are rejected.
+
+| Field | Required | Values / format |
+|---|---|---|
+| `area` | Yes | `left_hand`, `right_hand`, `left_foot`, or `right_foot` |
+| `digit` | Yes | Integer `1` through `5` |
+| `mode` | Yes | `clinical` or `dermoscope` |
+| `takenAt` | Yes | ISO 8601 date-time |
+| `source` | Yes | `camera` or `gallery` |
+| `clientSessionId` | Yes | UUID; photos from the same user and patient session share a log |
+| `idempotencyKey` | Yes | UUID; persisted in the existing `photos.client_photo_id` column and unique per user |
+| `deviceType` | No | Device label, up to 100 characters |
+| `cropSettings` | No | JSON object saved as photo metadata |
+| `rotationDegrees` | No | Integer; defaults to `0` |
+| `startNewLog` | No | `true` or `false`; defaults to `false` |
+
+Repeated uploads with the same user and `idempotencyKey` return the existing
+photo without creating another row or object. Photos with the same client
+session join that session's log. For a different session, `startNewLog=true`
+forces a new log; otherwise, the upload joins the user's latest patient log
+within four hours or starts a new one. The log's captured time is its earliest
+photo time.
+Photo-log list filters are `area`, `mode`, and `capturedBy`, with optional
+`cursor` and a `limit` from 1 to 100. Gallery filters are `area`, `digit`, and
+`mode`. Soft-deleted patients, logs, and photos are excluded from normal lists,
+log views, and galleries. Deleting a log hides its active photos and notes
+without changing their individual deletion state; restoring the log therefore
+restores only content that was active before the log was deleted. Note text is
+limited to 5,000 characters, and the server sets the author, role, and times.
+Editing a note appends its previous text and editor metadata to `note_versions`.
+Record changes and views are audited in their database transaction.
+
 ## MinIO
 
 The root `compose.yaml` starts MinIO with a persistent named volume, readiness
@@ -265,5 +329,6 @@ as the starting point for `backend/.env`; its database URL connects to
 
 Authentication and user lookup/session authorization are implemented in the
 `auth` and `users` modules. Audit writes and authentication event listeners are
-implemented in the `audit` module. Invitations, hospitals, consent, patients,
-photo logs, media, and backup modules remain future work.
+implemented in the `audit` module. Consent, patients, photo logs, media, and
+their documented APIs are implemented. Invitations, hospitals, and backup
+modules remain future work.
