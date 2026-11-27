@@ -17,6 +17,7 @@ import { PhotoLogsModule } from './photo-logs/photo-logs.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 import { SystemAdminModule } from './system-admin/system-admin.module';
+import { HospitalAdminModule } from './hospital-admin/hospital-admin.module';
 import { validateEnvironment } from './config/validate-environment';
 
 @Module({
@@ -36,6 +37,7 @@ import { validateEnvironment } from './config/validate-environment';
     AuditModule,
     BackupModule,
     SystemAdminModule,
+    HospitalAdminModule,
   ],
   providers: [
     { provide: APP_GUARD, useExisting: JwtAuthGuard },

@@ -25,7 +25,7 @@ Repo: https://github.com/Sanaunggithub/naillog_kmitl.git (default branch: `dev`)
 ## Architecture decision
 **Modular monolith**, not microservices. One NestJS app with bounded modules. Reasons: solo backend dev, tightly coupled domain, audit log must be written in the same DB transaction as the change, scale is small, search is in-database.
 
-Modules: `auth`, `users`, `invitations`, `hospitals`, `consent`, `patients`, `photo-logs`, `media`, `audit`, `backup`, (later) `search`, `notifications`.
+Modules: `auth`, `users`, `invitations`, `system-admin`, `hospital-admin`, `hospitals`, `consent`, `patients`, `photo-logs`, `media`, `audit`, `backup`, (later) `search`, `notifications`.
 
 Rules:
 - Modules talk through exported services, never by touching each other's tables.
@@ -111,5 +111,6 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Invitation API for system and hospital admins: context-scoped roles/interfaces, hashed seven-day tokens, SMTP/console email, replace/resend/revoke, cursor lists, transactional audits, and PostgreSQL e2e coverage; no schema changes (BR-09/15; FR-INV-09)
 - [x] Public invitation preview and new/existing-account acceptance: token-state errors, flow checks, identity validation/encryption, terms capture, transactional access/audit writes, and PostgreSQL e2e coverage; no schema changes (BR-05/09/15; FR-INV-06/08/10)
 - [x] System-admin hospitals, users, roles, account disable/enable, and filtered audit-log API with transactional audit writes, identifier-safe search, patient-log redaction, last-admin protections, and PostgreSQL e2e coverage; no schema changes (BR-03/05/09; FR-SAL-02)
+- [x] Hospital-admin user/profile and role management, consent statement versioning, hospital settings, and scoped audit-log API with transactional audits and PostgreSQL e2e coverage; no schema changes (BR-04/05/07/09/17; FR-HAU-05)
 - [x] ORM choice: Prisma
 - [x] Docker Compose services for PostgreSQL, MinIO, Mailpit, backend, and frontend; backend SMTP uses Mailpit

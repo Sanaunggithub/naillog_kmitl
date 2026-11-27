@@ -183,6 +183,47 @@ in the same database transaction. Patient-related audit results expose record
 identifiers but omit change content and patient names; hospital summaries use
 aggregate counts only and do not read patient, photo, or consent records.
 
+## Hospital administrator management
+
+These routes require both the `hospital_admin` role and the
+`hospital_admin_web` interface. Every request is scoped to the current
+`hospitalId` in the authenticated context; caller-supplied hospital IDs are
+not accepted. Doctors and hospital staff receive 403 responses, while users
+and consent versions outside the current hospital return 404.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/hospital-admin/users` | Search and cursor-page current-hospital members and their roles |
+| GET | `/api/v1/hospital-admin/users/:id` | Get a member's profile and current-hospital email; other memberships are reported as a count |
+| PATCH | `/api/v1/hospital-admin/users/:id` | Update global profile fields and only the email used at this hospital |
+| POST | `/api/v1/hospital-admin/users/:id/roles` | Add a hospital role |
+| DELETE | `/api/v1/hospital-admin/users/:id/roles/:role` | Remove a hospital role; removing the final role requires `{ "confirm": true }` |
+| GET | `/api/v1/hospital-admin/consent/versions` | List this hospital's consent versions and signed-patient counts |
+| POST | `/api/v1/hospital-admin/consent/versions` | Create a draft, copying translations from the latest published version |
+| GET | `/api/v1/hospital-admin/consent/versions/:id` | Read a consent version |
+| PATCH | `/api/v1/hospital-admin/consent/versions/:id` | Update Thai/English draft translations |
+| GET | `/api/v1/hospital-admin/consent/versions/:id/preview` | Preview the translations as patients see them |
+| POST | `/api/v1/hospital-admin/consent/versions/:id/publish` | Publish a complete draft and supersede the previous published version |
+| GET | `/api/v1/hospital-admin/consent/versions/:id/outdated-patients` | List patients whose latest valid consent refers to an older version |
+| GET | `/api/v1/hospital-admin/hospital` | Read hospital details and the published-consent warning |
+| GET | `/api/v1/hospital-admin/audit-logs` | Filter and cursor-page audit entries for this hospital only |
+
+Profile updates enforce the sign-up formats and active-user uniqueness rules
+for email, identity documents, and medical licenses. Duplicate conflicts use a
+generic message and never reveal the account holding a value. Identity
+documents are HMAC-hashed and encrypted; identity and license values are not
+returned. Hospital admins cannot view or modify email addresses at other
+hospitals (BR-04). The last hospital admin cannot be removed, and an admin
+cannot remove their own administrator role (FR-HAU-05).
+
+Consent translations can only be changed on drafts. Both Thai and English
+translations must be non-empty before publication; published content is
+immutable, and publishing a new version supersedes the current version. Patient
+creation remains blocked until the hospital has a published statement (BR-17).
+User, role, consent, and other administrative changes write their audit entry
+through `AuditService` in the same transaction (BR-09). The implementation
+uses the existing Prisma schema without schema changes.
+
 ## Patients and consent
 
 These routes use the active hospital from the authenticated request context;
