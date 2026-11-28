@@ -10,6 +10,13 @@ export interface InvitationEmail {
   expiresAt: Date;
 }
 
+export interface LoginLockoutEmail {
+  email: string;
+  lockedAt: Date;
+  unlocksAt: Date;
+  ipAddress: string | null;
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -68,6 +75,30 @@ export class EmailService {
       subject,
       text,
       html,
+    });
+  }
+
+  async sendLoginLockoutNotice(input: LoginLockoutEmail): Promise<void> {
+    const text = [
+      'Your Naillog account has been temporarily locked after five unsuccessful sign-in attempts.',
+      `Lock started: ${input.lockedAt.toISOString()}.`,
+      `The account can be used again after: ${input.unlocksAt.toISOString()}.`,
+      `IP address: ${input.ipAddress ?? 'unavailable'}.`,
+      'If you do not recognize this activity, contact your hospital administrator.',
+    ].join('\n\n');
+
+    if (this.transport === 'console') {
+      this.logger.log(`Login lockout notice for ${input.email}`);
+      return;
+    }
+
+    if (!this.transporter)
+      throw new Error('SMTP transporter is not configured');
+    await this.transporter.sendMail({
+      from: this.mailFrom,
+      to: input.email,
+      subject: 'Naillog account temporarily locked',
+      text,
     });
   }
 }

@@ -19,6 +19,7 @@ import {
   SelectHospitalDto,
   SystemAdminLoginDto,
 } from './dto/login.dto';
+import { SwitchContextDto } from './dto/switch-context.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -97,6 +98,16 @@ export class AuthController {
   @Get('me')
   me(@CurrentContext() context: AuthContext) {
     return this.auth.getMe(context);
+  }
+
+  @Post('switch-context')
+  @HttpCode(HttpStatus.OK)
+  switchContext(
+    @CurrentContext() context: AuthContext,
+    @Body() body: SwitchContextDto,
+    @Req() request: Request,
+  ) {
+    return this.auth.switchContext(context, body, request);
   }
 
   @Post('change-password')

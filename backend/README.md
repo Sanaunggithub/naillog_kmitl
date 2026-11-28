@@ -75,6 +75,7 @@ Authentication routes are globally versioned under `/api/v1/auth`:
 | POST | `/api/v1/auth/refresh` | Rotate the refresh token |
 | POST | `/api/v1/auth/logout` | Revoke the current session |
 | GET | `/api/v1/auth/me` | Return the authenticated user's safe profile |
+| POST | `/api/v1/auth/switch-context` | Switch to an active hospital and role held by the current user |
 | POST | `/api/v1/auth/change-password` | Change password and revoke sessions |
 
 Access and refresh tokens are sent only as `HttpOnly`, `SameSite=Lax` cookies.
@@ -86,6 +87,23 @@ to `true` when serving the application over HTTPS. Browser clients must send
 credentials and use the explicit `FRONTEND_URL` CORS origin.
 During hospital selection, a separate five-minute, HTTP-only binding cookie
 ties the signed login ticket to the browser and interface.
+
+`POST /api/v1/auth/switch-context` accepts an optional `hospitalId`, `role`, or
+both. Hospital and role access are re-checked against active memberships and
+the current session interface. Supplying only a hospital chooses the starting
+role (doctor first for the app); supplying only a role keeps the current
+hospital. System-admin sessions cannot switch context. The session row and its
+`SWITCHED_HOSPITAL` or `SWITCHED_ROLE` audit entry are updated in one
+transaction, and the access token remains unchanged. The next request reads
+the new context from the session.
+
+All three login endpoints share a five-failure lockout per resolved account
+(or per identifier hash when no account resolves). Failures are counted over
+15 minutes after the latest successful login. While locked, attempts—including
+correct passwords—return the ordinary generic login error and are not added to
+`login_attempts`; the lock expires 15 minutes after its fifth failure. Starting
+a lock writes a `LOGIN_FAILED` audit entry. For a resolved account, a plain-text
+notice is sent to its active email addresses with the lock time and IP address.
 
 ## Invitations
 
