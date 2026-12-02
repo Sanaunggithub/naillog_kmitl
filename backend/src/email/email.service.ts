@@ -17,6 +17,12 @@ export interface LoginLockoutEmail {
   ipAddress: string | null;
 }
 
+export interface EmailChangeConfirmationEmail {
+  email: string;
+  confirmationLink: string;
+  expiresAt: Date;
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -99,6 +105,39 @@ export class EmailService {
       to: input.email,
       subject: 'Naillog account temporarily locked',
       text,
+    });
+  }
+
+  async sendEmailChangeConfirmation(
+    input: EmailChangeConfirmationEmail,
+  ): Promise<void> {
+    const text = [
+      'Confirm your new Naillog hospital email address.',
+      `Confirm the change: ${input.confirmationLink}`,
+      `This link expires on ${input.expiresAt.toISOString()}.`,
+      'If you did not request this change, you can ignore this message.',
+    ].join('\n\n');
+
+    if (this.transport === 'console') {
+      this.logger.log(
+        `Email change confirmation for ${input.email}: ${input.confirmationLink}`,
+      );
+      return;
+    }
+
+    if (!this.transporter)
+      throw new Error('SMTP transporter is not configured');
+    await this.transporter.sendMail({
+      from: this.mailFrom,
+      to: input.email,
+      subject: 'Confirm your Naillog email change',
+      text,
+      html: [
+        '<p>Confirm your new Naillog hospital email address.</p>',
+        `<p><a href="${escapeHtml(input.confirmationLink)}">Confirm email change</a></p>`,
+        `<p>This link expires on ${input.expiresAt.toISOString()}.</p>`,
+        '<p>If you did not request this change, you can ignore this message.</p>',
+      ].join('\n'),
     });
   }
 }
