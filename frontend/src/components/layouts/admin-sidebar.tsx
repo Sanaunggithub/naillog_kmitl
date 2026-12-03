@@ -5,7 +5,10 @@ export type AdminNavIcon =
   | "mail"
   | "patients"
   | "settings"
-  | "audit";
+  | "audit"
+  | "hospitals"
+  | "roles"
+  | "backups";
 
 export type AdminNavItem = {
   label: string;
@@ -16,14 +19,14 @@ export type AdminNavItem = {
 type AdminSidebarProps = {
   sectionLabel: string;
   workspaceName: string;
-  workspaceAction: string;
+  workspaceAction?: string;
   navItems: AdminNavItem[];
   activeHref: string;
   profileName: string;
   profileEmail: string;
   profileInitials: string;
-  footerLinkLabel: string;
-  footerLinkHref: string;
+  footerLinkLabel?: string;
+  footerLinkHref?: string;
 };
 
 function NavigationIcon({ name }: { name: AdminNavIcon }) {
@@ -57,6 +60,24 @@ function NavigationIcon({ name }: { name: AdminNavIcon }) {
       <>
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7v5l3 2" />
+      </>
+    ),
+    hospitals: (
+      <>
+        <path d="M3 21V6l9-3 9 3v15" />
+        <path d="M9 21v-6h6v6M7 9h1M12 9h1M17 9h1M7 13h1M17 13h1" />
+      </>
+    ),
+    roles: (
+      <>
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+        <path d="M9 12l2 2 4-4" />
+      </>
+    ),
+    backups: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M3 10h18M7 15h4M16 15h1" />
       </>
     ),
   };
@@ -111,12 +132,14 @@ export function AdminSidebar({
         <p className="mt-[4px] truncate text-[12px] font-semibold">
           {workspaceName}
         </p>
-        <button
-          className="mt-[5px] text-[11px] font-semibold text-[#f29a6d] transition hover:text-[#ffb28a] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d]"
-          type="button"
-        >
-          {workspaceAction} <span aria-hidden="true">⌃</span>
-        </button>
+        {workspaceAction && (
+          <button
+            className="mt-[5px] text-[11px] font-semibold text-[#f29a6d] transition hover:text-[#ffb28a] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d]"
+            type="button"
+          >
+            {workspaceAction} <span aria-hidden="true">⌃</span>
+          </button>
+        )}
       </div>
 
       <nav aria-label={`${sectionLabel} navigation`}>
@@ -151,13 +174,15 @@ export function AdminSidebar({
       </nav>
 
       <div className="mt-auto border-t border-[#3b332d] pt-[13px] max-md:hidden">
-        <Link
-          className="inline-flex items-center gap-[8px] px-[6px] text-[11px] font-semibold text-[#f29a6d] hover:text-[#ffb28a]"
-          href={footerLinkHref}
-        >
-          <span aria-hidden="true">⌂</span>
-          {footerLinkLabel}
-        </Link>
+        {footerLinkLabel && footerLinkHref && (
+          <Link
+            className="inline-flex items-center gap-[8px] px-[6px] text-[11px] font-semibold text-[#f29a6d] hover:text-[#ffb28a]"
+            href={footerLinkHref}
+          >
+            <span aria-hidden="true">⌂</span>
+            {footerLinkLabel}
+          </Link>
+        )}
         <div className="mt-[9px] flex items-center gap-[9px] px-[5px]">
           <span className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[#e76c28] text-[10px] font-semibold text-white">
             {profileInitials}
