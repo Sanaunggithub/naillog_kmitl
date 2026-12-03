@@ -9,6 +9,7 @@ import {
   HOSPITAL_USERS,
   type HospitalUserRole,
 } from "@/features/staff/data/hospital-users";
+import InviteUserModal from "@/features/staff/components/InviteUserModal";
 
 const NAV_ITEMS: AdminNavItem[] = [
   { label: "Users", href: "/hospital-admin/users", icon: "users" },
@@ -70,6 +71,7 @@ function matchesFilter(roles: HospitalUserRole[], filter: UserFilter) {
 export default function HospitalUsersPage() {
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<UserFilter>("All");
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const users = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -114,6 +116,7 @@ export default function HospitalUsersPage() {
           </div>
           <button
             className="inline-flex h-[38px] shrink-0 items-center gap-[8px] rounded-[11px] bg-[#c75100] px-[16px] text-[11px] font-semibold text-white transition hover:bg-[#ae4700] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100] active:bg-[#963d00] max-sm:px-3"
+            onClick={() => setInviteOpen(true)}
             type="button"
           >
             <InviteIcon />
@@ -239,6 +242,12 @@ export default function HospitalUsersPage() {
           </table>
         </div>
       </main>
+
+      <InviteUserModal
+        hospitalName="Bangkok Skin Hospital"
+        onClose={() => setInviteOpen(false)}
+        open={inviteOpen}
+      />
     </div>
   );
 }
