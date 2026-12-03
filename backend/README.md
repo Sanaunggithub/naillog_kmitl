@@ -75,6 +75,7 @@ Authentication routes are globally versioned under `/api/v1/auth`:
 | POST | `/api/v1/auth/refresh` | Rotate the refresh token |
 | POST | `/api/v1/auth/logout` | Revoke the current session |
 | GET | `/api/v1/auth/me` | Return the authenticated user's safe profile |
+| POST | `/api/v1/auth/switch-context` | Switch to an active hospital and role held by the current user |
 | POST | `/api/v1/auth/change-password` | Change password and revoke sessions |
 
 Access and refresh tokens are sent only as `HttpOnly`, `SameSite=Lax` cookies.
@@ -86,6 +87,96 @@ to `true` when serving the application over HTTPS. Browser clients must send
 credentials and use the explicit `FRONTEND_URL` CORS origin.
 During hospital selection, a separate five-minute, HTTP-only binding cookie
 ties the signed login ticket to the browser and interface.
+
+`POST /api/v1/auth/switch-context` accepts an optional `hospitalId`, `role`, or
+both. Hospital and role access are re-checked against active memberships and
+the current session interface. Supplying only a hospital chooses the starting
+role (doctor first for the app); supplying only a role keeps the current
+hospital. System-admin sessions cannot switch context. The session row and its
+`SWITCHED_HOSPITAL` or `SWITCHED_ROLE` audit entry are updated in one
+transaction, and the access token remains unchanged. The next request reads
+the new context from the session.
+
+All three login endpoints share a five-failure lockout per resolved account
+(or per identifier hash when no account resolves). Failures are counted over
+15 minutes after the latest successful login. While locked, attempts—including
+correct passwords—return the ordinary generic login error and are not added to
+`login_attempts`; the lock expires 15 minutes after its fifth failure. Starting
+a lock writes a `LOGIN_FAILED` audit entry. For a resolved account, a plain-text
+notice is sent to its active email addresses with the lock time and IP address.
+
+## My account
+
+Authenticated account routes are globally versioned under `/api/v1/me`.
+Identity-document and medical-license values are masked in account responses.
+The account endpoint exposes only global profile fields and the user's active
+hospital memberships; title and medical license updates are restricted to
+doctor contexts. Roles, status, and hospital email values cannot be changed
+through the account endpoint (FR-SET-03/06). Profile changes check active
+identity/license uniqueness with a generic duplicate-identifier response and
+write redacted transactional audit diffs (BR-09).
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/me/account` | Get the masked account profile and active hospital memberships |
+| PATCH | `/api/v1/me/account` | Update allowed own global profile fields |
+| GET | `/api/v1/me/preferences?hospitalId=<uuid>` | Get preferences for an active hospital membership |
+| PUT | `/api/v1/me/preferences?hospitalId=<uuid>` | Update preferences for an active hospital membership |
+| POST | `/api/v1/me/hospitals/:hospitalId/email-change` | Request a confirmed change to a hospital email |
+| POST | `/api/v1/me/email-change/confirm` | Public confirmation endpoint for a 24-hour, single-use email-change link |
+
+Preferences support `en` or `th`, imaging mode `clinical` or `dermoscope`,
+gallery sort `newest_first` or `oldest_first`, and JSON notification settings.
+Email-change confirmation tokens are random 256-bit values; only their SHA-256
+hash is stored. A confirmation replaces the selected hospital membership's
+email and is audited inside the same transaction (FR-PI-07/08).
+
+## Personal tags and hidden patients
+
+Authenticated doctor, hospital staff, and hospital admin routes support personal
+tags and hidden-patient flags (BR-06). Tag and assignment rows use the composite
+membership/patient foreign keys in `user_tags`, `user_tag_assignments`, and
+`user_hidden_patients`; they are isolated by both `user_id` and `hospital_id`.
+Personal tag and hide operations do not create audit entries.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/tags` | Create an own tag for the current hospital |
+| GET | `/api/v1/tags` | List the user's own tags for the current hospital |
+| PATCH | `/api/v1/tags/:id` | Rename or recolor an own tag |
+| DELETE | `/api/v1/tags/:id` | Delete an own tag and its assignments |
+| PUT | `/api/v1/patients/:id/tags` | Replace an own tag assignment set |
+| POST | `/api/v1/patients/:id/hide` | Hide a patient for the current user and hospital |
+| POST | `/api/v1/patients/:id/unhide` | Unhide a patient for the current user and hospital |
+
+`GET /api/v1/patients` excludes hidden rows by default. `showHidden=true`
+includes them and marks each row with `hidden`; `tagIds` uses any-of filtering
+over the user's own tags, and `addedByMe=true` restricts rows to the current
+user. Patient list/detail responses include only the user's own tags.
+Cross-hospital and cross-user ids return 404 or contain no personal state.
+
+## Calendar and patient history
+
+Clinical roles can query the current hospital's photo-log calendar and a
+patient's audit history. Both routes use the active session context for the
+hospital; system administrators are denied. Calendar dates are grouped using
+the requesting user's stored time zone (default `Asia/Bangkok`). Deleted logs,
+deleted patients, and personally hidden patients are excluded unless
+`showHidden=true`; `scope=mine` restricts logs to the current user. `tagIds`
+accepts a comma-separated list of the current user's tags.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/calendar?month=YYYY-MM&scope=mine\|all&tagIds=<uuid,...>&showHidden=true` | Return active-log counts grouped by local date |
+| GET | `/api/v1/calendar/day?date=YYYY-MM-DD&scope=mine\|all&tagIds=<uuid,...>&showHidden=true` | Return that local day's logs, patient and capturing-user names, HN, and active photo counts |
+| GET | `/api/v1/patients/:id/history?cursor=<id>&limit=20` | Return newest-first, cursor-paginated patient changes, consent events, photo/log changes, and note events (FR-HIST) |
+
+Patient history is filtered by both current hospital and patient, excludes
+views and authentication/session events, and returns redacted change values.
+Photo storage keys are never included in calendar or history responses.
+E2E fixtures disable their dedicated users and soft-delete history patients
+after the test; immutable note-version rows and their parent records are kept
+to respect the append-only version history.
 
 ## Invitations
 
@@ -467,5 +558,5 @@ as the starting point for `backend/.env`; its database URL connects to
 Authentication and user lookup/session authorization are implemented in the
 `auth` and `users` modules. Audit writes and authentication event listeners are
 implemented in the `audit` module. Consent, patients, photo logs, media, and
-invitations and their documented APIs are implemented. Hospitals and backup
-modules remain future work.
+calendar, invitations, and their documented APIs are implemented. Hospitals
+and backup modules remain future work.

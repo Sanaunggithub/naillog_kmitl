@@ -3,10 +3,12 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { AuditModule } from './audit/audit.module';
+import { AccountModule } from './account/account.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { BackupModule } from './backup/backup.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { ConsentModule } from './consent/consent.module';
 import { HealthModule } from './health/health.module';
 import { HospitalsModule } from './hospitals/hospitals.module';
@@ -27,6 +29,7 @@ import { validateEnvironment } from './config/validate-environment';
     PrismaModule,
     HealthModule,
     AuthModule,
+    AccountModule,
     UsersModule,
     InvitationsModule,
     HospitalsModule,
@@ -36,6 +39,7 @@ import { validateEnvironment } from './config/validate-environment';
     MediaModule,
     AuditModule,
     BackupModule,
+    CalendarModule,
     SystemAdminModule,
     HospitalAdminModule,
   ],

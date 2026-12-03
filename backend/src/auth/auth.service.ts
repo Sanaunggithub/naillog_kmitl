@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -15,10 +17,13 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import type { User } from '@prisma/client';
+import type { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashIdentityDocument } from '../common/identity-hash';
 import { buildAuditContext } from '../audit/audit-context';
+import { AuditAction, AuditItemType } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
+import { EmailService } from '../email/email.service';
 import { UsersService } from '../users/users.service';
 import {
   AuthContext,
@@ -27,6 +32,7 @@ import {
   HospitalOption,
 } from './auth.types';
 import { LoginDto } from './dto/login.dto';
+import { SwitchContextDto } from './dto/switch-context.dto';
 
 const BCRYPT_COST = 12;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -35,8 +41,20 @@ const REFRESH_COOKIE = 'naillog_refresh_token';
 const LOGIN_CHOICE_COOKIE = 'naillog_login_choice';
 const LOGIN_CHOICE_COOKIE_PATH = '/api/v1/auth/select-hospital';
 const GENERIC_LOGIN_ERROR = 'The details you entered are incorrect';
+const SWITCH_CONTEXT_ERROR = 'You are not allowed to switch to this context';
 const CONTACT_ADMIN_ERROR =
   'You cannot log in. Please contact your administrator.';
+const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
+const LOCKOUT_LOOKBACK_MS = LOCKOUT_WINDOW_MS * 2;
+
+class LoginLockoutAuditWriteError extends Error {}
+
+type LoginAttemptClient = Prisma.TransactionClient | PrismaService;
+
+interface LoginLockout {
+  lockedAt: Date;
+  unlocksAt: Date;
+}
 
 type RequestMetadata = Pick<Request, 'headers' | 'ip'>;
 
@@ -62,6 +80,7 @@ interface RefreshPayload {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly jwtSecret: string;
   private readonly identityHashKey: string;
   private readonly accessTtlSeconds: number;
@@ -74,6 +93,8 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly events: EventEmitter2,
+    private readonly audit: AuditService,
+    private readonly email: EmailService,
   ) {
     this.jwtSecret = this.config.getOrThrow<string>('JWT_SECRET');
     this.identityHashKey = this.config.getOrThrow<string>(
@@ -104,6 +125,7 @@ export class AuthService {
     );
     const found = await this.findUser(authInterface, normalizedIdentifier);
     const user = found?.user ?? null;
+    await this.assertNotLocked(user?.id ?? null, identifierHash);
     const passwordMatches = await bcrypt.compare(
       input.password,
       user?.passwordHash ?? (await this.dummyPasswordHash),
@@ -113,7 +135,7 @@ export class AuthService {
     // FR-AUTH-08: unknown users, wrong passwords, and ineligible interfaces share one response.
     if (!user || !passwordMatches) {
       await this.recordLoginAttempt(
-        null,
+        user?.id ?? null,
         identifierHash,
         authInterface,
         false,
@@ -610,6 +632,89 @@ export class AuthService {
     };
   }
 
+  async switchContext(
+    context: AuthContext,
+    input: SwitchContextDto,
+    request: RequestMetadata,
+  ) {
+    if (context.interface === 'system_admin_web') {
+      throw new ForbiddenException(SWITCH_CONTEXT_ERROR);
+    }
+    if (!input.hospitalId && !input.role) {
+      throw new BadRequestException('Provide a hospitalId or role');
+    }
+
+    const hospitalId = input.hospitalId ?? context.hospitalId;
+    if (!hospitalId) throw new ForbiddenException(SWITCH_CONTEXT_ERROR);
+    const hospitals = await this.users.getEligibleHospitals(
+      context.userId,
+      context.interface,
+    );
+    const hospital = hospitals.find(({ id }) => id === hospitalId);
+    if (!hospital) throw new ForbiddenException(SWITCH_CONTEXT_ERROR);
+
+    const role =
+      input.role ??
+      (input.hospitalId
+        ? startingRole(hospital.roles, context.interface)
+        : context.role);
+    if (!hospital.roles.includes(role as AuthRole)) {
+      throw new ForbiddenException(SWITCH_CONTEXT_ERROR);
+    }
+
+    const oldContext = {
+      hospitalId: context.hospitalId,
+      role: context.role,
+    };
+    const newContext = { hospitalId: hospital.id, role: role as AuthRole };
+    const hospitalChanged = oldContext.hospitalId !== newContext.hospitalId;
+    const roleChanged = oldContext.role !== newContext.role;
+    const metadata = getRequestMetadata(request);
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.userSession.updateMany({
+        where: {
+          id: context.sessionId,
+          userId: context.userId,
+          revokedAt: null,
+        },
+        data: {
+          currentHospitalId: newContext.hospitalId,
+          currentRole: newContext.role,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ForbiddenException(SWITCH_CONTEXT_ERROR);
+      }
+
+      if (!hospitalChanged && !roleChanged) return;
+      await this.audit.record(
+        {
+          userId: context.userId,
+          roleAtTime: context.role,
+          hospitalId: context.hospitalId,
+          sessionId: context.sessionId,
+          action: hospitalChanged
+            ? AuditAction.SWITCHED_HOSPITAL
+            : AuditAction.SWITCHED_ROLE,
+          itemType: AuditItemType.SESSION,
+          itemId: context.sessionId,
+          changes: { old: oldContext, new: newContext },
+          interface: context.interface,
+          device: metadata.device,
+          ipAddress: metadata.ip ?? null,
+        },
+        tx,
+      );
+    });
+
+    return this.getMe({
+      ...context,
+      hospitalId: newContext.hospitalId,
+      role: newContext.role,
+    });
+  }
+
   private async findUser(
     authInterface: AuthInterface,
     identifier: string,
@@ -793,15 +898,139 @@ export class AuthService {
     succeeded: boolean,
     ipAddress: string | undefined,
   ): Promise<void> {
-    await this.prisma.loginAttempt.create({
-      data: {
-        userId,
-        identifierHash,
-        interface: authInterface,
-        succeeded,
-        ipAddress,
-      },
+    const lockKey = userId ? `user:${userId}` : `identifier:${identifierHash}`;
+    const advisoryLockId = BigInt(
+      `0x${createHash('sha256').update(lockKey).digest('hex').slice(0, 15)}`,
+    );
+    const recordAttempt = async (
+      tx: Prisma.TransactionClient,
+      includeLockAudit: boolean,
+    ) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${advisoryLockId}) IS NULL`;
+      if (await this.getActiveLoginLock(tx, userId, identifierHash)) {
+        return { rejected: true, lockout: null };
+      }
+
+      await tx.loginAttempt.create({
+        data: {
+          userId,
+          identifierHash,
+          interface: authInterface,
+          succeeded,
+          ipAddress,
+        },
+      });
+
+      const lockout = succeeded
+        ? null
+        : await this.getActiveLoginLock(tx, userId, identifierHash);
+      if (lockout && userId && includeLockAudit) {
+        try {
+          await this.audit.record(
+            {
+              userId,
+              roleAtTime: null,
+              hospitalId: null,
+              sessionId: null,
+              action: AuditAction.LOGIN_FAILED,
+              itemType: AuditItemType.AUTHENTICATION,
+              changes: { locked: true },
+              interface: authInterface,
+              device: null,
+              ipAddress: ipAddress ?? null,
+            },
+            tx,
+          );
+        } catch {
+          throw new LoginLockoutAuditWriteError();
+        }
+      }
+      return { rejected: false, lockout: userId ? lockout : null };
+    };
+
+    let result: Awaited<ReturnType<typeof recordAttempt>>;
+    try {
+      result = await this.prisma.$transaction((tx) => recordAttempt(tx, true));
+    } catch (error) {
+      if (!(error instanceof LoginLockoutAuditWriteError)) throw error;
+
+      this.logger.error(
+        'Failed to write login lockout audit entry; preserving the failed login attempt.',
+      );
+      result = await this.prisma.$transaction((tx) => recordAttempt(tx, false));
+    }
+
+    if (result.rejected) {
+      throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
+    }
+    const lockout = result.lockout;
+    if (lockout && userId) {
+      const addresses = await this.prisma.userEmailAddress.findMany({
+        where: { userId, isUserActive: true },
+        select: { email: true },
+      });
+      for (const { email } of addresses) {
+        try {
+          await this.email.sendLoginLockoutNotice({
+            email,
+            lockedAt: lockout.lockedAt,
+            unlocksAt: lockout.unlocksAt,
+            ipAddress: ipAddress ?? null,
+          });
+        } catch {
+          this.logger.error('Failed to send login lockout notification email.');
+        }
+      }
+    }
+  }
+
+  private async assertNotLocked(
+    userId: string | null,
+    identifierHash: string,
+  ): Promise<void> {
+    if (await this.getActiveLoginLock(this.prisma, userId, identifierHash)) {
+      throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
+    }
+  }
+
+  private async getActiveLoginLock(
+    client: LoginAttemptClient,
+    userId: string | null,
+    identifierHash: string,
+  ): Promise<LoginLockout | null> {
+    const account = userId ? { userId } : { userId: null, identifierHash };
+    const latestSuccess = await client.loginAttempt.findFirst({
+      where: { ...account, succeeded: true },
+      orderBy: { attemptedAt: 'desc' },
+      select: { attemptedAt: true },
     });
+    const now = new Date();
+    const failures = await client.loginAttempt.findMany({
+      where: {
+        ...account,
+        succeeded: false,
+        attemptedAt: {
+          gte: new Date(now.getTime() - LOCKOUT_LOOKBACK_MS),
+          ...(latestSuccess ? { gt: latestSuccess.attemptedAt } : {}),
+        },
+      },
+      orderBy: { attemptedAt: 'desc' },
+      take: 5,
+      select: { attemptedAt: true },
+    });
+    if (failures.length < 5) return null;
+
+    const lockedAt = failures[0].attemptedAt;
+    const oldestCountedFailure = failures[4].attemptedAt;
+    if (
+      lockedAt.getTime() - oldestCountedFailure.getTime() >
+      LOCKOUT_WINDOW_MS
+    ) {
+      return null;
+    }
+
+    const unlocksAt = new Date(lockedAt.getTime() + LOCKOUT_WINDOW_MS);
+    return unlocksAt > now ? { lockedAt, unlocksAt } : null;
   }
 
   private async emitLoginEvent(
@@ -829,7 +1058,12 @@ export class AuthService {
       device: requestMetadata.device ?? payload.device,
       ...(outcome === 'failed' && identifierHash ? { identifierHash } : {}),
     };
-    await this.events.emitAsync(`auth.login.${outcome}`, event);
+    try {
+      await this.events.emitAsync(`auth.login.${outcome}`, event);
+    } catch (error) {
+      if (outcome !== 'failed') throw error;
+      this.logger.error('Failed to write failed-login audit event.');
+    }
   }
 
   private createTrustedAuditContext(

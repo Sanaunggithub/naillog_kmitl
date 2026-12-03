@@ -28,6 +28,8 @@ interface PatientListRow {
   createdAt: Date;
   lastVisit: Date | null;
   consentStatus: string;
+  hidden: boolean;
+  tags: Array<{ id: string; name: string; color: string }>;
 }
 
 @Injectable()
@@ -153,14 +155,140 @@ export class PatientsService {
       : Prisma.sql`AND p.status = 'active' AND p.deleted_at IS NULL`;
     const search = query.search?.trim().replace(/\s+/g, ' ');
     const searchFilter = search ? makeSearchFilter(search) : Prisma.empty;
-
-    // TODO(next issue): add personal tag and hidden-patient filters.
+    const showHidden = query.showHidden === true;
+    const hiddenFilter = showHidden
+      ? Prisma.empty
+      : Prisma.sql`AND p.hidden = FALSE`;
+    const addedByMeFilter = query.addedByMe
+      ? Prisma.sql`AND p."createdBy" = ${context.userId}::uuid`
+      : Prisma.empty;
+    let tagFilter = Prisma.empty;
+    if (query.tagIds?.length) {
+      const uniqueTagIds = [...new Set(query.tagIds)];
+      const ownTags = await this.prisma.userTag.findMany({
+        where: {
+          userId: context.userId,
+          hospitalId,
+          id: { in: uniqueTagIds },
+        },
+        select: { id: true },
+      });
+      if (ownTags.length !== uniqueTagIds.length) {
+        throw new NotFoundException('Tag not found');
+      }
+      const tagIdFilter = Prisma.join(
+        uniqueTagIds.map((tagId) => Prisma.sql`${tagId}::uuid`),
+      );
+      tagFilter = Prisma.sql`AND EXISTS (
+        SELECT 1 FROM user_tag_assignments uta
+        WHERE uta.user_id = ${context.userId}::uuid
+          AND uta.hospital_id = p."hospitalId"
+          AND uta.patient_id = p.id
+          AND uta.tag_id IN (${tagIdFilter})
+      )`;
+    }
+    const personalFilters = Prisma.sql`${hiddenFilter}${tagFilter}${addedByMeFilter}`;
+    if (!query.cursor) {
+      const patients = await this.prisma.patient.findMany({
+        where: {
+          hospitalId,
+          ...(includeDeleted ? {} : { status: 'active', deletedAt: null }),
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          patientHn: true,
+          createdAt: true,
+          createdBy: true,
+          photoLogs: {
+            where: { status: 'active', deletedAt: null },
+            select: { capturedAt: true },
+            orderBy: { capturedAt: 'desc' },
+            take: 1,
+          },
+          consents: {
+            select: { status: true },
+            orderBy: { consentedAt: 'desc' },
+            take: 1,
+          },
+          hiddenForUsers: {
+            where: { userId: context.userId, hospitalId },
+            select: { hiddenAt: true },
+          },
+          tagAssignments: {
+            where: { userId: context.userId, hospitalId },
+            select: {
+              tag: { select: { id: true, tagName: true, color: true } },
+            },
+            orderBy: { tag: { tagName: 'asc' } },
+          },
+        },
+      });
+      const uniqueTagIds = new Set(query.tagIds ?? []);
+      const normalizedSearch = search?.toLowerCase();
+      const filtered = patients.filter((patient) => {
+        if (!showHidden && patient.hiddenForUsers.length) return false;
+        if (query.addedByMe && patient.createdBy !== context.userId)
+          return false;
+        if (
+          uniqueTagIds.size &&
+          !patient.tagAssignments.some(({ tag }) => uniqueTagIds.has(tag.id))
+        ) {
+          return false;
+        }
+        if (normalizedSearch) {
+          const searchable =
+            `${patient.firstName} ${patient.lastName} ${patient.patientHn}`.toLowerCase();
+          if (!searchable.includes(normalizedSearch)) return false;
+        }
+        return true;
+      });
+      filtered.sort((a, b) => {
+        if (query.sort === 'name') {
+          return (
+            `${a.lastName} ${a.firstName}`.localeCompare(
+              `${b.lastName} ${b.firstName}`,
+            ) || a.id.localeCompare(b.id)
+          );
+        }
+        if (query.sort === 'createdAt') {
+          return (
+            b.createdAt.getTime() - a.createdAt.getTime() ||
+            b.id.localeCompare(a.id)
+          );
+        }
+        const aVisit = a.photoLogs[0]?.capturedAt?.getTime() ?? 0;
+        const bVisit = b.photoLogs[0]?.capturedAt?.getTime() ?? 0;
+        return bVisit - aVisit || a.id.localeCompare(b.id);
+      });
+      const items = filtered.slice(0, query.limit);
+      return {
+        items: items.map((patient) => ({
+          id: patient.id,
+          name: `${patient.firstName} ${patient.lastName}`,
+          patientHn: patient.patientHn,
+          lastVisit: patient.photoLogs[0]?.capturedAt ?? null,
+          consentStatus: patient.consents[0]?.status ?? 'pending',
+          hidden: patient.hiddenForUsers.length > 0,
+          tags: patient.tagAssignments.map(({ tag }) => ({
+            id: tag.id,
+            name: tag.tagName,
+            color: tag.color,
+          })),
+        })),
+        nextCursor:
+          filtered.length > query.limit ? (items.at(-1)?.id ?? null) : null,
+      };
+    }
     let cursorFilter = Prisma.empty;
     if (query.cursor) {
       const anchorRows = await this.queryPatientRows(
         hospitalId,
+        context.userId,
         deletedFilter,
         searchFilter,
+        personalFilters,
         Prisma.sql`AND p.id = ${query.cursor}::uuid`,
         sortOrder(query.sort),
         1,
@@ -173,8 +301,10 @@ export class PatientsService {
     const orderBy = sortOrder(query.sort);
     const rows = await this.queryPatientRows(
       hospitalId,
+      context.userId,
       deletedFilter,
       searchFilter,
+      personalFilters,
       cursorFilter,
       orderBy,
       query.limit + 1,
@@ -188,6 +318,8 @@ export class PatientsService {
         patientHn: patient.patientHn,
         lastVisit: patient.lastVisit,
         consentStatus: patient.consentStatus,
+        hidden: patient.hidden,
+        tags: patient.tags,
       })),
       nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
     };
@@ -215,31 +347,54 @@ export class PatientsService {
         },
       });
       if (!patient) throw new NotFoundException('Patient not found');
-      const [lastVisit, photoCount, latestConsent] = await Promise.all([
-        tx.photoLog.findFirst({
-          where: {
-            hospitalId,
-            patientId,
-            status: 'active',
-            deletedAt: null,
-          },
-          orderBy: { capturedAt: 'desc' },
-          select: { capturedAt: true },
-        }),
-        tx.photo.count({
-          where: {
-            hospitalId,
-            patientId,
-            status: 'active',
-            deletedAt: null,
-          },
-        }),
-        tx.patientConsent.findFirst({
-          where: { hospitalId, patientId },
-          orderBy: { consentedAt: 'desc' },
-          select: { status: true },
-        }),
-      ]);
+      const [lastVisit, photoCount, latestConsent, ownTags, hiddenRow] =
+        await Promise.all([
+          tx.photoLog.findFirst({
+            where: {
+              hospitalId,
+              patientId,
+              status: 'active',
+              deletedAt: null,
+            },
+            orderBy: { capturedAt: 'desc' },
+            select: { capturedAt: true },
+          }),
+          tx.photo.count({
+            where: {
+              hospitalId,
+              patientId,
+              status: 'active',
+              deletedAt: null,
+            },
+          }),
+          tx.patientConsent.findFirst({
+            where: { hospitalId, patientId },
+            orderBy: { consentedAt: 'desc' },
+            select: { status: true },
+          }),
+          tx.userTagAssignment.findMany({
+            where: {
+              userId: context.userId,
+              hospitalId,
+              patientId,
+            },
+            select: {
+              tag: {
+                select: { id: true, tagName: true, color: true },
+              },
+            },
+            orderBy: { tag: { tagName: 'asc' } },
+          }),
+          tx.userHiddenPatient.findUnique({
+            where: {
+              userId_patientId: {
+                userId: context.userId,
+                patientId,
+              },
+            },
+            select: { hiddenAt: true },
+          }),
+        ]);
       await this.audit.record(
         {
           ...buildAuditContext(context, request),
@@ -255,8 +410,135 @@ export class PatientsService {
         lastVisit: lastVisit?.capturedAt ?? null,
         logCount: patient._count.photoLogs,
         photoCount,
+        hidden: hiddenRow !== null,
+        tags: ownTags.map(({ tag }) => ({
+          id: tag.id,
+          name: tag.tagName,
+          color: tag.color,
+        })),
       };
     });
+  }
+
+  async replaceTags(context: AuthContext, patientId: string, tagIds: string[]) {
+    const hospitalId = requireHospital(context);
+    return this.prisma.$transaction(async (tx) => {
+      const patient = await tx.patient.findFirst({
+        where: {
+          id: patientId,
+          hospitalId,
+          status: 'active',
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!patient) throw new NotFoundException('Patient not found');
+
+      const uniqueTagIds = [...new Set(tagIds)];
+      if (uniqueTagIds.length) {
+        const ownTags = await tx.userTag.findMany({
+          where: {
+            userId: context.userId,
+            hospitalId,
+            id: { in: uniqueTagIds },
+          },
+          select: { id: true },
+        });
+        if (ownTags.length !== uniqueTagIds.length) {
+          throw new NotFoundException('Tag not found');
+        }
+      }
+
+      await tx.userTagAssignment.deleteMany({
+        where: {
+          userId: context.userId,
+          hospitalId,
+          patientId,
+        },
+      });
+      if (uniqueTagIds.length) {
+        await tx.userTagAssignment.createMany({
+          data: uniqueTagIds.map((tagId) => ({
+            tagId,
+            userId: context.userId,
+            hospitalId,
+            patientId,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      const tags = await tx.userTagAssignment.findMany({
+        where: {
+          userId: context.userId,
+          hospitalId,
+          patientId,
+        },
+        select: {
+          tag: { select: { id: true, tagName: true, color: true } },
+        },
+        orderBy: { tag: { tagName: 'asc' } },
+      });
+      return {
+        tags: tags.map(({ tag }) => ({
+          id: tag.id,
+          name: tag.tagName,
+          color: tag.color,
+        })),
+      };
+    });
+  }
+
+  async hide(context: AuthContext, patientId: string) {
+    const hospitalId = requireHospital(context);
+    return this.prisma.$transaction(async (tx) => {
+      const patient = await tx.patient.findFirst({
+        where: {
+          id: patientId,
+          hospitalId,
+          status: 'active',
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!patient) throw new NotFoundException('Patient not found');
+      await tx.userHiddenPatient.upsert({
+        where: {
+          userId_patientId: {
+            userId: context.userId,
+            patientId,
+          },
+        },
+        create: {
+          userId: context.userId,
+          hospitalId,
+          patientId,
+        },
+        update: {},
+      });
+      return { hidden: true };
+    });
+  }
+
+  async unhide(context: AuthContext, patientId: string) {
+    const hospitalId = requireHospital(context);
+    const patient = await this.prisma.patient.findFirst({
+      where: {
+        id: patientId,
+        hospitalId,
+        status: 'active',
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!patient) throw new NotFoundException('Patient not found');
+    await this.prisma.userHiddenPatient.deleteMany({
+      where: {
+        userId: context.userId,
+        hospitalId,
+        patientId,
+      },
+    });
+    return { hidden: false };
   }
 
   async update(
@@ -547,8 +829,10 @@ export class PatientsService {
 
   private async queryPatientRows(
     hospitalId: string,
+    userId: string,
     deletedFilter: Prisma.Sql,
     searchFilter: Prisma.Sql,
+    personalFilters: Prisma.Sql,
     cursorFilter: Prisma.Sql,
     orderBy: Prisma.Sql,
     limit: number,
@@ -557,10 +841,35 @@ export class PatientsService {
       WITH patient_rows AS (
         SELECT
           p.id,
+          p.hospital_id AS "hospitalId",
+          p.created_by AS "createdBy",
           p.first_name AS "firstName",
           p.last_name AS "lastName",
           p.patient_hn AS "patientHn",
           p.created_at AS "createdAt",
+          EXISTS (
+            SELECT 1 FROM user_hidden_patients hp
+            WHERE hp.user_id = ${userId}::uuid
+              AND hp.hospital_id = p.hospital_id
+              AND hp.patient_id = p.id
+          ) AS "hidden",
+          COALESCE((
+            SELECT json_agg(
+              json_build_object(
+                'id', ut.id,
+                'name', ut.tag_name,
+                'color', ut.color
+              ) ORDER BY ut.tag_name
+            )
+            FROM user_tag_assignments uta
+            JOIN user_tags ut
+              ON ut.id = uta.tag_id
+             AND ut.user_id = uta.user_id
+             AND ut.hospital_id = uta.hospital_id
+            WHERE uta.user_id = ${userId}::uuid
+              AND uta.hospital_id = p.hospital_id
+              AND uta.patient_id = p.id
+          ), '[]'::json) AS "tags",
           (
             SELECT MAX(pl.captured_at)
             FROM photo_logs pl
@@ -581,11 +890,13 @@ export class PatientsService {
         WHERE p.hospital_id = ${hospitalId}::uuid
         ${deletedFilter}
       )
-      SELECT p.id, p."firstName", p."lastName", p."patientHn",
-             p."lastVisit", p."consentStatus", p."createdAt"
+      SELECT p.id, p."hospitalId", p."firstName", p."lastName", p."patientHn",
+             p."lastVisit", p."consentStatus", p."createdAt",
+             p.hidden, p.tags
       FROM patient_rows p
       WHERE TRUE
       ${searchFilter}
+      ${personalFilters}
       ${cursorFilter}
       ORDER BY ${orderBy}
       LIMIT ${limit}

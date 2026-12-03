@@ -1,4 +1,4 @@
-gi# Naillog: Project Context for Claude
+# Naillog: Project Context for Claude
 
 > Read this file first in every new session. Keep it updated (see "Status" at the bottom).
 
@@ -105,6 +105,7 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Issue 2 database schema, initial migration, idempotent development seed, and schema acceptance tests implemented
 - [x] Issue 13 schema, initial migration, seed, acceptance tests, and ER diagram aligned with the professor-approved DBML
 - [x] Authentication part 1: login, hospital selection, sessions, guards, context, password change, and e2e coverage
+- [x] Authentication context switching and shared 15-minute lockout across all login interfaces, with transactional auditing, lockout email notices, and dedicated PostgreSQL e2e coverage (FR-AUTH-09/FR-AUTH-06/FR-CTX-06; BR-09; no schema changes)
 - [x] Audit log module: append-only writes, auth event auditing, sensitive diff redaction, and PostgreSQL e2e coverage (BR-09)
 - [x] Clinical photo upload, photo logs, and gallery with consent gating, hospital isolation, idempotency, short-lived media URLs, and transactional auditing (BR-02/09/10/11; FR-OFF-01/FR-SAVE-03/FR-SAVE-04/FR-LOG/FR-GAL)
 - [x] Clinical photo/log corrections and soft deletes, hospital-admin restore and recently-deleted listing, note creation/editing with immutable version history, and transactional audit diffs; no schema changes (BR-02/07/08/09; FR-NOTE-06)
@@ -112,5 +113,8 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Public invitation preview and new/existing-account acceptance: token-state errors, flow checks, identity validation/encryption, terms capture, transactional access/audit writes, and PostgreSQL e2e coverage; no schema changes (BR-05/09/15; FR-INV-06/08/10)
 - [x] System-admin hospitals, users, roles, account disable/enable, and filtered audit-log API with transactional audit writes, identifier-safe search, patient-log redaction, last-admin protections, and PostgreSQL e2e coverage; no schema changes (BR-03/05/09; FR-SAL-02)
 - [x] Hospital-admin user/profile and role management, consent statement versioning, hospital settings, and scoped audit-log API with transactional audits and PostgreSQL e2e coverage; no schema changes (BR-04/05/07/09/17; FR-HAU-05)
+- [x] My-account and hospital-preferences APIs, confirmed hospital email changes, masked identity responses, role-gated profile fields, generic active-user uniqueness, transactional audit diffs, and PostgreSQL e2e coverage; no schema changes (BR-04/05/09; FR-SET-03/06/07/09, FR-PI-07/08)
+- [x] Personal patient tags and hidden-patient APIs with composite user/hospital scoping, patient list/detail personal markers and filters, and PostgreSQL e2e coverage; no schema or audit changes (BR-02/06; FR-PV-02)
+- [x] Clinical photo-log calendar grouped in the current user's timezone, with day details, personal hidden/tag filters, and patient-scoped cursor audit history; PostgreSQL HTTP e2e coverage, no schema changes (BR-02/06/07/16; FR-HIST)
 - [x] ORM choice: Prisma
 - [x] Docker Compose services for PostgreSQL, MinIO, Mailpit, backend, and frontend; backend SMTP uses Mailpit
