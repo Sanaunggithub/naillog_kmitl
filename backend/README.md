@@ -155,6 +155,29 @@ over the user's own tags, and `addedByMe=true` restricts rows to the current
 user. Patient list/detail responses include only the user's own tags.
 Cross-hospital and cross-user ids return 404 or contain no personal state.
 
+## Calendar and patient history
+
+Clinical roles can query the current hospital's photo-log calendar and a
+patient's audit history. Both routes use the active session context for the
+hospital; system administrators are denied. Calendar dates are grouped using
+the requesting user's stored time zone (default `Asia/Bangkok`). Deleted logs,
+deleted patients, and personally hidden patients are excluded unless
+`showHidden=true`; `scope=mine` restricts logs to the current user. `tagIds`
+accepts a comma-separated list of the current user's tags.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/calendar?month=YYYY-MM&scope=mine\|all&tagIds=<uuid,...>&showHidden=true` | Return active-log counts grouped by local date |
+| GET | `/api/v1/calendar/day?date=YYYY-MM-DD&scope=mine\|all&tagIds=<uuid,...>&showHidden=true` | Return that local day's logs, patient and capturing-user names, HN, and active photo counts |
+| GET | `/api/v1/patients/:id/history?cursor=<id>&limit=20` | Return newest-first, cursor-paginated patient changes, consent events, photo/log changes, and note events (FR-HIST) |
+
+Patient history is filtered by both current hospital and patient, excludes
+views and authentication/session events, and returns redacted change values.
+Photo storage keys are never included in calendar or history responses.
+E2E fixtures disable their dedicated users and soft-delete history patients
+after the test; immutable note-version rows and their parent records are kept
+to respect the append-only version history.
+
 ## Invitations
 
 Invitation management is available to system administrators in
@@ -535,5 +558,5 @@ as the starting point for `backend/.env`; its database URL connects to
 Authentication and user lookup/session authorization are implemented in the
 `auth` and `users` modules. Audit writes and authentication event listeners are
 implemented in the `audit` module. Consent, patients, photo logs, media, and
-invitations and their documented APIs are implemented. Hospitals and backup
-modules remain future work.
+calendar, invitations, and their documented APIs are implemented. Hospitals
+and backup modules remain future work.

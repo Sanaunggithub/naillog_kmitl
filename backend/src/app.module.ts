@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { BackupModule } from './backup/backup.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { ConsentModule } from './consent/consent.module';
 import { HealthModule } from './health/health.module';
 import { HospitalsModule } from './hospitals/hospitals.module';
@@ -38,6 +39,7 @@ import { validateEnvironment } from './config/validate-environment';
     MediaModule,
     AuditModule,
     BackupModule,
+    CalendarModule,
     SystemAdminModule,
     HospitalAdminModule,
   ],
