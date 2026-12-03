@@ -83,13 +83,11 @@ export class UpdatePreferencesDto {
   language?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(30)
+  @IsIn(['clinical', 'dermoscope'])
   defaultImagingMode?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(30)
+  @IsIn(['newest_first', 'oldest_first'])
   gallerySortOrder?: string | null;
 
   @IsOptional()

@@ -520,7 +520,7 @@ export class AccountService {
             ? {
                 notificationSettings:
                   input.notificationSettings === null
-                    ? Prisma.JsonNull
+                    ? {}
                     : (input.notificationSettings as Prisma.InputJsonValue),
               }
             : {}),
@@ -531,7 +531,7 @@ export class AccountService {
         language: preference.language ?? 'en',
         defaultImagingMode: preference.defaultImagingMode,
         gallerySortOrder: preference.gallerySortOrder,
-        notificationSettings: preference.notificationSettings,
+        notificationSettings: preference.notificationSettings ?? {},
       };
     });
   }
@@ -595,9 +595,12 @@ export class AccountService {
         roles: membership.roles.map(({ role }) => role),
       })),
       currentHospital:
-        user.hospitalMemberships.find(
-          ({ hospitalId }) => hospitalId === context.hospitalId,
-        )?.hospital ?? null,
+        user.hospitalMemberships
+          .filter(({ hospitalId }) => hospitalId === context.hospitalId)
+          .map(({ hospital }) => ({
+            hospitalId: hospital.id,
+            hospitalName: hospital.nameEn,
+          }))[0] ?? null,
       currentRole: context.role,
     };
   }
@@ -723,7 +726,8 @@ function normalizeEmail(value: string): string {
 
 function maskValue(value: string | null): string | null {
   if (!value) return null;
-  return `${'*'.repeat(Math.max(4, value.length - 4))}${value.slice(-4)}`;
+  if (value.length <= 4) return '*'.repeat(value.length);
+  return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
 }
 
 function hashToken(token: string): string {

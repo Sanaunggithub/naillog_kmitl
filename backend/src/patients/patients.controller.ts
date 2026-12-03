@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UsePipes,
@@ -23,6 +24,7 @@ import { CreatePatientDto } from './dto/create-patient.dto';
 import { DeletePatientDto } from './dto/delete-patient.dto';
 import { ListPatientsDto } from './dto/list-patients.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
+import { ReplacePatientTagsDto } from './dto/tag.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
 import { PatientsService } from './patients.service';
 
@@ -120,6 +122,34 @@ export class PatientsController {
     @Req() request: Request,
   ) {
     return this.patients.getById(context, request, patientId);
+  }
+
+  @Put(':id/tags')
+  @Roles('doctor', 'hospital_staff', 'hospital_admin')
+  replaceTags(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Body() input: ReplacePatientTagsDto,
+  ) {
+    return this.patients.replaceTags(context, patientId, input.tagIds);
+  }
+
+  @Post(':id/hide')
+  @Roles('doctor', 'hospital_staff', 'hospital_admin')
+  hide(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.patients.hide(context, patientId);
+  }
+
+  @Post(':id/unhide')
+  @Roles('doctor', 'hospital_staff', 'hospital_admin')
+  unhide(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.patients.unhide(context, patientId);
   }
 
   @Patch(':id')

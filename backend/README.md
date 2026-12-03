@@ -105,6 +105,56 @@ correct passwords—return the ordinary generic login error and are not added to
 a lock writes a `LOGIN_FAILED` audit entry. For a resolved account, a plain-text
 notice is sent to its active email addresses with the lock time and IP address.
 
+## My account
+
+Authenticated account routes are globally versioned under `/api/v1/me`.
+Identity-document and medical-license values are masked in account responses.
+The account endpoint exposes only global profile fields and the user's active
+hospital memberships; title and medical license updates are restricted to
+doctor contexts. Roles, status, and hospital email values cannot be changed
+through the account endpoint (FR-SET-03/06). Profile changes check active
+identity/license uniqueness with a generic duplicate-identifier response and
+write redacted transactional audit diffs (BR-09).
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/me/account` | Get the masked account profile and active hospital memberships |
+| PATCH | `/api/v1/me/account` | Update allowed own global profile fields |
+| GET | `/api/v1/me/preferences?hospitalId=<uuid>` | Get preferences for an active hospital membership |
+| PUT | `/api/v1/me/preferences?hospitalId=<uuid>` | Update preferences for an active hospital membership |
+| POST | `/api/v1/me/hospitals/:hospitalId/email-change` | Request a confirmed change to a hospital email |
+| POST | `/api/v1/me/email-change/confirm` | Public confirmation endpoint for a 24-hour, single-use email-change link |
+
+Preferences support `en` or `th`, imaging mode `clinical` or `dermoscope`,
+gallery sort `newest_first` or `oldest_first`, and JSON notification settings.
+Email-change confirmation tokens are random 256-bit values; only their SHA-256
+hash is stored. A confirmation replaces the selected hospital membership's
+email and is audited inside the same transaction (FR-PI-07/08).
+
+## Personal tags and hidden patients
+
+Authenticated doctor, hospital staff, and hospital admin routes support personal
+tags and hidden-patient flags (BR-06). Tag and assignment rows use the composite
+membership/patient foreign keys in `user_tags`, `user_tag_assignments`, and
+`user_hidden_patients`; they are isolated by both `user_id` and `hospital_id`.
+Personal tag and hide operations do not create audit entries.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/tags` | Create an own tag for the current hospital |
+| GET | `/api/v1/tags` | List the user's own tags for the current hospital |
+| PATCH | `/api/v1/tags/:id` | Rename or recolor an own tag |
+| DELETE | `/api/v1/tags/:id` | Delete an own tag and its assignments |
+| PUT | `/api/v1/patients/:id/tags` | Replace an own tag assignment set |
+| POST | `/api/v1/patients/:id/hide` | Hide a patient for the current user and hospital |
+| POST | `/api/v1/patients/:id/unhide` | Unhide a patient for the current user and hospital |
+
+`GET /api/v1/patients` excludes hidden rows by default. `showHidden=true`
+includes them and marks each row with `hidden`; `tagIds` uses any-of filtering
+over the user's own tags, and `addedByMe=true` restricts rows to the current
+user. Patient list/detail responses include only the user's own tags.
+Cross-hospital and cross-user ids return 404 or contain no personal state.
+
 ## Invitations
 
 Invitation management is available to system administrators in

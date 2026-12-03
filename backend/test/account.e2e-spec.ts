@@ -41,6 +41,9 @@ describe('My account, email changes, and preferences (e2e; FR-SET-03/06/07/09, F
   let doctor: CreatedUser;
   let staff: CreatedUser;
   const createdUserIds: string[] = [];
+  const personalPatientIds: string[] = [];
+  let personalPatientA: string;
+  let personalPatientB: string;
   const sendEmailChangeConfirmation = jest
     .fn<Promise<void>, [EmailChangeConfirmationEmail]>()
     .mockResolvedValue(undefined);
@@ -129,10 +132,49 @@ describe('My account, email changes, and preferences (e2e; FR-SET-03/06/07/09, F
       ],
       { license: 'DOC777777' },
     );
+    personalPatientA = (
+      await prisma.patient.create({
+        data: {
+          hospitalId: hospitalA.id,
+          patientHn: `TAG-${randomUUID().slice(0, 8)}`,
+          firstName: 'Personal',
+          lastName: 'TagPatient',
+          createdBy: doctor.id,
+          createdByRole: 'doctor',
+        },
+        select: { id: true },
+      })
+    ).id;
+    personalPatientB = (
+      await prisma.patient.create({
+        data: {
+          hospitalId: hospitalB.id,
+          patientHn: `TAG-${randomUUID().slice(0, 8)}`,
+          firstName: 'Cross',
+          lastName: 'Hospital',
+          createdBy: doctor.id,
+          createdByRole: 'doctor',
+        },
+        select: { id: true },
+      })
+    ).id;
+    personalPatientIds.push(personalPatientA, personalPatientB);
   });
 
   afterAll(async () => {
     if (prisma && createdUserIds.length) {
+      await prisma.userTagAssignment.deleteMany({
+        where: { patientId: { in: personalPatientIds } },
+      });
+      await prisma.userHiddenPatient.deleteMany({
+        where: { patientId: { in: personalPatientIds } },
+      });
+      await prisma.userTag.deleteMany({
+        where: { userId: { in: createdUserIds } },
+      });
+      await prisma.patient.deleteMany({
+        where: { id: { in: personalPatientIds } },
+      });
       await prisma.userSession.deleteMany({
         where: { userId: { in: createdUserIds } },
       });
@@ -244,7 +286,7 @@ describe('My account, email changes, and preferences (e2e; FR-SET-03/06/07/09, F
       'One or more identifiers are already in use',
     );
 
-    await agent
+    const updated = await agent
       .patch(`${API}/me/account`)
       .send({
         firstName: 'Updated',
@@ -255,6 +297,13 @@ describe('My account, email changes, and preferences (e2e; FR-SET-03/06/07/09, F
         medicalLicenseNumber: 'DOC123456',
       })
       .expect(200);
+    const updatedAccount = updated.body as {
+      currentHospital: { hospitalId: string; hospitalName: string } | null;
+    };
+    expect(updatedAccount.currentHospital).toMatchObject({
+      hospitalId: hospitalA.id,
+      hospitalName: 'Naillog Hospital A',
+    });
 
     const updatedUser = await prisma.user.findUniqueOrThrow({
       where: { id: doctor.id },
@@ -393,6 +442,16 @@ describe('My account, email changes, and preferences (e2e; FR-SET-03/06/07/09, F
       gallerySortOrder: 'oldest_first',
       notificationSettings: { email: false, inApp: true },
     });
+    await agent
+      .put(`${API}/me/preferences`)
+      .query({ hospitalId: hospitalA.id })
+      .send({ defaultImagingMode: 'invalid' })
+      .expect(400);
+    await agent
+      .put(`${API}/me/preferences`)
+      .query({ hospitalId: hospitalA.id })
+      .send({ gallerySortOrder: 'invalid' })
+      .expect(400);
 
     await agent
       .put(`${API}/me/preferences`)
@@ -402,6 +461,87 @@ describe('My account, email changes, and preferences (e2e; FR-SET-03/06/07/09, F
     await agent
       .get(`${API}/me/preferences`)
       .query({ hospitalId: hospitalB.id })
+      .expect(404);
+  });
+
+  it('keeps tags and hidden patients personal by user and hospital', async () => {
+    const doctorAgent = await loginAs(doctor.email, hospitalA.id);
+    const staffAgent = await loginAs(staff.email, hospitalA.id);
+
+    const tagResponse = await doctorAgent
+      .post(`${API}/tags`)
+      .send({ name: 'Priority', color: 'red' })
+      .expect(201);
+    const tag = tagResponse.body as { id: string; tagName: string };
+    await doctorAgent
+      .post(`${API}/tags`)
+      .send({ name: ' priority ', color: 'blue' })
+      .expect(409);
+    await doctorAgent
+      .patch(`${API}/tags/${tag.id}`)
+      .send({ color: 'orange' })
+      .expect(200);
+
+    await doctorAgent
+      .put(`${API}/patients/${personalPatientA}/tags`)
+      .send({ tagIds: [tag.id] })
+      .expect(200);
+    await doctorAgent
+      .post(`${API}/patients/${personalPatientA}/hide`)
+      .expect(201)
+      .expect({ hidden: true });
+
+    await doctorAgent
+      .get(`${API}/patients`)
+      .expect(200)
+      .expect((response) => {
+        const body = response.body as {
+          items: Array<{ id: string }>;
+        };
+        expect(body.items.map(({ id }) => id)).not.toContain(personalPatientA);
+      });
+    const detail = await doctorAgent
+      .get(`${API}/patients/${personalPatientA}`)
+      .expect(200);
+    expect(detail.body).toMatchObject({
+      hidden: true,
+      tags: [{ id: tag.id, name: 'Priority', color: 'orange' }],
+    });
+    await doctorAgent
+      .post(`${API}/patients/${personalPatientA}/unhide`)
+      .expect(201)
+      .expect({ hidden: false });
+
+    await staffAgent
+      .get(`${API}/tags`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body as unknown[]).toEqual([]);
+      });
+    await staffAgent
+      .get(`${API}/patients/${personalPatientA}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({ hidden: false, tags: [] });
+      });
+
+    await doctorAgent.delete(`${API}/tags/${tag.id}`).expect(200);
+    const afterDelete = await prisma.patient.findUniqueOrThrow({
+      where: { id: personalPatientA },
+    });
+    expect(afterDelete.status).toBe('active');
+    expect(
+      await prisma.userTagAssignment.count({
+        where: { userId: doctor.id, patientId: personalPatientA },
+      }),
+    ).toBe(0);
+
+    await doctorAgent
+      .post(`${API}/patients/${personalPatientB}/hide`)
+      .expect(404);
+    await doctorAgent
+      .put(`${API}/patients/${personalPatientB}/tags`)
+      .send({ tagIds: [] })
       .expect(404);
   });
 

@@ -29,7 +29,7 @@ type PatientResponse = {
   updatedAt: string;
 };
 type PatientListResponse = {
-  items: Array<{ id: string }>;
+  items: Array<{ id: string; hidden?: boolean }>;
   nextCursor: string | null;
 };
 
@@ -608,6 +608,82 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
       cursor = body.nextCursor ?? undefined;
     } while (cursor);
     expect(seen).toEqual(new Set(created.map(({ id }) => id)));
+  });
+
+  it('shows hidden patients only for explicit showHidden query values (BR-06)', async () => {
+    const browser = await browserFor(doctor);
+    const patient = await createSignedPatient(browser);
+    await browser.post(`${API}/patients/${patient.id}/hide`).expect(201);
+
+    const defaultList = await browser
+      .get(`${API}/patients?limit=50`)
+      .expect(200);
+    expect(
+      responseBody<PatientListResponse>(defaultList).items.find(
+        ({ id }) => id === patient.id,
+      ),
+    ).toBeUndefined();
+
+    const shownList = await browser
+      .get(`${API}/patients?showHidden=true&limit=50`)
+      .expect(200);
+    expect(
+      responseBody<PatientListResponse>(shownList).items.find(
+        ({ id }) => id === patient.id,
+      ),
+    ).toMatchObject({ id: patient.id, hidden: true });
+
+    const falseList = await browser
+      .get(`${API}/patients?showHidden=false&limit=50`)
+      .expect(200);
+    expect(
+      responseBody<PatientListResponse>(falseList).items.find(
+        ({ id }) => id === patient.id,
+      ),
+    ).toBeUndefined();
+
+    const numericTrueList = await browser
+      .get(`${API}/patients?showHidden=1&limit=50`)
+      .expect(200);
+    expect(
+      responseBody<PatientListResponse>(numericTrueList).items.find(
+        ({ id }) => id === patient.id,
+      ),
+    ).toMatchObject({ id: patient.id, hidden: true });
+
+    const cursorPrefix = `Cursor-${lettersOnly(randomUUID().slice(0, 6))}`;
+    const cursorPatients = await Promise.all(
+      ['Alpha', 'Beta', 'Gamma'].map((lastName) =>
+        createSignedPatient(
+          browser,
+          patientBody({
+            patientHn: `${cursorPrefix}-${lastName}`,
+            firstName: 'Cursor',
+            lastName,
+          }),
+        ),
+      ),
+    );
+    await browser
+      .post(`${API}/patients/${cursorPatients[0].id}/hide`)
+      .expect(201);
+    const pagedIds: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await browser
+        .get(`${API}/patients`)
+        .query({
+          search: cursorPrefix,
+          sort: 'name',
+          limit: 1,
+          ...(cursor ? { cursor } : {}),
+        })
+        .expect(200);
+      const body = responseBody<PatientListResponse>(page);
+      pagedIds.push(...body.items.map(({ id }) => id));
+      cursor = body.nextCursor ?? undefined;
+    } while (cursor);
+    expect(pagedIds).toEqual(cursorPatients.slice(1).map(({ id }) => id));
   });
 
   it('isolates patient read, update and list by the active hospital (BR-02)', async () => {

@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -36,4 +38,29 @@ export class ListPatientsDto {
   @Transform(({ value }) => value === 'true')
   @IsBoolean()
   includeDeleted = false;
+
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (Array.isArray(value)) {
+      return (value as unknown[]).flatMap((item) => String(item).split(','));
+    }
+    if (typeof value === 'string') {
+      return value.split(',');
+    }
+    return [];
+  })
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  tagIds?: string[];
+
+  @IsOptional()
+  @Transform(({ value }) => value === 'true')
+  @IsBoolean()
+  addedByMe = false;
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  showHidden = false;
 }
