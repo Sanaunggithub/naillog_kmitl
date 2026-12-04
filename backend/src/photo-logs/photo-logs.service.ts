@@ -7,7 +7,6 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { Prisma, type Photo } from '@prisma/client';
-import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
 import { isISO8601, isUUID } from 'class-validator';
@@ -17,6 +16,7 @@ import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import { diffObjects } from '../audit/diff-objects';
 import { ConsentService } from '../consent/consent.service';
+import { detectImageType, imageDetails } from '../media/image-processing';
 import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateNoteDto } from './dto/create-note.dto';
@@ -46,11 +46,6 @@ interface UploadFields {
   cropSettings: Prisma.InputJsonValue | undefined;
   rotationDegrees: number;
   startNewLog: boolean;
-}
-
-interface SupportedImage {
-  extension: 'jpg' | 'png' | 'heic';
-  contentType: 'image/jpeg' | 'image/png' | 'image/heic';
 }
 
 @Injectable()
@@ -1549,87 +1544,6 @@ function parseLimit(value: string | undefined): number {
     throw new BadRequestException('limit must be an integer from 1 to 100');
   }
   return limit;
-}
-
-function detectImageType(buffer: Buffer): SupportedImage | null {
-  if (
-    buffer.length >= 3 &&
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff
-  ) {
-    return { extension: 'jpg', contentType: 'image/jpeg' };
-  }
-  if (
-    buffer.length >= 8 &&
-    buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-  ) {
-    return { extension: 'png', contentType: 'image/png' };
-  }
-  if (buffer.length >= 16 && buffer.toString('ascii', 4, 8) === 'ftyp') {
-    const brands = [
-      buffer.toString('ascii', 8, 12),
-      ...Array.from(
-        { length: Math.floor((Math.min(buffer.length, 64) - 16) / 4) },
-        (_, index) => buffer.toString('ascii', 16 + index * 4, 20 + index * 4),
-      ),
-    ];
-    if (
-      brands.some((brand) => ['heic', 'heix', 'hevc', 'hevx'].includes(brand))
-    ) {
-      return { extension: 'heic', contentType: 'image/heic' };
-    }
-  }
-  return null;
-}
-
-async function imageDetails(
-  buffer: Buffer,
-  image: SupportedImage,
-): Promise<{
-  width: number | null;
-  height: number | null;
-  thumbnail: Buffer | null;
-}> {
-  let metadata: sharp.Metadata | undefined;
-  try {
-    metadata = await sharp(buffer).metadata();
-  } catch {
-    if (image.extension !== 'heic') {
-      throw new UnsupportedMediaTypeException(
-        'The uploaded image could not be decoded',
-      );
-    }
-  }
-  if (metadata) {
-    try {
-      const thumbnail = await sharp(buffer)
-        .resize({
-          width: 400,
-          height: 400,
-          fit: 'inside',
-          withoutEnlargement: true,
-        })
-        .jpeg()
-        .toBuffer();
-      return {
-        width: metadata.width ?? null,
-        height: metadata.height ?? null,
-        thumbnail,
-      };
-    } catch {
-      if (image.extension !== 'heic') {
-        throw new UnsupportedMediaTypeException(
-          'The uploaded image could not be decoded',
-        );
-      }
-    }
-  }
-  return {
-    width: metadata?.width ?? null,
-    height: metadata?.height ?? null,
-    thumbnail: null,
-  };
 }
 
 function countBy(

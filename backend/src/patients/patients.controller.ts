@@ -11,9 +11,12 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
+  UseInterceptors,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -25,8 +28,13 @@ import { DeletePatientDto } from './dto/delete-patient.dto';
 import { ListPatientsDto } from './dto/list-patients.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { ReplacePatientTagsDto } from './dto/tag.dto';
+import { SetDiagnosisDto } from './dto/set-diagnosis.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
+import { PatientProfileService } from './patient-profile.service';
 import { PatientsService } from './patients.service';
+
+const MAX_PROFILE_PHOTO_BYTES = 25 * 1024 * 1024;
+const CLINICAL_ROLES = ['doctor', 'hospital_staff', 'hospital_admin'] as const;
 
 @Controller('patients')
 @UsePipes(
@@ -40,6 +48,7 @@ export class PatientsController {
   constructor(
     private readonly patients: PatientsService,
     private readonly consent: ConsentService,
+    private readonly profile: PatientProfileService,
   ) {}
 
   @Post()
@@ -66,6 +75,77 @@ export class PatientsController {
     @Query() query: ListPatientsDto,
   ) {
     return this.patients.list(context, query);
+  }
+
+  @Get('recent')
+  @Roles(...CLINICAL_ROLES)
+  recent(@CurrentContext() context: AuthContext) {
+    return this.profile.recent(context);
+  }
+
+  @Post(':id/photo')
+  @Roles(...CLINICAL_ROLES)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_PROFILE_PHOTO_BYTES, files: 1 },
+    }),
+  )
+  uploadPatientPhoto(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() request: Request,
+  ) {
+    return this.profile.uploadPhoto(context, request, patientId, file);
+  }
+
+  @Get(':id/photo/history')
+  @Roles(...CLINICAL_ROLES)
+  photoHistory(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.profile.photoHistory(context, patientId);
+  }
+
+  @Delete(':id/photo')
+  @Roles(...CLINICAL_ROLES)
+  deletePatientPhoto(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Req() request: Request,
+  ) {
+    return this.profile.deleteCurrentPhoto(context, request, patientId);
+  }
+
+  @Put(':id/diagnosis')
+  @Roles(...CLINICAL_ROLES)
+  setDiagnosis(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Body() input: SetDiagnosisDto,
+    @Req() request: Request,
+  ) {
+    return this.profile.setDiagnosis(context, request, patientId, input.label);
+  }
+
+  @Delete(':id/diagnosis')
+  @Roles(...CLINICAL_ROLES)
+  clearDiagnosis(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Req() request: Request,
+  ) {
+    return this.profile.clearDiagnosis(context, request, patientId);
+  }
+
+  @Get(':id/diagnosis/history')
+  @Roles(...CLINICAL_ROLES)
+  diagnosisHistory(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.profile.diagnosisHistory(context, patientId);
   }
 
   @Get(':id/consent')
