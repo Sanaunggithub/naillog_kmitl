@@ -23,6 +23,12 @@ export interface EmailChangeConfirmationEmail {
   expiresAt: Date;
 }
 
+export interface PasswordResetEmail {
+  email: string;
+  resetLink: string;
+  expiresAt: Date;
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -135,6 +141,37 @@ export class EmailService {
       html: [
         '<p>Confirm your new Naillog hospital email address.</p>',
         `<p><a href="${escapeHtml(input.confirmationLink)}">Confirm email change</a></p>`,
+        `<p>This link expires on ${input.expiresAt.toISOString()}.</p>`,
+        '<p>If you did not request this change, you can ignore this message.</p>',
+      ].join('\n'),
+    });
+  }
+
+  async sendPasswordReset(input: PasswordResetEmail): Promise<void> {
+    const text = [
+      'Reset your Naillog password.',
+      `Reset your password: ${input.resetLink}`,
+      `This link expires on ${input.expiresAt.toISOString()}.`,
+      'If you did not request this change, you can ignore this message.',
+    ].join('\n\n');
+
+    if (this.transport === 'console') {
+      this.logger.log(
+        `Password reset link for ${input.email}: ${input.resetLink}`,
+      );
+      return;
+    }
+
+    if (!this.transporter)
+      throw new Error('SMTP transporter is not configured');
+    await this.transporter.sendMail({
+      from: this.mailFrom,
+      to: input.email,
+      subject: 'Reset your Naillog password',
+      text,
+      html: [
+        '<p>Reset your Naillog password.</p>',
+        `<p><a href="${escapeHtml(input.resetLink)}">Reset your password</a></p>`,
         `<p>This link expires on ${input.expiresAt.toISOString()}.</p>`,
         '<p>If you did not request this change, you can ignore this message.</p>',
       ].join('\n'),

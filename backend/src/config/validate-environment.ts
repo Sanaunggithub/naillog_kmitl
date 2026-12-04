@@ -5,6 +5,8 @@ export function validateEnvironment(environment: Environment): Environment {
   const smtpHost = environment.SMTP_HOST ?? 'localhost';
   const smtpPort = environment.SMTP_PORT ?? '1025';
   const mailFrom = environment.MAIL_FROM ?? 'Naillog <no-reply@naillog.local>';
+  const adminWebUrl =
+    environment.ADMIN_WEB_URL ?? 'http://localhost:3000/admin';
   const required = [
     'DATABASE_URL',
     'FRONTEND_URL',
@@ -71,6 +73,12 @@ export function validateEnvironment(environment: Environment): Environment {
   } catch {
     throw new Error('MINIO_ENDPOINT must be an absolute HTTP(S) URL');
   }
+  try {
+    const adminUrl = new URL(adminWebUrl);
+    if (!['http:', 'https:'].includes(adminUrl.protocol)) throw new Error();
+  } catch {
+    throw new Error('ADMIN_WEB_URL must be an absolute HTTP(S) URL');
+  }
   if ((environment.MINIO_BUCKET?.length ?? 0) < 3) {
     throw new Error('MINIO_BUCKET must contain at least 3 characters');
   }
@@ -82,5 +90,6 @@ export function validateEnvironment(environment: Environment): Environment {
     SMTP_HOST: smtpHost,
     SMTP_PORT: smtpPort,
     MAIL_FROM: mailFrom,
+    ADMIN_WEB_URL: adminWebUrl,
   };
 }

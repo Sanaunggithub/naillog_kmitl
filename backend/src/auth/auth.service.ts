@@ -41,11 +41,17 @@ const REFRESH_COOKIE = 'naillog_refresh_token';
 const LOGIN_CHOICE_COOKIE = 'naillog_login_choice';
 const LOGIN_CHOICE_COOKIE_PATH = '/api/v1/auth/select-hospital';
 const GENERIC_LOGIN_ERROR = 'The details you entered are incorrect';
+const GENERIC_RESET_ERROR = 'The password reset link is invalid or expired';
+const GENERIC_HANDOFF_ERROR = 'The handoff code is invalid or expired';
 const SWITCH_CONTEXT_ERROR = 'You are not allowed to switch to this context';
 const CONTACT_ADMIN_ERROR =
   'You cannot log in. Please contact your administrator.';
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
 const LOCKOUT_LOOKBACK_MS = LOCKOUT_WINDOW_MS * 2;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const PASSWORD_RESET_RATE_WINDOW_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_RATE_LIMIT = 5;
+const ADMIN_HANDOFF_TTL_MS = 60 * 1000;
 
 class LoginLockoutAuditWriteError extends Error {}
 
@@ -78,6 +84,30 @@ interface RefreshPayload {
   signature: string;
 }
 
+interface PasswordResetAccount {
+  userId: string;
+  emailAddressId?: string;
+}
+
+interface PasswordResetDelivery {
+  email: string;
+  token: string;
+  expiresAt: Date;
+}
+
+interface AdminHandoffCode {
+  userId: string;
+  hospitalId: string;
+  sourceSessionId: string;
+  expiresAt: Date;
+}
+
+interface SessionCredentials {
+  sessionId: string;
+  refreshToken: string;
+  keepLoggedIn: boolean;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -85,7 +115,10 @@ export class AuthService {
   private readonly identityHashKey: string;
   private readonly accessTtlSeconds: number;
   private readonly cookieSecure: boolean;
+  private readonly frontendUrl: string;
+  private readonly adminWebUrl: string;
   private readonly dummyPasswordHash: Promise<string>;
+  private readonly handoffCodes = new Map<string, AdminHandoffCode>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -106,6 +139,11 @@ export class AuthService {
     this.cookieSecure =
       this.config.get<string>('COOKIE_SECURE', 'false').toLowerCase() ===
       'true';
+    this.frontendUrl = this.config.getOrThrow<string>('FRONTEND_URL');
+    this.adminWebUrl = this.config.get<string>(
+      'ADMIN_WEB_URL',
+      'http://localhost:3000/admin',
+    );
     this.dummyPasswordHash = bcrypt.hash(
       'not-a-real-user-password',
       BCRYPT_COST,
@@ -125,7 +163,12 @@ export class AuthService {
     );
     const found = await this.findUser(authInterface, normalizedIdentifier);
     const user = found?.user ?? null;
-    await this.assertNotLocked(user?.id ?? null, identifierHash);
+    const passwordChangedAt = user?.passwordChangedAt ?? null;
+    await this.assertNotLocked(
+      user?.id ?? null,
+      identifierHash,
+      passwordChangedAt,
+    );
     const passwordMatches = await bcrypt.compare(
       input.password,
       user?.passwordHash ?? (await this.dummyPasswordHash),
@@ -140,6 +183,7 @@ export class AuthService {
         authInterface,
         false,
         metadata.ip,
+        passwordChangedAt,
       );
       await this.emitLoginEvent(
         'failed',
@@ -164,6 +208,7 @@ export class AuthService {
         authInterface,
         false,
         metadata.ip,
+        passwordChangedAt,
       );
       await this.emitLoginEvent(
         'failed',
@@ -187,6 +232,7 @@ export class AuthService {
         authInterface,
         false,
         metadata.ip,
+        passwordChangedAt,
       );
       await this.emitLoginEvent(
         'failed',
@@ -215,6 +261,7 @@ export class AuthService {
           authInterface,
           false,
           metadata.ip,
+          passwordChangedAt,
         );
         await this.emitLoginEvent(
           'failed',
@@ -237,6 +284,7 @@ export class AuthService {
         authInterface,
         true,
         metadata.ip,
+        passwordChangedAt,
       );
       const sessionId = await this.createSession(
         user.id,
@@ -278,6 +326,7 @@ export class AuthService {
         authInterface,
         false,
         metadata.ip,
+        passwordChangedAt,
       );
       await this.emitLoginEvent(
         'failed',
@@ -304,6 +353,7 @@ export class AuthService {
         authInterface,
         false,
         metadata.ip,
+        passwordChangedAt,
       );
       await this.emitLoginEvent(
         'failed',
@@ -331,6 +381,7 @@ export class AuthService {
         authInterface,
         true,
         metadata.ip,
+        passwordChangedAt,
       );
       const nonce = randomBytes(32).toString('base64url');
       const loginTicket = await this.jwt.signAsync(
@@ -368,6 +419,7 @@ export class AuthService {
       authInterface,
       true,
       metadata.ip,
+      passwordChangedAt,
     );
     const sessionId = await this.createSession(
       user.id,
@@ -602,6 +654,390 @@ export class AuthService {
     return { success: true };
   }
 
+  async forgotPassword(
+    identifierInput: unknown,
+    request: RequestMetadata,
+  ): Promise<{ message: string }> {
+    const identifier =
+      typeof identifierInput === 'string' ? identifierInput.trim() : '';
+    const identifierHash = hashIdentityDocument(
+      identifier,
+      this.identityHashKey,
+    );
+    const metadata = getRequestMetadata(request);
+
+    const deliveries = await this.prisma.$transaction(async (tx) => {
+      if (metadata.ip) {
+        const ipLockId = advisoryLockId(`password-reset-ip:${metadata.ip}`);
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${ipLockId}) IS NULL`;
+        const ipCutoff = new Date(Date.now() - PASSWORD_RESET_RATE_WINDOW_MS);
+        const ipRequests = await tx.auditLog.count({
+          where: {
+            ipAddress: metadata.ip,
+            action: AuditAction.PASSWORD_RESET_REQUESTED,
+            occurredAt: { gte: ipCutoff },
+          },
+        });
+        if (ipRequests >= PASSWORD_RESET_RATE_LIMIT) {
+          await this.recordPasswordResetRequestAudit(
+            tx,
+            null,
+            identifierHash,
+            metadata,
+          );
+          return [];
+        }
+      }
+
+      const account = await this.findPasswordResetAccount(identifier, tx);
+      if (account) {
+        const accountLockId = advisoryLockId(
+          `password-reset-user:${account.userId}`,
+        );
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${accountLockId}) IS NULL`;
+      }
+
+      const cutoff = new Date(Date.now() - PASSWORD_RESET_RATE_WINDOW_MS);
+      const [accountRequests, ipRequests] = await Promise.all([
+        account
+          ? tx.auditLog.count({
+              where: {
+                userId: account.userId,
+                action: AuditAction.PASSWORD_RESET_REQUESTED,
+                occurredAt: { gte: cutoff },
+              },
+            })
+          : Promise.resolve(0),
+        metadata.ip
+          ? tx.auditLog.count({
+              where: {
+                ipAddress: metadata.ip,
+                action: AuditAction.PASSWORD_RESET_REQUESTED,
+                occurredAt: { gte: cutoff },
+              },
+            })
+          : Promise.resolve(0),
+      ]);
+      const currentUser = account
+        ? await tx.user.findUnique({
+            where: { id: account.userId },
+            select: { status: true },
+          })
+        : null;
+      let recipientEmails: string[] = [];
+      if (currentUser?.status === 'active' && account) {
+        if (account.emailAddressId) {
+          const address = await tx.userEmailAddress.findFirst({
+            where: {
+              id: account.emailAddressId,
+              userId: account.userId,
+              isUserActive: true,
+            },
+            select: { email: true },
+          });
+          if (address) recipientEmails = [address.email];
+        } else {
+          const addresses = await tx.userEmailAddress.findMany({
+            where: { userId: account.userId, isUserActive: true },
+            select: { email: true },
+            orderBy: { createdAt: 'asc' },
+          });
+          recipientEmails = addresses.map(({ email }) => email);
+        }
+      }
+
+      const canSend =
+        currentUser?.status === 'active' &&
+        recipientEmails.length > 0 &&
+        accountRequests < PASSWORD_RESET_RATE_LIMIT &&
+        ipRequests < PASSWORD_RESET_RATE_LIMIT;
+      await this.recordPasswordResetRequestAudit(
+        tx,
+        account?.userId ?? null,
+        identifierHash,
+        metadata,
+      );
+
+      if (!canSend || !account) return [];
+
+      const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
+      const created: PasswordResetDelivery[] = [];
+      for (const email of [...new Set(recipientEmails)]) {
+        const token = randomBytes(32).toString('base64url');
+        await tx.passwordResetToken.create({
+          data: {
+            userId: account.userId,
+            tokenHash: hashToken(token),
+            sentTo: email,
+            expiresAt,
+            requestedIp: metadata.ip ?? null,
+          },
+        });
+        created.push({ email, token, expiresAt });
+      }
+      return created;
+    });
+
+    for (const delivery of deliveries) {
+      const resetUrl = new URL('/reset-password', this.frontendUrl);
+      resetUrl.searchParams.set('token', delivery.token);
+      try {
+        await this.email.sendPasswordReset({
+          email: delivery.email,
+          resetLink: resetUrl.toString(),
+          expiresAt: delivery.expiresAt,
+        });
+      } catch {
+        this.logger.error('Failed to send password reset email.');
+      }
+    }
+
+    return {
+      message:
+        'If an account matches the identifier, password reset instructions will be sent.',
+    };
+  }
+
+  async resetPassword(
+    tokenInput: unknown,
+    newPasswordInput: unknown,
+    request: RequestMetadata,
+  ): Promise<{ success: true }> {
+    if (typeof tokenInput !== 'string' || tokenInput.length === 0) {
+      throw new BadRequestException(GENERIC_RESET_ERROR);
+    }
+
+    const now = new Date();
+    const tokenHash = hashToken(tokenInput);
+    const candidate = await this.prisma.passwordResetToken.findFirst({
+      where: { tokenHash, usedAt: null, expiresAt: { gt: now } },
+      select: { id: true },
+    });
+    if (!candidate) throw new BadRequestException(GENERIC_RESET_ERROR);
+
+    if (
+      typeof newPasswordInput !== 'string' ||
+      newPasswordInput.length < 8 ||
+      !/\p{L}/u.test(newPasswordInput) ||
+      !/\p{N}/u.test(newPasswordInput)
+    ) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters and contain letters and numbers',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(newPasswordInput, BCRYPT_COST);
+    const metadata = getRequestMetadata(request);
+    await this.prisma.$transaction(async (tx) => {
+      const resetToken = await tx.passwordResetToken.findFirst({
+        where: {
+          id: candidate.id,
+          tokenHash,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true, userId: true },
+      });
+      if (!resetToken) throw new BadRequestException(GENERIC_RESET_ERROR);
+
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetToken.id,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: { usedAt: new Date() },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException(GENERIC_RESET_ERROR);
+      }
+
+      const changedAt = new Date();
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash, passwordChangedAt: changedAt },
+      });
+      const revokedSessions = await tx.userSession.updateMany({
+        where: { userId: resetToken.userId, revokedAt: null },
+        data: { revokedAt: changedAt, revokedReason: 'password_reset' },
+      });
+      const invalidatedTokens = await tx.passwordResetToken.updateMany({
+        where: {
+          userId: resetToken.userId,
+          id: { not: resetToken.id },
+          usedAt: null,
+        },
+        data: { usedAt: changedAt },
+      });
+      await this.audit.record(
+        {
+          userId: resetToken.userId,
+          roleAtTime: null,
+          hospitalId: null,
+          sessionId: null,
+          action: AuditAction.PASSWORD_RESET,
+          itemType: AuditItemType.USER,
+          itemId: resetToken.userId,
+          changes: {
+            revokedSessions: revokedSessions.count,
+            invalidatedTokens: invalidatedTokens.count,
+          },
+          interface: 'app',
+          device: metadata.device,
+          ipAddress: metadata.ip ?? null,
+        },
+        tx,
+      );
+    });
+
+    return { success: true };
+  }
+
+  async createAdminHandoff(
+    context: AuthContext,
+    request: Request,
+  ): Promise<{ handoffUrl: string }> {
+    if (context.interface !== 'app' || !context.hospitalId) {
+      throw new ForbiddenException();
+    }
+    const roleCount = await this.prisma.hospitalMembership.count({
+      where: {
+        userId: context.userId,
+        hospitalId: context.hospitalId,
+        status: 'active',
+        hospital: { status: 'active', deletedAt: null },
+        roles: {
+          some: { role: 'hospital_admin', revokedAt: null },
+        },
+      },
+    });
+    if (roleCount === 0) throw new ForbiddenException();
+
+    const code = randomBytes(32).toString('base64url');
+    const codeHash = hashToken(code);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + ADMIN_HANDOFF_TTL_MS);
+    const auditContext = buildAuditContext(context, request);
+    await this.prisma.$transaction((tx) =>
+      this.audit.record(
+        {
+          ...auditContext,
+          action: AuditAction.ADMIN_HANDOFF_ISSUED,
+          itemType: AuditItemType.AUTHENTICATION,
+          changes: { expiresInSeconds: 60 },
+        },
+        tx,
+      ),
+    );
+
+    for (const [storedHash, storedCode] of this.handoffCodes) {
+      if (storedCode.expiresAt <= now) this.handoffCodes.delete(storedHash);
+    }
+    this.handoffCodes.set(codeHash, {
+      userId: context.userId,
+      hospitalId: context.hospitalId,
+      sourceSessionId: context.sessionId,
+      expiresAt,
+    });
+
+    const handoffUrl = new URL(this.adminWebUrl);
+    handoffUrl.searchParams.set('code', code);
+    return { handoffUrl: handoffUrl.toString() };
+  }
+
+  async exchangeAdminHandoff(
+    codeInput: unknown,
+    request: RequestMetadata,
+    response: Response,
+  ): Promise<{ success: true }> {
+    const codeHash =
+      typeof codeInput === 'string' ? hashToken(codeInput) : hashToken('');
+    const handoff = this.handoffCodes.get(codeHash);
+    this.handoffCodes.delete(codeHash);
+    const now = new Date();
+    if (!handoff || handoff.expiresAt <= now) {
+      throw new UnauthorizedException(GENERIC_HANDOFF_ERROR);
+    }
+
+    const metadata = getRequestMetadata(request);
+    const credentials = await this.prisma.$transaction(async (tx) => {
+      const sourceSession = await tx.userSession.findFirst({
+        where: {
+          id: handoff.sourceSessionId,
+          userId: handoff.userId,
+          interface: 'app',
+          currentHospitalId: handoff.hospitalId,
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        include: {
+          user: { select: { status: true } },
+          membership: {
+            include: {
+              hospital: { select: { status: true, deletedAt: true } },
+              roles: {
+                where: { role: 'hospital_admin', revokedAt: null },
+                select: { id: true },
+              },
+            },
+          },
+        },
+      });
+      if (
+        !sourceSession ||
+        sourceSession.user.status !== 'active' ||
+        !sourceSession.membership ||
+        sourceSession.membership.status !== 'active' ||
+        sourceSession.membership.hospital.status !== 'active' ||
+        sourceSession.membership.hospital.deletedAt ||
+        sourceSession.membership.roles.length === 0 ||
+        (!sourceSession.keepLoggedIn &&
+          now.getTime() - sourceSession.lastActiveAt.getTime() > 30 * 60 * 1000)
+      ) {
+        throw new UnauthorizedException(GENERIC_HANDOFF_ERROR);
+      }
+
+      const created = await this.createSessionRecord(
+        tx,
+        handoff.userId,
+        'hospital_admin_web',
+        { id: handoff.hospitalId },
+        'hospital_admin',
+        sourceSession.keepLoggedIn,
+        metadata,
+      );
+      await this.audit.record(
+        {
+          userId: handoff.userId,
+          roleAtTime: 'hospital_admin',
+          hospitalId: handoff.hospitalId,
+          sessionId: created.sessionId,
+          action: AuditAction.ADMIN_HANDOFF_EXCHANGED,
+          itemType: AuditItemType.SESSION,
+          itemId: created.sessionId,
+          interface: 'hospital_admin_web',
+          device: metadata.device,
+          ipAddress: metadata.ip ?? null,
+        },
+        tx,
+      );
+      return created;
+    });
+
+    const accessToken = await this.createAccessToken(
+      handoff.userId,
+      credentials.sessionId,
+    );
+    this.setCookies(
+      response,
+      request,
+      accessToken,
+      credentials.refreshToken,
+      credentials.keepLoggedIn,
+    );
+    return { success: true };
+  }
+
   async getMe(context: AuthContext) {
     const [user, currentHospital] = await Promise.all([
       this.users.getProfile(context.userId),
@@ -744,21 +1180,126 @@ export class AuthService {
     return null;
   }
 
+  private async findPasswordResetAccount(
+    identifier: string,
+    client: LoginAttemptClient,
+  ): Promise<PasswordResetAccount | null> {
+    if (isEmail(identifier)) {
+      const addresses = await client.userEmailAddress.findMany({
+        where: { email: identifier },
+        select: {
+          id: true,
+          isUserActive: true,
+          user: { select: { id: true, status: true } },
+        },
+      });
+      const match =
+        addresses.find(
+          ({ user, isUserActive }) => user.status === 'active' && isUserActive,
+        ) ??
+        addresses.find(({ user }) => user.status === 'active') ??
+        addresses[0];
+      return match ? { userId: match.user.id, emailAddressId: match.id } : null;
+    }
+
+    const identityHash = hashIdentityDocument(identifier, this.identityHashKey);
+    const identityMatches = await client.user.findMany({
+      where: { identityDocumentNumberHash: identityHash },
+      select: { id: true, status: true },
+    });
+    const identityMatch =
+      identityMatches.find(({ status }) => status === 'active') ??
+      identityMatches[0];
+    if (identityMatch) return { userId: identityMatch.id };
+
+    const licenseHash = hashIdentityDocument(identifier, this.identityHashKey);
+    const licenseMatches = await client.user.findMany({
+      where: { medicalLicenseNumber: { not: null } },
+      select: { id: true, status: true, medicalLicenseNumber: true },
+    });
+    const matchesLicense = (user: { medicalLicenseNumber: string | null }) =>
+      user.medicalLicenseNumber !== null &&
+      hashesMatch(
+        licenseHash,
+        hashIdentityDocument(user.medicalLicenseNumber, this.identityHashKey),
+      );
+    const matchedLicense =
+      licenseMatches.find(
+        (user) => user.status === 'active' && matchesLicense(user),
+      ) ?? licenseMatches.find(matchesLicense);
+    return matchedLicense ? { userId: matchedLicense.id } : null;
+  }
+
+  private async recordPasswordResetRequestAudit(
+    tx: Prisma.TransactionClient,
+    userId: string | null,
+    identifierHash: string,
+    metadata: ReturnType<typeof getRequestMetadata>,
+  ): Promise<void> {
+    await this.audit.record(
+      {
+        userId,
+        roleAtTime: null,
+        hospitalId: null,
+        sessionId: null,
+        action: AuditAction.PASSWORD_RESET_REQUESTED,
+        itemType: AuditItemType.AUTHENTICATION,
+        changes: { identifierHash },
+        interface: 'app',
+        device: metadata.device,
+        ipAddress: metadata.ip ?? null,
+      },
+      tx,
+    );
+  }
+
   private async createSession(
     userId: string,
     authInterface: AuthInterface,
-    hospital: HospitalOption | null,
+    hospital: Pick<HospitalOption, 'id'> | null,
     role: AuthRole,
     keepLoggedIn: boolean,
     metadata: { ip: string | undefined; device: string | null },
     request: RequestMetadata,
     response: Response,
   ): Promise<string> {
+    const credentials = await this.createSessionRecord(
+      this.prisma,
+      userId,
+      authInterface,
+      hospital,
+      role,
+      keepLoggedIn,
+      metadata,
+    );
+    const accessToken = await this.createAccessToken(
+      userId,
+      credentials.sessionId,
+    );
+    this.setCookies(
+      response,
+      request,
+      accessToken,
+      credentials.refreshToken,
+      keepLoggedIn,
+    );
+    return credentials.sessionId;
+  }
+
+  private async createSessionRecord(
+    client: LoginAttemptClient,
+    userId: string,
+    authInterface: AuthInterface,
+    hospital: Pick<HospitalOption, 'id'> | null,
+    role: AuthRole,
+    keepLoggedIn: boolean,
+    metadata: { ip: string | undefined; device: string | null },
+  ): Promise<SessionCredentials> {
     const now = new Date();
     const sessionId = randomUUID();
     const refreshToken = this.createRefreshToken(sessionId);
     const sessionRole = authInterface === 'system_admin_web' ? null : role;
-    await this.prisma.userSession.create({
+    await client.userSession.create({
       data: {
         id: sessionId,
         userId,
@@ -774,14 +1315,11 @@ export class AuthService {
         expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
       },
     });
-    await this.prisma.user.update({
+    await client.user.update({
       where: { id: userId },
       data: { lastLoginAt: now },
     });
-
-    const accessToken = await this.createAccessToken(userId, sessionId);
-    this.setCookies(response, request, accessToken, refreshToken, keepLoggedIn);
-    return sessionId;
+    return { sessionId, refreshToken, keepLoggedIn };
   }
 
   private async createAccessToken(
@@ -897,6 +1435,7 @@ export class AuthService {
     authInterface: AuthInterface,
     succeeded: boolean,
     ipAddress: string | undefined,
+    passwordChangedAt: Date | null,
   ): Promise<void> {
     const lockKey = userId ? `user:${userId}` : `identifier:${identifierHash}`;
     const advisoryLockId = BigInt(
@@ -907,7 +1446,14 @@ export class AuthService {
       includeLockAudit: boolean,
     ) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${advisoryLockId}) IS NULL`;
-      if (await this.getActiveLoginLock(tx, userId, identifierHash)) {
+      if (
+        await this.getActiveLoginLock(
+          tx,
+          userId,
+          identifierHash,
+          passwordChangedAt,
+        )
+      ) {
         return { rejected: true, lockout: null };
       }
 
@@ -923,7 +1469,12 @@ export class AuthService {
 
       const lockout = succeeded
         ? null
-        : await this.getActiveLoginLock(tx, userId, identifierHash);
+        : await this.getActiveLoginLock(
+            tx,
+            userId,
+            identifierHash,
+            passwordChangedAt,
+          );
       if (lockout && userId && includeLockAudit) {
         try {
           await this.audit.record(
@@ -987,8 +1538,16 @@ export class AuthService {
   private async assertNotLocked(
     userId: string | null,
     identifierHash: string,
+    passwordChangedAt: Date | null,
   ): Promise<void> {
-    if (await this.getActiveLoginLock(this.prisma, userId, identifierHash)) {
+    if (
+      await this.getActiveLoginLock(
+        this.prisma,
+        userId,
+        identifierHash,
+        passwordChangedAt,
+      )
+    ) {
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
   }
@@ -997,6 +1556,7 @@ export class AuthService {
     client: LoginAttemptClient,
     userId: string | null,
     identifierHash: string,
+    passwordChangedAt: Date | null,
   ): Promise<LoginLockout | null> {
     const account = userId ? { userId } : { userId: null, identifierHash };
     const latestSuccess = await client.loginAttempt.findFirst({
@@ -1006,12 +1566,23 @@ export class AuthService {
     });
     const now = new Date();
     const failures = await client.loginAttempt.findMany({
+      // A password reset clears old failures without deleting login history.
+      // The newest successful login or password change starts the next window.
       where: {
         ...account,
         succeeded: false,
         attemptedAt: {
           gte: new Date(now.getTime() - LOCKOUT_LOOKBACK_MS),
-          ...(latestSuccess ? { gt: latestSuccess.attemptedAt } : {}),
+          ...(latestSuccess?.attemptedAt || passwordChangedAt
+            ? {
+                gt: new Date(
+                  Math.max(
+                    latestSuccess?.attemptedAt.getTime() ?? 0,
+                    passwordChangedAt?.getTime() ?? 0,
+                  ),
+                ),
+              }
+            : {}),
         },
       },
       orderBy: { attemptedAt: 'desc' },
@@ -1147,6 +1718,21 @@ function readCookie(
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+function hashesMatch(left: string, right: string): boolean {
+  const leftBytes = Buffer.from(left, 'hex');
+  const rightBytes = Buffer.from(right, 'hex');
+  return (
+    leftBytes.length === rightBytes.length &&
+    timingSafeEqual(leftBytes, rightBytes)
+  );
+}
+
+function advisoryLockId(value: string): bigint {
+  return BigInt(
+    `0x${createHash('sha256').update(value).digest('hex').slice(0, 15)}`,
+  );
 }
 
 function getAuthCookiePath(request: RequestMetadata): string {

@@ -14,6 +14,7 @@ if (!/(^|[_-])test([_-]|$)/i.test(databaseName)) {
 }
 process.env.DATABASE_URL = testDatabaseUrl;
 process.env.FRONTEND_URL = 'http://localhost:3000';
+process.env.ADMIN_WEB_URL = 'http://localhost:3000/admin';
 process.env.JWT_SECRET =
   'test-only-jwt-secret-value-with-at-least-thirty-two-characters';
 process.env.NATIONAL_ID_HASH_KEY =
