@@ -22,6 +22,9 @@ Set `DATABASE_URL` to your PostgreSQL connection string and replace
 `JWT_SECRET` with a long, random value. Configure `FRONTEND_URL` to the URL
 serving the Next.js application. The media module connects to MinIO using
 `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET`.
+Set `MINIO_REGION` if the bucket uses a non-default region; it defaults to
+`us-east-1` so presigned URLs can be generated without per-photo region lookup
+requests.
 
 ## Run locally
 
@@ -329,12 +332,28 @@ restore them.
 | POST | `/api/v1/patients` | Create a patient; doctor/staff must include signed consent |
 | GET | `/api/v1/patients` | Search and cursor-page patients |
 | GET | `/api/v1/patients/:id` | Get patient details; writes a VIEW audit entry |
+| GET | `/api/v1/patients/recent` | List up to five most recently viewed patients visible to the current user |
 | PATCH | `/api/v1/patients/:id` | Update patient fields using `expectedUpdatedAt` |
 | DELETE | `/api/v1/patients/:id` | Soft-delete a patient (hospital admin only) |
 | POST | `/api/v1/patients/:id/restore` | Restore a patient (hospital admin only) |
+| POST | `/api/v1/patients/:id/photo` | Upload or replace the patient profile photo (`multipart/form-data`, one `file` field; JPEG, PNG, or HEIC up to 25 MB) |
+| GET | `/api/v1/patients/:id/photo/history` | List non-deleted profile photos, newest first, with uploader and thumbnail URL |
+| DELETE | `/api/v1/patients/:id/photo` | Soft-delete the current profile photo |
+| PUT | `/api/v1/patients/:id/diagnosis` | Set the current diagnosis label (`{ "label": "..." }`, 1–100 trimmed characters) |
+| DELETE | `/api/v1/patients/:id/diagnosis` | End the current diagnosis label |
+| GET | `/api/v1/patients/:id/diagnosis/history` | List diagnosis labels with creator, role, and times |
 | GET | `/api/v1/patients/:id/consent` | Get the consent snapshot and a five-minute signature URL |
 | POST | `/api/v1/patients/:id/consent` | Record a signed consent |
 | POST | `/api/v1/patients/:id/consent/withdraw` | Withdraw consent without deleting existing photos |
+
+Profile-photo uploads sniff the image bytes rather than trusting the supplied
+MIME type. Originals and optional 400-pixel thumbnails are stored separately;
+the database stores only the original object key. Patient list/detail responses
+use a five-minute presigned thumbnail URL as `photoUrl` (or `null`), and profile
+photo/history responses never expose storage keys. A replacement keeps the
+previous non-deleted photo in history; deleting the current photo does not
+promote an older photo. Profile photo and diagnosis mutations are audited in
+the same database transaction as their changes (BR-02/07/09).
 
 Patient creation and consent capture write their business and audit rows in one
 Prisma transaction. Hospital admins may create patients without consent; those

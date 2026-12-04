@@ -17,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { CreatePatientDto } from './dto/create-patient.dto';
 import type { ListPatientsDto } from './dto/list-patients.dto';
 import type { UpdatePatientDto } from './dto/update-patient.dto';
+import { PatientProfileService } from './patient-profile.service';
 
 type PatientSort = NonNullable<ListPatientsDto['sort']>;
 
@@ -38,6 +39,7 @@ export class PatientsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly consent: ConsentService,
+    private readonly profile: PatientProfileService,
   ) {}
 
   async create(
@@ -263,6 +265,10 @@ export class PatientsService {
         return bVisit - aVisit || a.id.localeCompare(b.id);
       });
       const items = filtered.slice(0, query.limit);
+      const photoUrls = await this.profile.photoUrls(
+        hospitalId,
+        items.map(({ id }) => id),
+      );
       return {
         items: items.map((patient) => ({
           id: patient.id,
@@ -271,6 +277,7 @@ export class PatientsService {
           lastVisit: patient.photoLogs[0]?.capturedAt ?? null,
           consentStatus: patient.consents[0]?.status ?? 'pending',
           hidden: patient.hiddenForUsers.length > 0,
+          photoUrl: photoUrls.get(patient.id) ?? null,
           tags: patient.tagAssignments.map(({ tag }) => ({
             id: tag.id,
             name: tag.tagName,
@@ -311,6 +318,10 @@ export class PatientsService {
     );
     const hasMore = rows.length > query.limit;
     const items = rows.slice(0, query.limit);
+    const photoUrls = await this.profile.photoUrls(
+      hospitalId,
+      items.map(({ id }) => id),
+    );
     return {
       items: items.map((patient) => ({
         id: patient.id,
@@ -319,6 +330,7 @@ export class PatientsService {
         lastVisit: patient.lastVisit,
         consentStatus: patient.consentStatus,
         hidden: patient.hidden,
+        photoUrl: photoUrls.get(patient.id) ?? null,
         tags: patient.tags,
       })),
       nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
@@ -327,7 +339,7 @@ export class PatientsService {
 
   async getById(context: AuthContext, request: Request, patientId: string) {
     const hospitalId = requireHospital(context);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const patient = await tx.patient.findFirst({
         where: {
           id: patientId,
@@ -347,54 +359,65 @@ export class PatientsService {
         },
       });
       if (!patient) throw new NotFoundException('Patient not found');
-      const [lastVisit, photoCount, latestConsent, ownTags, hiddenRow] =
-        await Promise.all([
-          tx.photoLog.findFirst({
-            where: {
-              hospitalId,
-              patientId,
-              status: 'active',
-              deletedAt: null,
+      const [
+        lastVisit,
+        photoCount,
+        latestConsent,
+        ownTags,
+        hiddenRow,
+        currentDiagnosis,
+      ] = await Promise.all([
+        tx.photoLog.findFirst({
+          where: {
+            hospitalId,
+            patientId,
+            status: 'active',
+            deletedAt: null,
+          },
+          orderBy: { capturedAt: 'desc' },
+          select: { capturedAt: true },
+        }),
+        tx.photo.count({
+          where: {
+            hospitalId,
+            patientId,
+            status: 'active',
+            deletedAt: null,
+          },
+        }),
+        tx.patientConsent.findFirst({
+          where: { hospitalId, patientId },
+          orderBy: { consentedAt: 'desc' },
+          select: { status: true },
+        }),
+        tx.userTagAssignment.findMany({
+          where: {
+            userId: context.userId,
+            hospitalId,
+            patientId,
+          },
+          select: {
+            tag: {
+              select: { id: true, tagName: true, color: true },
             },
-            orderBy: { capturedAt: 'desc' },
-            select: { capturedAt: true },
-          }),
-          tx.photo.count({
-            where: {
-              hospitalId,
-              patientId,
-              status: 'active',
-              deletedAt: null,
-            },
-          }),
-          tx.patientConsent.findFirst({
-            where: { hospitalId, patientId },
-            orderBy: { consentedAt: 'desc' },
-            select: { status: true },
-          }),
-          tx.userTagAssignment.findMany({
-            where: {
+          },
+          orderBy: { tag: { tagName: 'asc' } },
+        }),
+        tx.userHiddenPatient.findUnique({
+          where: {
+            userId_patientId: {
               userId: context.userId,
-              hospitalId,
               patientId,
             },
-            select: {
-              tag: {
-                select: { id: true, tagName: true, color: true },
-              },
-            },
-            orderBy: { tag: { tagName: 'asc' } },
-          }),
-          tx.userHiddenPatient.findUnique({
-            where: {
-              userId_patientId: {
-                userId: context.userId,
-                patientId,
-              },
-            },
-            select: { hiddenAt: true },
-          }),
-        ]);
+          },
+          select: { hiddenAt: true },
+        }),
+        tx.patientDiagnosisHistory.findFirst({
+          where: { hospitalId, patientId, endedAt: null },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { diagnosisLabel: true },
+        }),
+      ]);
       await this.audit.record(
         {
           ...buildAuditContext(context, request),
@@ -407,6 +430,7 @@ export class PatientsService {
       );
       return {
         ...toPatientResponse(patient, latestConsent?.status ?? 'pending'),
+        diagnosisLabel: currentDiagnosis?.diagnosisLabel ?? null,
         lastVisit: lastVisit?.capturedAt ?? null,
         logCount: patient._count.photoLogs,
         photoCount,
@@ -418,6 +442,8 @@ export class PatientsService {
         })),
       };
     });
+    const photoUrls = await this.profile.photoUrls(hospitalId, [patientId]);
+    return { ...result, photoUrl: photoUrls.get(patientId) ?? null };
   }
 
   async replaceTags(context: AuthContext, patientId: string, tagIds: string[]) {

@@ -20,6 +20,7 @@ export class StorageService {
       useSSL: endpoint.protocol === 'https:',
       accessKey: config.getOrThrow<string>('MINIO_ACCESS_KEY'),
       secretKey: config.getOrThrow<string>('MINIO_SECRET_KEY'),
+      region: config.get<string>('MINIO_REGION') ?? 'us-east-1',
     });
     this.bucket = config.getOrThrow<string>('MINIO_BUCKET');
   }
