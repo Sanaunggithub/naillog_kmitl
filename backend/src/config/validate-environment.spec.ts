@@ -39,6 +39,16 @@ describe('Email transport configuration', () => {
       SMTP_HOST: 'localhost',
       SMTP_PORT: '1025',
       MAIL_FROM: 'Naillog <no-reply@naillog.local>',
+      ADMIN_WEB_URL: 'http://localhost:3000/admin',
     });
+  });
+
+  it('accepts a configured absolute hospital admin web URL', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        ADMIN_WEB_URL: 'https://admin.example.test/admin',
+      }).ADMIN_WEB_URL,
+    ).toBe('https://admin.example.test/admin');
   });
 });

@@ -106,6 +106,7 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Issue 13 schema, initial migration, seed, acceptance tests, and ER diagram aligned with the professor-approved DBML
 - [x] Authentication part 1: login, hospital selection, sessions, guards, context, password change, and e2e coverage
 - [x] Authentication context switching and shared 15-minute lockout across all login interfaces, with transactional auditing, lockout email notices, and dedicated PostgreSQL e2e coverage (FR-AUTH-09/FR-AUTH-06/FR-CTX-06; BR-09; no schema changes)
+- [x] Password-reset requests and redemption with generic responses, hashed 30-minute tokens, account/IP throttling, transactional audit/session revocation, and lockout clearing; app-to-hospital-admin handoff with 60-second single-use codes, role/session revalidation, cookie parity, and PostgreSQL e2e coverage (FR-AUTH-09/FR-CTX-05; no schema changes; in-memory handoff is single-instance)
 - [x] Audit log module: append-only writes, auth event auditing, sensitive diff redaction, and PostgreSQL e2e coverage (BR-09)
 - [x] Clinical photo upload, photo logs, and gallery with consent gating, hospital isolation, idempotency, short-lived media URLs, and transactional auditing (BR-02/09/10/11; FR-OFF-01/FR-SAVE-03/FR-SAVE-04/FR-LOG/FR-GAL)
 - [x] Clinical photo/log corrections and soft deletes, hospital-admin restore and recently-deleted listing, note creation/editing with immutable version history, and transactional audit diffs; no schema changes (BR-02/07/08/09; FR-NOTE-06)

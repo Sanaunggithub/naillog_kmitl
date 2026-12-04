@@ -12,6 +12,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import type { AuthContext } from './auth.types';
 import { CurrentContext } from './decorators/current-context.decorator';
+import { Interfaces } from './decorators/interfaces.decorator';
 import { Public } from './decorators/public.decorator';
 import {
   ChangePasswordDto,
@@ -19,11 +20,51 @@ import {
   SelectHospitalDto,
   SystemAdminLoginDto,
 } from './dto/login.dto';
+import {
+  AdminHandoffExchangeDto,
+  ForgotPasswordDto,
+  ResetPasswordDto,
+} from './dto/password-reset.dto';
 import { SwitchContextDto } from './dto/switch-context.dto';
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  forgotPassword(@Body() body: ForgotPasswordDto, @Req() request: Request) {
+    return this.auth.forgotPassword(body?.identifier, request);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  resetPassword(@Body() body: ResetPasswordDto, @Req() request: Request) {
+    return this.auth.resetPassword(body?.token, body?.newPassword, request);
+  }
+
+  @Post('app/admin-handoff')
+  @Interfaces('app')
+  @HttpCode(HttpStatus.OK)
+  createAdminHandoff(
+    @CurrentContext() context: AuthContext,
+    @Req() request: Request,
+  ) {
+    return this.auth.createAdminHandoff(context, request);
+  }
+
+  @Public()
+  @Post('hospital-admin/handoff-exchange')
+  @HttpCode(HttpStatus.OK)
+  exchangeAdminHandoff(
+    @Body() body: AdminHandoffExchangeDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.auth.exchangeAdminHandoff(body?.code, request, response);
+  }
 
   @Public()
   @Post('system-admin/login')

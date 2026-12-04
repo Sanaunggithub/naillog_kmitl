@@ -75,6 +75,10 @@ Authentication routes are globally versioned under `/api/v1/auth`:
 | POST | `/api/v1/auth/hospital-admin/login` | Hospital admin email or identity document |
 | POST | `/api/v1/auth/app/login` | Doctor/staff email, identity document, or doctor license |
 | POST | `/api/v1/auth/select-hospital` | Complete a multi-hospital login |
+| POST | `/api/v1/auth/forgot-password` | Request a generic-response password reset email |
+| POST | `/api/v1/auth/reset-password` | Consume a one-time password reset token |
+| POST | `/api/v1/auth/app/admin-handoff` | Issue a short-lived hospital-admin web handoff from the app |
+| POST | `/api/v1/auth/hospital-admin/handoff-exchange` | Exchange a handoff code for a hospital-admin web session |
 | POST | `/api/v1/auth/refresh` | Rotate the refresh token |
 | POST | `/api/v1/auth/logout` | Revoke the current session |
 | GET | `/api/v1/auth/me` | Return the authenticated user's safe profile |
@@ -107,6 +111,24 @@ correct passwords—return the ordinary generic login error and are not added to
 `login_attempts`; the lock expires 15 minutes after its fifth failure. Starting
 a lock writes a `LOGIN_FAILED` audit entry. For a resolved account, a plain-text
 notice is sent to its active email addresses with the lock time and IP address.
+
+Password-reset requests always return the same `200` response. Only active
+accounts receive email; email identifiers address only that exact active email,
+while identity-document and doctor-license identifiers notify all active
+addresses. Reset tokens are random 256-bit values, stored by SHA-256 hash,
+expire after 30 minutes, and are limited to five requests per account and IP
+per hour. Request audits contain only the keyed identifier hash. Applying a
+reset consumes the token, changes the password, invalidates the account's other
+reset tokens, revokes its active sessions, and clears prior lockout failures
+within one database transaction.
+
+An app session can request an admin handoff only when the user has an active
+hospital-admin role at the current active hospital (FR-CTX-05). Its random
+256-bit code is single-use, bound to the source session and hospital, and
+expires after 60 seconds. `ADMIN_WEB_URL` selects the destination and defaults
+to `http://localhost:3000/admin`. Handoff codes are held in process memory, so
+this exchange requires a single backend instance; they are not shared across
+replicas or preserved across restarts.
 
 ## My account
 
@@ -530,6 +552,11 @@ npx prisma migrate deploy
 npx prisma db seed
 npm run test:e2e -- --runInBand
 ```
+
+The e2e Jest configuration allows up to 15 seconds per test to accommodate
+real PostgreSQL and password-hashing work. Re-running the command does not
+reset the test database; tests use dedicated accounts and clean up their own
+test records.
 
 The schema diagram is in [`docs/er-diagram.md`](../docs/er-diagram.md).
 

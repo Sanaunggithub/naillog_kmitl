@@ -64,16 +64,20 @@ export class AuditService {
 
   private validate(entry: AuditEntry): void {
     const failedLogin = entry.action === AuditAction.LOGIN_FAILED;
-    if (!entry.userId && !failedLogin) {
+    const publicAuthenticationEvent =
+      entry.action === AuditAction.PASSWORD_RESET_REQUESTED ||
+      entry.action === AuditAction.PASSWORD_RESET;
+    if (!entry.userId && !failedLogin && !publicAuthenticationEvent) {
       throw new BadRequestException('Audit actor user is required');
     }
-    if (!entry.roleAtTime && !failedLogin) {
+    if (!entry.roleAtTime && !failedLogin && !publicAuthenticationEvent) {
       throw new BadRequestException('Audit actor role is required');
     }
     if (
       !entry.hospitalId &&
       entry.interface !== 'system_admin_web' &&
-      !failedLogin
+      !failedLogin &&
+      !publicAuthenticationEvent
     ) {
       throw new BadRequestException('Audit hospital is required');
     }
