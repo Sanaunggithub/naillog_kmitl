@@ -1,4 +1,6 @@
 export type ClinicalIconName =
+  | "arrow-right"
+  | "back"
   | "calendar"
   | "camera"
   | "chevron"
@@ -8,6 +10,7 @@ export type ClinicalIconName =
   | "hospital"
   | "mail"
   | "patient"
+  | "person"
   | "photo"
   | "plus"
   | "search"
@@ -35,6 +38,8 @@ export function ClinicalIcon({
       strokeWidth="1.8"
       viewBox="0 0 24 24"
     >
+      {name === "arrow-right" && <path d="M5 12h14m-6-6 6 6-6 6" />}
+      {name === "back" && <path d="m15 18-6-6 6-6" />}
       {name === "home" && (
         <>
           <path d="m3 10 9-7 9 7" />
@@ -48,6 +53,12 @@ export function ClinicalIcon({
         </>
       )}
       {name === "patient" && (
+        <>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+        </>
+      )}
+      {name === "person" && (
         <>
           <circle cx="12" cy="8" r="4" />
           <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
