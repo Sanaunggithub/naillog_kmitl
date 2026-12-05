@@ -270,7 +270,13 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
       'spoofed.jpg',
       'image/jpeg',
     ).expect(201);
-    const first = body<{ id: string; fileSizeBytes: string }>(firstResponse);
+    const first = body<{
+      id: string;
+      fileSizeBytes: string;
+      thumbnailUrl: string | null;
+    }>(firstResponse);
+    expect(first.thumbnailUrl).not.toBeNull();
+    expect(new URL(first.thumbnailUrl!).host).toBe('object-storage.test');
     const second = body<{ id: string }>(await upload(patient.id).expect(201));
 
     const photos = await prisma.patientPhoto.findMany({
@@ -307,6 +313,7 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
       body<Array<{ id: string; isCurrent: boolean }>>(historyResponse);
     expect(history.map(({ id }) => id)).toEqual([second.id, first.id]);
     expect(history.map(({ isCurrent }) => isCurrent)).toEqual([true, false]);
+    expect(new URL(history[0].thumbnailUrl).host).toBe('object-storage.test');
     expect(JSON.stringify(historyResponse.body)).not.toContain(
       photos[0].fileKey,
     );
@@ -319,12 +326,16 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
       items: Array<{ id: string; photoUrl: string | null }>;
     }>(listResponse).items.find(({ id }) => id === patient.id);
     expect(listed?.photoUrl).toContain('/presigned/');
+    expect(new URL(listed?.photoUrl ?? '').host).toBe('object-storage.test');
     const detailResponse = await doctorBrowser
       .get(`${API}/patients/${patient.id}`)
       .expect(200);
     expect(
       body<{ photoUrl: string | null }>(detailResponse).photoUrl,
     ).toContain('/presigned/');
+    expect(
+      new URL(body<{ photoUrl: string }>(detailResponse).photoUrl).host,
+    ).toBe('object-storage.test');
     expect(JSON.stringify(listResponse.body)).not.toContain(photos[0].fileKey);
     expect(JSON.stringify(detailResponse.body)).not.toContain(
       photos[0].fileKey,
@@ -358,6 +369,15 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
     );
     expect(visibleHistory.map(({ id }) => id)).toEqual([first.id]);
     expect(visibleHistory[0]).toHaveProperty('thumbnailUrl');
+    expect(
+      new URL(
+        body<Array<{ thumbnailUrl: string }>>(
+          await doctorBrowser
+            .get(`${API}/patients/${patient.id}/photo/history`)
+            .expect(200),
+        )[0].thumbnailUrl,
+      ).host,
+    ).toBe('object-storage.test');
     expect(visibleHistory[0]).not.toHaveProperty('fileKey');
   });
 

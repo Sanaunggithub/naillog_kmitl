@@ -54,6 +54,7 @@ services:
       NATIONAL_ID_HASH_KEY: ${NATIONAL_ID_HASH_KEY:?Set NATIONAL_ID_HASH_KEY in the root .env file}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-naillog}

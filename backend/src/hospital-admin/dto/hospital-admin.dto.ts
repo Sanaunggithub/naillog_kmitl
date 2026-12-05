@@ -153,3 +153,36 @@ export class ListHospitalAuditLogsDto {
   @Max(100)
   limit = 20;
 }
+
+export class ListHospitalAccessLogDto {
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
+
+  @IsOptional()
+  @IsIn(['VIEW', 'PRINT', 'EXPORT'])
+  action?: 'VIEW' | 'PRINT' | 'EXPORT';
+
+  @IsOptional()
+  @Matches(/^\d+$/)
+  cursor?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 20;
+}

@@ -18,6 +18,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthContext } from '../auth/auth.types';
 import {
   AddHospitalRoleDto,
+  ListHospitalAccessLogDto,
   ListHospitalAuditLogsDto,
   ListHospitalUsersDto,
   PublishConsentVersionDto,
@@ -188,5 +189,13 @@ export class HospitalAdminController {
     @Query() query: ListHospitalAuditLogsDto,
   ) {
     return this.hospitalAdmin.listAuditLogs(this.hospitalId(context), query);
+  }
+
+  @Get('access-log')
+  listAccessLog(
+    @CurrentContext() context: AuthContext,
+    @Query() query: ListHospitalAccessLogDto,
+  ) {
+    return this.hospitalAdmin.listAccessLog(this.hospitalId(context), query);
   }
 }

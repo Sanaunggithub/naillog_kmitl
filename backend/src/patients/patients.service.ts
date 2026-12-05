@@ -15,6 +15,7 @@ import { diffObjects } from '../audit/diff-objects';
 import { ConsentService } from '../consent/consent.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreatePatientDto } from './dto/create-patient.dto';
+import type { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import type { ListPatientsDto } from './dto/list-patients.dto';
 import type { UpdatePatientDto } from './dto/update-patient.dto';
 import { PatientProfileService } from './patient-profile.service';
@@ -151,6 +152,7 @@ export class PatientsService {
     if (query.includeDeleted && context.role !== 'hospital_admin') {
       throw new ForbiddenException();
     }
+
     const includeDeleted = query.includeDeleted === true;
     const deletedFilter = includeDeleted
       ? Prisma.empty
@@ -335,6 +337,34 @@ export class PatientsService {
       })),
       nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
     };
+  }
+
+  async recordExport(
+    context: AuthContext,
+    request: Request,
+    patientId: string,
+    kind: RecordPatientExportDto['kind'],
+  ): Promise<void> {
+    const hospitalId = requireHospital(context);
+    const patient = await this.prisma.patient.findFirst({
+      where: {
+        id: patientId,
+        hospitalId,
+        status: 'active',
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!patient) throw new NotFoundException('Patient not found');
+
+    await this.audit.record({
+      ...buildAuditContext(context, request),
+      action: AuditAction.EXPORT,
+      itemType: AuditItemType.PATIENT,
+      itemId: patient.id,
+      patientId: patient.id,
+      changes: { kind },
+    });
   }
 
   async getById(context: AuthContext, request: Request, patientId: string) {

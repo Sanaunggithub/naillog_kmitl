@@ -118,5 +118,6 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Personal patient tags and hidden-patient APIs with composite user/hospital scoping, patient list/detail personal markers and filters, and PostgreSQL e2e coverage; no schema or audit changes (BR-02/06; FR-PV-02)
 - [x] Clinical photo-log calendar grouped in the current user's timezone, with day details, personal hidden/tag filters, and patient-scoped cursor audit history; PostgreSQL HTTP e2e coverage, no schema changes (BR-02/06/07/16; FR-HIST)
 - [x] Patient profile photo history/current photo upload and soft delete, diagnosis label history, current diagnosis/photo URLs, and recently viewed patients from existing VIEW audits; transactional audit coverage and PostgreSQL e2e tests, no schema changes (BR-02/07/09)
+- [x] Signed consent document with exact stored text, five-minute signature URL, print/export audit events, and hospital-scoped access log; dedicated PostgreSQL E2E coverage, no schema changes (FR-CON-11; BR-02/09)
 - [x] ORM choice: Prisma
 - [x] Docker Compose services for PostgreSQL, MinIO, Mailpit, backend, and frontend; backend SMTP uses Mailpit
