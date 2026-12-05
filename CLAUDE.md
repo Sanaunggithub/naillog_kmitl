@@ -121,4 +121,4 @@ Write tests as each module is finished. Highest value: backend integration tests
 - [x] Signed consent document with exact stored text, five-minute signature URL, print/export audit events, and hospital-scoped access log; dedicated PostgreSQL E2E coverage, no schema changes (FR-CON-11; BR-02/09)
 - [x] ORM choice: Prisma
 - [x] Docker Compose services for PostgreSQL, MinIO, Mailpit, backend, and frontend; backend SMTP uses Mailpit
-- [x] Global hospital-scoped quick and paginated search across patients, photo logs and notes, with AND/OR token matching, phrase/phone/spacing rules, hidden-patient handling and no audit writes (FR-SRCH-01/02/03/04/06/09)
+- [x] Global hospital-scoped search filters and sorting, searchable photo position/imaging mode, log date and patient DOB, ISO/Thai/named-month and Buddhist Era dates, patient-scoped log/note search with 404 isolation, filter/date/sort E2E coverage, and an isolated 10k-patient/100k-note performance harness (FR-SRCH-01/02/03/04/05/06/07/08/09; no development/test database access)
