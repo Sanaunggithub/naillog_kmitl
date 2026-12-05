@@ -395,8 +395,16 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
     return photo;
   }
 
-  function trackNote(response: { body: unknown }) {
-    const note = body<{ id: string; photoLogId: string }>(response);
+  function trackNote(response: { body: unknown }): {
+    id: string;
+    photoLogId: string;
+    createdAt: string;
+  } {
+    const note = body<{
+      id: string;
+      photoLogId: string;
+      createdAt: string;
+    }>(response);
     createdNoteIds.add(note.id);
     return note;
   }
@@ -770,9 +778,9 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
       currentText: 'First line\nSecond line',
       photoId: photo.id,
     });
-    expect(
-      new Date((note as { createdAt: string }).createdAt).getTime(),
-    ).toBeGreaterThan(Date.parse('2026-01-01T00:00:00.000Z'));
+    expect(new Date(note.createdAt).getTime()).toBeGreaterThan(
+      Date.parse('2026-01-01T00:00:00.000Z'),
+    );
 
     const adminBrowser = await login(admin, 'hospital-admin');
     await adminBrowser
