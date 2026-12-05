@@ -21,7 +21,10 @@ test -f .env || cp .env.example .env
 Set `DATABASE_URL` to your PostgreSQL connection string and replace
 `JWT_SECRET` with a long, random value. Configure `FRONTEND_URL` to the URL
 serving the Next.js application. The media module connects to MinIO using
-`MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET`.
+`MINIO_ENDPOINT`, `MINIO_PUBLIC_ENDPOINT`, `MINIO_ACCESS_KEY`,
+`MINIO_SECRET_KEY`, and `MINIO_BUCKET`. `MINIO_PUBLIC_ENDPOINT` defaults to
+`http://localhost:9000` for development and must be reachable by browsers that
+load returned photo and signature URLs.
 Set `MINIO_REGION` if the bucket uses a non-default region; it defaults to
 `us-east-1` so presigned URLs can be generated without per-photo region lookup
 requests.
@@ -53,8 +56,9 @@ The Prisma schema is in `prisma/schema.prisma`; the professor-approved schema
 source is [`docs/naillog_20261119.dbml`](../docs/naillog_20261119.dbml).
 PostgreSQL-specific partial indexes, checks, and triggers live in the initial
 migration under `prisma/migrations/`. The DBML does not define a separate
-`access_logs` table; exports and prints are represented by audit actions pending
-resolution of the BR-09 conflict.
+`access_logs` table. VIEW, PRINT, and EXPORT access events are stored as
+append-only `audit_logs` rows and exposed through the hospital-scoped access
+log endpoint.
 
 ```bash
 npm run db:migrate
@@ -323,6 +327,7 @@ and consent versions outside the current hospital return 404.
 | GET | `/api/v1/hospital-admin/consent/versions/:id/outdated-patients` | List patients whose latest valid consent refers to an older version |
 | GET | `/api/v1/hospital-admin/hospital` | Read hospital details and the published-consent warning |
 | GET | `/api/v1/hospital-admin/audit-logs` | Filter and cursor-page audit entries for this hospital only |
+| GET | `/api/v1/hospital-admin/access-log` | Filter and cursor-page this hospital's VIEW, PRINT, and EXPORT events (default 20, max 100) |
 
 Profile updates enforce the sign-up formats and active-user uniqueness rules
 for email, identity documents, and medical licenses. Duplicate conflicts use a
@@ -339,6 +344,10 @@ creation remains blocked until the hospital has a published statement (BR-17).
 User, role, consent, and other administrative changes write their audit entry
 through `AuditService` in the same transaction (BR-09). The implementation
 uses the existing Prisma schema without schema changes.
+The access log accepts `from`, `to`, `userId`, `patientId`, `action`, `cursor`,
+and `limit` filters and returns the actor name/role, patient name/HN, action,
+time, and IP address. This endpoint is restricted to hospital-admin web
+sessions; doctor and staff sessions receive 403.
 
 ## Patients and consent
 
@@ -365,8 +374,11 @@ restore them.
 | DELETE | `/api/v1/patients/:id/diagnosis` | End the current diagnosis label |
 | GET | `/api/v1/patients/:id/diagnosis/history` | List diagnosis labels with creator, role, and times |
 | GET | `/api/v1/patients/:id/consent` | Get the consent snapshot and a five-minute signature URL |
+| GET | `/api/v1/patients/:id/consent/document` | Get the signed consent document, patient/hospital and signer/obtainer details, status, and a five-minute signature URL; records one VIEW audit event |
 | POST | `/api/v1/patients/:id/consent` | Record a signed consent |
 | POST | `/api/v1/patients/:id/consent/withdraw` | Withdraw consent without deleting existing photos |
+| POST | `/api/v1/patients/:id/consent/document/print` | Record a PRINT event for `{ "format": "print" | "pdf" }`; returns 204 |
+| POST | `/api/v1/patients/:id/exports` | Record an EXPORT event for `{ "kind": "patient_summary" | "photo_report" | "comparison_sheet" | "consent" | "photos_zip" }`; returns 204 |
 
 Profile-photo uploads sniff the image bytes rather than trusting the supplied
 MIME type. Originals and optional 400-pixel thumbnails are stored separately;
@@ -382,6 +394,11 @@ Prisma transaction. Hospital admins may create patients without consent; those
 patients remain pending and cannot pass the photo-capture consent check.
 Published consent text is copied into each signed consent record. Signature
 images are stored in MinIO; only the object key is stored in PostgreSQL.
+The document endpoint returns that stored signed copy rather than the current
+statement and never returns the storage key. The legacy consent endpoint keeps
+its response shape. Signature image access is provided only through a
+five-minute presigned URL. PRINT and EXPORT actions record the actor, active
+hospital, patient, item, and request metadata in `audit_logs`.
 
 ## Photo capture, logs, and gallery
 
@@ -452,9 +469,12 @@ Record changes and views are audited in their database transaction.
 The root `compose.yaml` starts MinIO with a persistent named volume, readiness
 health check, and console on port `9001`. Set `MINIO_ROOT_USER`,
 `MINIO_ROOT_PASSWORD`, `MINIO_BUCKET`, and optionally `MINIO_HOST_PORT` in the
-root `.env` file. The backend container connects to MinIO at
-`http://minio:9000`; do not expose object keys in API responses. The signature
-GET link returned by the consent endpoint expires after five minutes.
+root `.env` file. The backend container uses `MINIO_ENDPOINT` at
+`http://minio:9000` for uploads, bucket checks, and deletes. Presigned GET URLs
+use `MINIO_PUBLIC_ENDPOINT` instead (default `http://localhost:9000`), so the
+browser can reach MinIO; configure this to the public MinIO address when it is
+not running locally. URLs expire after five minutes, and API responses never
+expose raw object keys.
 
 `JWT_SECRET` and `NATIONAL_ID_HASH_KEY` must each be long, random secrets. Keep
 `NATIONAL_ID_HASH_KEY` stable: changing it makes existing identity-document

@@ -40,7 +40,24 @@ describe('Email transport configuration', () => {
       SMTP_PORT: '1025',
       MAIL_FROM: 'Naillog <no-reply@naillog.local>',
       ADMIN_WEB_URL: 'http://localhost:3000/admin',
+      MINIO_PUBLIC_ENDPOINT: 'http://localhost:9000',
     });
+  });
+
+  it('accepts a configured public MinIO endpoint and rejects invalid URLs', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        MINIO_PUBLIC_ENDPOINT: 'https://storage.example.test:9443',
+      }).MINIO_PUBLIC_ENDPOINT,
+    ).toBe('https://storage.example.test:9443');
+
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        MINIO_PUBLIC_ENDPOINT: 'minio:9000',
+      }),
+    ).toThrow('MINIO_PUBLIC_ENDPOINT must be an absolute HTTP(S) URL');
   });
 
   it('accepts a configured absolute hospital admin web URL', () => {

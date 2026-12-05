@@ -22,6 +22,7 @@ import {
 } from '../common/identity-validation';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  ListHospitalAccessLogDto,
   ListHospitalAuditLogsDto,
   ListHospitalUsersDto,
   PublishConsentVersionDto,
@@ -835,6 +836,130 @@ export class HospitalAdminService {
         device: entry.device,
         ipAddress: entry.ipAddress,
       })),
+      nextCursor: hasMore ? (page.at(-1)?.id.toString() ?? null) : null,
+    };
+  }
+
+  async listAccessLog(hospitalId: string, query: ListHospitalAccessLogDto) {
+    const from = query.from ? new Date(query.from) : undefined;
+    const to = query.to ? new Date(query.to) : undefined;
+    if (from && to && from > to) {
+      throw new BadRequestException('"from" must not be later than "to"');
+    }
+
+    const actions = ['VIEW', 'PRINT', 'EXPORT'];
+    const cursorId = query.cursor ? BigInt(query.cursor) : undefined;
+    let cursorDate: Date | undefined;
+    if (cursorId !== undefined) {
+      const cursorEntry = await this.prisma.auditLog.findFirst({
+        where: {
+          id: cursorId,
+          hospitalId,
+          action: { in: actions },
+        },
+        select: { occurredAt: true },
+      });
+      if (!cursorEntry) return { items: [], nextCursor: null };
+      cursorDate = cursorEntry.occurredAt;
+    }
+
+    const cursorFilter: Prisma.AuditLogWhereInput = cursorDate
+      ? {
+          OR: [
+            { occurredAt: { lt: cursorDate } },
+            { occurredAt: cursorDate, id: { lt: cursorId! } },
+          ],
+        }
+      : {};
+    const entries = await this.prisma.auditLog.findMany({
+      where: {
+        hospitalId,
+        action: query.action ? query.action : { in: actions },
+        ...(query.userId ? { userId: query.userId } : {}),
+        ...(query.patientId ? { patientId: query.patientId } : {}),
+        ...(from || to
+          ? {
+              occurredAt: {
+                ...(from ? { gte: from } : {}),
+                ...(to ? { lte: to } : {}),
+              },
+            }
+          : {}),
+        ...cursorFilter,
+      },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      select: {
+        id: true,
+        userId: true,
+        roleAtTime: true,
+        patientId: true,
+        action: true,
+        occurredAt: true,
+        ipAddress: true,
+      },
+    });
+
+    const hasMore = entries.length > query.limit;
+    const page = entries.slice(0, query.limit);
+    const userIds = [
+      ...new Set(page.flatMap((entry) => (entry.userId ? [entry.userId] : []))),
+    ];
+    const patientIds = [
+      ...new Set(
+        page.flatMap((entry) => (entry.patientId ? [entry.patientId] : [])),
+      ),
+    ];
+    const usersById = new Map<
+      string,
+      { firstName: string; lastName: string }
+    >();
+    if (userIds.length) {
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, firstName: true, lastName: true },
+      });
+      users.forEach((user) => usersById.set(user.id, user));
+    }
+
+    const patientsById = new Map<
+      string,
+      { firstName: string; lastName: string; patientHn: string }
+    >();
+    if (patientIds.length) {
+      const patients = await this.prisma.patient.findMany({
+        where: { hospitalId, id: { in: patientIds } },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          patientHn: true,
+        },
+      });
+      patients.forEach((patient) => patientsById.set(patient.id, patient));
+    }
+
+    return {
+      items: page.map((entry) => {
+        const user = entry.userId ? usersById.get(entry.userId) : undefined;
+        const patient = entry.patientId
+          ? patientsById.get(entry.patientId)
+          : undefined;
+        return {
+          id: entry.id.toString(),
+          userId: entry.userId,
+          userName: user ? `${user.firstName} ${user.lastName}` : null,
+          role: entry.roleAtTime,
+          patientId: entry.patientId,
+          patientName: patient
+            ? `${patient.firstName} ${patient.lastName}`
+            : null,
+          patientHn: patient?.patientHn ?? null,
+          action: entry.action,
+          occurredAt: entry.occurredAt,
+          ipAddress: entry.ipAddress,
+        };
+      }),
       nextCursor: hasMore ? (page.at(-1)?.id.toString() ?? null) : null,
     };
   }

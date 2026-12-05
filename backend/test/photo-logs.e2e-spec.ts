@@ -412,6 +412,7 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
       }).expect(201),
     );
     expect(doctorPhoto.originalUrl).toContain('/presigned/');
+    expect(new URL(doctorPhoto.originalUrl).host).toBe('object-storage.test');
     const photoRow = await prisma.photo.findUniqueOrThrow({
       where: { id: doctorPhoto.id },
     });
@@ -630,8 +631,14 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
     expect(galleryPhoto).toBeDefined();
     expect(typeof galleryPhoto?.originalUrl).toBe('string');
     expect(String(galleryPhoto?.originalUrl)).toContain('/presigned/');
+    expect(new URL(String(galleryPhoto?.originalUrl)).host).toBe(
+      'object-storage.test',
+    );
     expect(typeof galleryPhoto?.thumbnailUrl).toBe('string');
     expect(String(galleryPhoto?.thumbnailUrl)).toContain('/presigned/');
+    expect(new URL(String(galleryPhoto?.thumbnailUrl)).host).toBe(
+      'object-storage.test',
+    );
     const serialized = JSON.stringify({
       photo,
       list,

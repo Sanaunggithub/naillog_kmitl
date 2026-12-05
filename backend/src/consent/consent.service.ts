@@ -214,51 +214,74 @@ export class ConsentService {
     }
   }
 
-  async getPatientConsent(patientId: string, hospitalId: string) {
-    await this.findActivePatient(patientId, hospitalId);
-    const consent = await this.prisma.patientConsent.findFirst({
-      where: { hospitalId, patientId },
-      orderBy: { consentedAt: 'desc' },
-      select: {
-        id: true,
-        status: true,
-        languageCode: true,
-        exactStatementText: true,
-        signerName: true,
-        signerRole: true,
-        signerRelationship: true,
-        consentedAt: true,
-        signatureFileKey: true,
-        withdrawalReason: true,
-        withdrawnAt: true,
-        obtainedBy: true,
-        obtainer: { select: { firstName: true, lastName: true } },
-        version: { select: { versionNumber: true } },
-      },
+  async getPatientConsent(
+    patientId: string,
+    hospitalId: string,
+    documentAudit?: { context: AuthContext; request: Request },
+  ) {
+    const record = await this.findPatientConsentDetails(patientId, hospitalId);
+    const legacyConsent = await this.toLegacyPatientConsent(record.consent);
+    const consent = record.consent;
+
+    if (!documentAudit) return legacyConsent;
+
+    await this.audit.record({
+      ...buildAuditContext(documentAudit.context, documentAudit.request),
+      action: AuditAction.VIEW,
+      itemType: AuditItemType.CONSENT,
+      itemId: consent?.id ?? null,
+      patientId,
     });
-    if (!consent) return { status: 'pending' };
 
     return {
-      status: consent.status,
-      text: consent.exactStatementText,
-      version: consent.version.versionNumber,
-      language: consent.languageCode,
-      signer: {
-        name: consent.signerName,
-        role: consent.signerRole,
-        relationship: consent.signerRelationship,
+      ...legacyConsent,
+      hospitalName: record.hospitalName,
+      patient: {
+        name: `${record.patientFirstName} ${record.patientLastName}`,
+        hn: record.patientHn,
       },
-      consentedAt: consent.consentedAt,
-      obtainedBy: {
-        id: consent.obtainedBy,
-        name: `${consent.obtainer.firstName} ${consent.obtainer.lastName}`,
-      },
-      withdrawnAt: consent.withdrawnAt,
-      withdrawalReason: consent.withdrawalReason,
-      signatureUrl: consent.signatureFileKey
-        ? await this.storage.presignedGetUrl(consent.signatureFileKey, 300)
+      signedAt: consent?.consentedAt ?? null,
+      obtainedBy: consent
+        ? {
+            id: consent.obtainedBy,
+            name: `${consent.obtainer.firstName} ${consent.obtainer.lastName}`,
+            title: consent.obtainer.title,
+            role: consent.obtainedByRole,
+          }
         : null,
+      consentStatus: {
+        status: legacyConsent.status,
+        withdrawnAt: consent?.withdrawnAt ?? null,
+        withdrawalReason: consent?.withdrawalReason ?? null,
+      },
     };
+  }
+
+  async getPatientConsentDocument(
+    patientId: string,
+    hospitalId: string,
+    context: AuthContext,
+    request: Request,
+  ) {
+    return this.getPatientConsent(patientId, hospitalId, { context, request });
+  }
+
+  async recordConsentDocumentPrint(
+    patientId: string,
+    hospitalId: string,
+    context: AuthContext,
+    request: Request,
+    format: 'print' | 'pdf',
+  ): Promise<void> {
+    const record = await this.findPatientConsentDetails(patientId, hospitalId);
+    await this.audit.record({
+      ...buildAuditContext(context, request),
+      action: AuditAction.PRINT,
+      itemType: AuditItemType.CONSENT,
+      itemId: record.consent?.id ?? null,
+      patientId,
+      changes: { format },
+    });
   }
 
   async withdrawConsent(
@@ -352,6 +375,89 @@ export class ConsentService {
     });
     if (!patient) throw new NotFoundException('Patient not found');
     return patient;
+  }
+
+  private async findPatientConsentDetails(
+    patientId: string,
+    hospitalId: string,
+  ) {
+    const patient = await this.prisma.patient.findFirst({
+      where: {
+        id: patientId,
+        hospitalId,
+        status: 'active',
+        deletedAt: null,
+      },
+      select: {
+        firstName: true,
+        lastName: true,
+        patientHn: true,
+        hospital: { select: { nameEn: true } },
+        consents: {
+          where: { hospitalId },
+          orderBy: { consentedAt: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            status: true,
+            languageCode: true,
+            exactStatementText: true,
+            signerName: true,
+            signerRole: true,
+            signerRelationship: true,
+            consentedAt: true,
+            signatureFileKey: true,
+            withdrawalReason: true,
+            withdrawnAt: true,
+            obtainedBy: true,
+            obtainedByRole: true,
+            obtainer: {
+              select: { firstName: true, lastName: true, title: true },
+            },
+            version: { select: { versionNumber: true } },
+          },
+        },
+      },
+    });
+    if (!patient) throw new NotFoundException('Patient not found');
+
+    return {
+      patientFirstName: patient.firstName,
+      patientLastName: patient.lastName,
+      patientHn: patient.patientHn,
+      hospitalName: patient.hospital.nameEn,
+      consent: patient.consents[0] ?? null,
+    };
+  }
+
+  private async toLegacyPatientConsent(
+    consent: Awaited<
+      ReturnType<ConsentService['findPatientConsentDetails']>
+    >['consent'],
+  ) {
+    if (!consent) return { status: 'pending' as const };
+
+    return {
+      status: consent.status,
+      text: consent.exactStatementText,
+      version: consent.version.versionNumber,
+      language: consent.languageCode,
+      signer: {
+        name: consent.signerName,
+        role: consent.signerRole,
+        relationship: consent.signerRelationship,
+      },
+      consentedAt: consent.consentedAt,
+      obtainedBy: {
+        id: consent.obtainedBy,
+        name: `${consent.obtainer.firstName} ${consent.obtainer.lastName}`,
+      },
+      withdrawnAt: consent.withdrawnAt,
+      withdrawalReason: consent.withdrawalReason,
+      signatureUrl: consent.signatureFileKey
+        ? await this.storage.presignedGetUrl(consent.signatureFileKey, 300)
+        : null,
+    };
   }
 }
 

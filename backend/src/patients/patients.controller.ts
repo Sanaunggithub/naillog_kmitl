@@ -4,6 +4,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -22,6 +23,7 @@ import { CurrentContext } from '../auth/decorators/current-context.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthContext } from '../auth/auth.types';
 import { ObtainConsentDto } from '../consent/dto/obtain-consent.dto';
+import { PrintConsentDocumentDto } from '../consent/dto/print-consent-document.dto';
 import { ConsentService } from '../consent/consent.service';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { DeletePatientDto } from './dto/delete-patient.dto';
@@ -29,6 +31,7 @@ import { ListPatientsDto } from './dto/list-patients.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { ReplacePatientTagsDto } from './dto/tag.dto';
 import { SetDiagnosisDto } from './dto/set-diagnosis.dto';
+import { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
 import { PatientProfileService } from './patient-profile.service';
 import { PatientsService } from './patients.service';
@@ -158,6 +161,41 @@ export class PatientsController {
     return this.consent.getPatientConsent(patientId, context.hospitalId);
   }
 
+  @Get(':id/consent/document')
+  @Roles(...CLINICAL_ROLES)
+  getConsentDocument(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Req() request: Request,
+  ) {
+    if (!context.hospitalId) throw new ForbiddenException();
+    return this.consent.getPatientConsentDocument(
+      patientId,
+      context.hospitalId,
+      context,
+      request,
+    );
+  }
+
+  @Post(':id/consent/document/print')
+  @Roles(...CLINICAL_ROLES)
+  @HttpCode(204)
+  async printConsentDocument(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Body() input: PrintConsentDocumentDto,
+    @Req() request: Request,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    await this.consent.recordConsentDocumentPrint(
+      patientId,
+      context.hospitalId,
+      context,
+      request,
+      input.format,
+    );
+  }
+
   @Post(':id/consent')
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   signConsent(
@@ -192,6 +230,18 @@ export class PatientsController {
       request,
       input.reason,
     );
+  }
+
+  @Post(':id/exports')
+  @Roles(...CLINICAL_ROLES)
+  @HttpCode(204)
+  async recordExport(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Body() input: RecordPatientExportDto,
+    @Req() request: Request,
+  ): Promise<void> {
+    await this.patients.recordExport(context, request, patientId, input.kind);
   }
 
   @Get(':id')
