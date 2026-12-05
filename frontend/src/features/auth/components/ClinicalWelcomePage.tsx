@@ -1,5 +1,3 @@
-import { ReactNode } from "react";
-
 function NailIllustration() {
   return (
     <div
@@ -289,8 +287,6 @@ function MainCopy() {
 }
 
 export default function ClinicalWelcomePage() {
-  const heroArtwork: ReactNode = <NailIllustration />;
-
   return (
     <main className="min-h-screen bg-[#faf8f5]">
       <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-[22px] pb-[30px] pt-[30px] sm:px-8 sm:pb-10 sm:pt-9 lg:px-[64px] lg:py-[42px]">
@@ -300,7 +296,7 @@ export default function ClinicalWelcomePage() {
 
         <div className="mt-[32px] grid flex-1 grid-rows-[auto_auto] gap-[40px] sm:mt-[34px] sm:gap-[46px] md:mt-[30px] md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:grid-rows-1 md:items-center md:gap-10 lg:gap-[72px]">
           <div className="order-1 mx-auto w-full max-w-[620px] md:order-2 md:max-w-none">
-            {heroArtwork}
+            <NailIllustration />
           </div>
 
           <div className="order-2 md:order-1">
