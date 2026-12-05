@@ -309,11 +309,19 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
     const historyResponse = await doctorBrowser
       .get(`${API}/patients/${patient.id}/photo/history`)
       .expect(200);
-    const history =
-      body<Array<{ id: string; isCurrent: boolean }>>(historyResponse);
+    const history = body<
+      Array<{
+        id: string;
+        isCurrent: boolean;
+        thumbnailUrl: string | null;
+      }>
+    >(historyResponse);
     expect(history.map(({ id }) => id)).toEqual([second.id, first.id]);
     expect(history.map(({ isCurrent }) => isCurrent)).toEqual([true, false]);
-    expect(new URL(history[0].thumbnailUrl).host).toBe('object-storage.test');
+    const thumbnailUrl = history[0].thumbnailUrl;
+    expect(thumbnailUrl).toBeTruthy();
+    if (!thumbnailUrl) throw new Error('Expected a thumbnail URL');
+    expect(new URL(thumbnailUrl).host).toBe('object-storage.test');
     expect(JSON.stringify(historyResponse.body)).not.toContain(
       photos[0].fileKey,
     );

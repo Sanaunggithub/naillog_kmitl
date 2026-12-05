@@ -466,11 +466,48 @@ Record changes and views are audited in their database transaction.
 
 ## Global search
 
-Clinical users can query `GET /api/v1/search/quick?q=...` for up to five patient,
-photo-log and note matches, or use `GET /api/v1/search?q=...&type=patients|logs|notes&limit=20&cursor=...`
-for stable cursor pagination. Matching is hospital-scoped, uses all supplied
-text tokens, supports quoted phrases, phone-number normalization and hidden-
-patient exclusion. Searches do not create audit entries or expose storage keys.
+Clinical users can query `GET /api/v1/search/quick?q=...` to search patients,
+photo logs, and notes together, returning up to five matches of each type.
+`GET /api/v1/search?q=...&type=patients|logs|notes&limit=20&cursor=...` requires
+`type` and returns only that type, with stable cursor pagination. `q` may be
+empty when using filters. Matching is hospital-scoped, uses all supplied text
+tokens, supports quoted phrases, phone-number normalization, literal `%`/`_`,
+and searchable patient DOB, photo area/digit/mode, and local photo-log date
+values. Date tokens accept `YYYY-MM-DD`, `DD/MM/YYYY`, or `DD Mon YYYY`;
+Buddhist Era years are converted to Gregorian years. Log dates and `from`/`to`
+use `Asia/Bangkok` calendar days.
+
+The `/search` filters are:
+
+| Filter | Applies to |
+| --- | --- |
+| `from`, `to` | `patients` (patients with a matching log), `logs`, `notes` |
+| `area`, `digit`, `mode` | `patients` (patients with a matching log), `logs`, `notes` |
+| `capturedBy` | `patients` (patients with a log captured by that user), `logs`, `notes` |
+| `noteAuthor` | `patients` (patients with a log containing a note by that author), `logs` (logs containing that author's note), `notes` |
+| `tagIds`, `addedByMe`, `consentStatus` | `patients`, `logs`, `notes`, applied to the related patient |
+| `excludeHidden` | `patients`, `logs`, `notes` |
+| `sort=relevance|date|name` | `patients`, `logs`, `notes` |
+| `cursor`, `limit` | `patients`, `logs`, `notes` |
+
+Photo filters match one active photo in the log. Tag IDs are checked against
+the current user's own tags; consent status is the newest consent for the
+patient, or `pending` when there is no consent. Searches do not create audit
+entries or expose storage keys.
+
+`GET /api/v1/patients/:id/search?q=...` returns that active patient's matching
+logs and notes using the same filters and date rules. Patients outside the
+current hospital or soft-deleted patients return 404.
+
+Run the isolated performance harness with `npm run perf:search`. It derives
+connection credentials from `DATABASE_URL`, connects only to PostgreSQL's
+`postgres` maintenance database and a temporary `naillog_perf` database, and
+never connects to the configured development or test database. It refuses to
+reuse an existing `naillog_perf`, applies migrations, generates 10,000
+patients/logs/photos and 100,000 mixed Thai/English notes without consents,
+prints representative timings and `EXPLAIN ANALYZE` plans, fails above 2
+seconds per search, and drops only the database created by that run. The
+connection user needs database create/drop privileges.
 
 ## MinIO
 

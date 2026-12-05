@@ -15,7 +15,7 @@ function body<T>(response: { body: unknown }): T {
   return response.body as T;
 }
 
-describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
+describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
   let grantorId: string;
@@ -27,7 +27,13 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
   let patientId: string;
   let hiddenPatientId: string;
   let deletedPatientId: string;
+  let otherCreatedPatientId: string;
+  let crossHospitalPatientId: string;
   let logId: string;
+  let otherLogId: string;
+  let otherPatientLogId: string;
+  let ownTagId: string;
+  let privateTagId: string;
   let actorBrowser: Browser;
   let secondBrowser: Browser;
 
@@ -124,6 +130,7 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
           nationality: 'TH',
           mobilePhone: '66-81-234-5678',
           email: 'literal100%_@example.test',
+          dateOfBirth: new Date('1990-11-25T00:00:00.000Z'),
           createdBy: actorId,
           createdByRole: 'doctor',
         },
@@ -178,7 +185,7 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       },
     });
 
-    const otherPatientId = (
+    crossHospitalPatientId = (
       await prisma.patient.create({
         data: {
           hospitalId: hospitalBId,
@@ -191,7 +198,22 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
         select: { id: true },
       })
     ).id;
-    fixturePatientIds.push(otherPatientId);
+    fixturePatientIds.push(crossHospitalPatientId);
+
+    otherCreatedPatientId = (
+      await prisma.patient.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientHn: 'SRCH-SECOND-CREATOR',
+          firstName: 'Second',
+          lastName: 'Creator',
+          createdBy: secondActorId,
+          createdByRole: 'doctor',
+        },
+        select: { id: true },
+      })
+    ).id;
+    fixturePatientIds.push(otherCreatedPatientId);
 
     await prisma.patientDiagnosisHistory.create({
       data: {
@@ -220,6 +242,7 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       },
       select: { id: true },
     });
+    ownTagId = ownTag.id;
     await prisma.userTagAssignment.create({
       data: {
         tagId: ownTag.id,
@@ -238,6 +261,7 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       },
       select: { id: true },
     });
+    privateTagId = privateTag.id;
     await prisma.userTagAssignment.create({
       data: {
         tagId: privateTag.id,
@@ -252,13 +276,29 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
         data: {
           hospitalId: hospitalAId,
           patientId,
-          capturedAt: new Date('2026-03-10T10:00:00.000Z'),
+          capturedAt: new Date('2026-03-10T18:30:00.000Z'),
           capturedBy: actorId,
           capturedByRole: 'doctor',
         },
         select: { id: true },
       })
     ).id;
+
+    await prisma.photo.create({
+      data: {
+        hospitalId: hospitalAId,
+        patientId,
+        photoLogId: logId,
+        area: 'left_hand',
+        digit: 1,
+        mode: 'dermoscope',
+        takenAt: new Date('2026-03-10T18:30:00.000Z'),
+        source: 'camera',
+        capturedBy: actorId,
+        capturedByRole: 'doctor',
+        originalFileKey: 'search-e2e/searchable-photo.jpg',
+      },
+    });
 
     await prisma.note.create({
       data: {
@@ -268,6 +308,60 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
         authorRole: 'doctor',
         currentText:
           'Aster exact phrase with 100% value and underscore_name in Thai text สมชาย.',
+      },
+    });
+
+    await prisma.note.create({
+      data: {
+        hospitalId: hospitalAId,
+        photoLogId: logId,
+        authorId: secondActorId,
+        authorRole: 'doctor',
+        currentText: 'Second author note for noteAuthor filtering.',
+      },
+    });
+
+    otherLogId = (
+      await prisma.photoLog.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientId,
+          capturedAt: new Date('2026-03-12T10:00:00.000Z'),
+          capturedBy: secondActorId,
+          capturedByRole: 'doctor',
+        },
+        select: { id: true },
+      })
+    ).id;
+    await prisma.note.create({
+      data: {
+        hospitalId: hospitalAId,
+        photoLogId: otherLogId,
+        authorId: secondActorId,
+        authorRole: 'doctor',
+        currentText: 'Second capture note.',
+      },
+    });
+
+    otherPatientLogId = (
+      await prisma.photoLog.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientId: otherCreatedPatientId,
+          capturedAt: new Date('2026-03-09T10:00:00.000Z'),
+          capturedBy: actorId,
+          capturedByRole: 'doctor',
+        },
+        select: { id: true },
+      })
+    ).id;
+    await prisma.note.create({
+      data: {
+        hospitalId: hospitalAId,
+        photoLogId: otherPatientLogId,
+        authorId: secondActorId,
+        authorRole: 'doctor',
+        currentText: 'Second patient note for sort tests.',
       },
     });
 
@@ -332,6 +426,9 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
     await prisma.note.deleteMany({
       where: { hospitalId: { in: fixtureHospitalIds } },
     });
+    await prisma.photo.deleteMany({
+      where: { hospitalId: { in: fixtureHospitalIds } },
+    });
     await prisma.photoLog.deleteMany({
       where: { hospitalId: { in: fixtureHospitalIds } },
     });
@@ -357,6 +454,9 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       },
     });
     await prisma.patient.deleteMany({
+      where: { hospitalId: { in: fixtureHospitalIds } },
+    });
+    await prisma.consentStatementVersion.deleteMany({
       where: { hospitalId: { in: fixtureHospitalIds } },
     });
     await prisma.membershipRole.deleteMany({
@@ -457,6 +557,9 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       await prisma.note.deleteMany({
         where: { hospitalId: { in: hospitalIds } },
       });
+      await prisma.photo.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
       await prisma.photoLog.deleteMany({
         where: { hospitalId: { in: hospitalIds } },
       });
@@ -473,6 +576,9 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
         where: { hospitalId: { in: hospitalIds } },
       });
       await prisma.patient.deleteMany({
+        where: { hospitalId: { in: hospitalIds } },
+      });
+      await prisma.consentStatementVersion.deleteMany({
         where: { hospitalId: { in: hospitalIds } },
       });
       await prisma.membershipRole.deleteMany({
@@ -559,9 +665,15 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       .get(`${API}/search/quick`)
       .query({ q: '100%' })
       .expect(200);
+    expect(body<{ notes: unknown[] }>(percent).notes.length).toBeGreaterThan(0);
+
+    const literalUnderscore = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: 'underscore_', type: 'notes' })
+      .expect(200);
     expect(
-      body<{ patients: unknown[] }>(percent).patients.length,
-    ).toBeGreaterThanOrEqual(0);
+      body<{ items: unknown[] }>(literalUnderscore).items.length,
+    ).toBeGreaterThan(0);
 
     const underscore = await actorBrowser
       .get(`${API}/search/quick`)
@@ -637,6 +749,223 @@ describe('Global search (FR-SRCH-01/02/03/04/06/09)', () => {
       .query({ q: 'PrivateSecondTag' })
       .expect(200);
     expect(body<{ patients: unknown[] }>(privateTag).patients.length).toBe(0);
+  });
+
+  it('applies log dates, photo position, imaging mode, and actor filters', async () => {
+    const run = async (filters: Record<string, string>) => {
+      const response = await actorBrowser
+        .get(`${API}/search`)
+        .query({ q: '', type: 'logs', ...filters })
+        .expect(200);
+      return body<{ items: Array<{ logId: string }> }>(response).items;
+    };
+
+    expect(
+      (await run({ from: '2026-03-11', to: '2026-03-11' })).map(
+        (item) => item.logId,
+      ),
+    ).toContain(logId);
+    expect(
+      (await run({ from: '2026-03-11', to: '2026-03-11' })).map(
+        (item) => item.logId,
+      ),
+    ).not.toContain(otherLogId);
+    expect(
+      (await run({ area: 'left_hand' })).map((item) => item.logId),
+    ).toContain(logId);
+    expect(
+      (await run({ area: 'right_hand' })).map((item) => item.logId),
+    ).not.toContain(logId);
+    expect((await run({ digit: '1' })).map((item) => item.logId)).toContain(
+      logId,
+    );
+    expect((await run({ digit: '2' })).map((item) => item.logId)).not.toContain(
+      logId,
+    );
+    expect(
+      (await run({ mode: 'dermoscope' })).map((item) => item.logId),
+    ).toContain(logId);
+    expect(
+      (await run({ mode: 'clinical' })).map((item) => item.logId),
+    ).not.toContain(logId);
+    expect(
+      (await run({ capturedBy: actorId })).map((item) => item.logId),
+    ).toContain(logId);
+    expect(
+      (await run({ capturedBy: actorId })).map((item) => item.logId),
+    ).not.toContain(otherLogId);
+
+    for (const q of ['left_hand', '1', 'dermoscope']) {
+      const searchablePhoto = await actorBrowser
+        .get(`${API}/search`)
+        .query({ q, type: 'logs' })
+        .expect(200);
+      expect(
+        body<{ items: Array<{ logId: string }> }>(searchablePhoto).items.some(
+          (item) => item.logId === logId,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('filters note authors, personal tags, creator, and consent state', async () => {
+    const notesByActor = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'notes', noteAuthor: actorId })
+      .expect(200);
+    const actorNoteItems = body<{
+      items: Array<{ patientId: string; noteId: string }>;
+    }>(notesByActor).items;
+    expect(actorNoteItems.length).toBeGreaterThan(0);
+    expect(
+      actorNoteItems.every((item) => item.patientId !== otherCreatedPatientId),
+    ).toBe(true);
+
+    const ownTag = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'patients', tagIds: ownTagId })
+      .expect(200);
+    const ownTagIds = body<{ items: Array<{ patientId: string }> }>(
+      ownTag,
+    ).items.map((item) => item.patientId);
+    expect(ownTagIds).toContain(patientId);
+    expect(ownTagIds).not.toContain(otherCreatedPatientId);
+
+    const privateTag = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'patients', tagIds: privateTagId })
+      .expect(200);
+    expect(body<{ items: unknown[] }>(privateTag).items).toEqual([]);
+
+    const addedByMe = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'patients', addedByMe: 'true' })
+      .expect(200);
+    const createdIds = body<{ items: Array<{ patientId: string }> }>(
+      addedByMe,
+    ).items.map((item) => item.patientId);
+    expect(createdIds).toContain(patientId);
+    expect(createdIds).not.toContain(otherCreatedPatientId);
+
+    const excludeHidden = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'patients', excludeHidden: 'true' })
+      .expect(200);
+    expect(
+      body<{ items: Array<{ patientId: string }> }>(excludeHidden).items.some(
+        (item) => item.patientId === hiddenPatientId,
+      ),
+    ).toBe(false);
+
+    const pending = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'patients', consentStatus: 'pending' })
+      .expect(200);
+    expect(
+      body<{ items: Array<{ patientId: string }> }>(pending).items.some(
+        (item) => item.patientId === hiddenPatientId,
+      ),
+    ).toBe(true);
+
+    for (const status of ['valid', 'withdrawn', 'superseded']) {
+      const result = await actorBrowser
+        .get(`${API}/search`)
+        .query({ q: '', type: 'patients', consentStatus: status })
+        .expect(200);
+      expect(body<{ items: unknown[] }>(result).items).toEqual([]);
+    }
+  });
+
+  it('matches date tokens in local time, supported formats, and Buddhist Era', async () => {
+    for (const q of ['2026-03-11', '11/03/2026', '11 Mar 2026', '11/03/2569']) {
+      const response = await actorBrowser
+        .get(`${API}/search`)
+        .query({ q, type: 'logs' })
+        .expect(200);
+      expect(
+        body<{ items: Array<{ logId: string }> }>(response).items.some(
+          (item) => item.logId === logId,
+        ),
+      ).toBe(true);
+    }
+
+    const dob = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '25 Nov 1990', type: 'patients' })
+      .expect(200);
+    expect(
+      body<{ items: Array<{ patientId: string }> }>(dob).items.some(
+        (item) => item.patientId === patientId,
+      ),
+    ).toBe(true);
+  });
+
+  it('sorts by relevance, date, and patient name', async () => {
+    const relevance = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: 'SRCH-100', type: 'patients', sort: 'relevance' })
+      .expect(200);
+    expect(
+      body<{ items: Array<{ patientId: string }> }>(relevance).items[0]
+        .patientId,
+    ).toBe(patientId);
+
+    const byName = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: 'SRCH', type: 'patients', sort: 'name' })
+      .expect(200);
+    const names = body<{ items: Array<{ patient: { name: string } }> }>(
+      byName,
+    ).items.map((item) => item.patient.name.toLowerCase());
+    expect(names.indexOf('john smith')).toBeLessThan(
+      names.indexOf('second creator'),
+    );
+
+    const logsByDate = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: 'John', type: 'logs', sort: 'date' })
+      .expect(200);
+    expect(
+      body<{ items: Array<{ logId: string }> }>(logsByDate).items[0].logId,
+    ).toBe(otherLogId);
+
+    const notesByName = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: '', type: 'notes', noteAuthor: secondActorId, sort: 'name' })
+      .expect(200);
+    const sortedNotes = body<{ items: Array<{ patientId: string }> }>(
+      notesByName,
+    ).items;
+    expect(sortedNotes[sortedNotes.length - 1].patientId).toBe(
+      otherCreatedPatientId,
+    );
+  });
+
+  it('searches only an active patient in the current hospital', async () => {
+    const response = await actorBrowser
+      .get(`${API}/patients/${patientId}/search`)
+      .query({ q: 'John' })
+      .expect(200);
+    const results = body<{
+      photoLogs: Array<{ patientId: string }>;
+      notes: Array<{ patientId: string }>;
+    }>(response);
+    expect(results.photoLogs.length).toBeGreaterThan(0);
+    expect(results.notes.length).toBeGreaterThan(0);
+    expect(
+      [...results.photoLogs, ...results.notes].every(
+        (item) => item.patientId === patientId,
+      ),
+    ).toBe(true);
+
+    await actorBrowser
+      .get(`${API}/patients/${crossHospitalPatientId}/search`)
+      .query({ q: 'HospitalSecret' })
+      .expect(404);
+    await actorBrowser
+      .get(`${API}/patients/${deletedPatientId}/search`)
+      .query({ q: 'DeletedPatientNeedle' })
+      .expect(404);
   });
 
   it('returns no system-admin access and no storage keys', async () => {
