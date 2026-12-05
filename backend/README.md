@@ -464,6 +464,14 @@ limited to 5,000 characters, and the server sets the author, role, and times.
 Editing a note appends its previous text and editor metadata to `note_versions`.
 Record changes and views are audited in their database transaction.
 
+## Global search
+
+Clinical users can query `GET /api/v1/search/quick?q=...` for up to five patient,
+photo-log and note matches, or use `GET /api/v1/search?q=...&type=patients|logs|notes&limit=20&cursor=...`
+for stable cursor pagination. Matching is hospital-scoped, uses all supplied
+text tokens, supports quoted phrases, phone-number normalization and hidden-
+patient exclusion. Searches do not create audit entries or expose storage keys.
+
 ## MinIO
 
 The root `compose.yaml` starts MinIO with a persistent named volume, readiness

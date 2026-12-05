@@ -20,6 +20,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 import { SystemAdminModule } from './system-admin/system-admin.module';
 import { HospitalAdminModule } from './hospital-admin/hospital-admin.module';
+import { SearchModule } from './search/search.module';
 import { validateEnvironment } from './config/validate-environment';
 
 @Module({
@@ -42,6 +43,7 @@ import { validateEnvironment } from './config/validate-environment';
     CalendarModule,
     SystemAdminModule,
     HospitalAdminModule,
+    SearchModule,
   ],
   providers: [
     { provide: APP_GUARD, useExisting: JwtAuthGuard },
