@@ -4,73 +4,8 @@ import {
   CLINICAL_HOME_LINKS,
   CLINICAL_HOME_PROFILE,
 } from "@/features/clinical-home/data/clinical-home";
-
-type IconName =
-  | "calendar"
-  | "camera"
-  | "chevron"
-  | "home"
-  | "hospital"
-  | "patient"
-  | "settings"
-  | "switch";
-
-function Icon({ name, className = "size-6" }: { name: IconName; className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.8"
-      viewBox="0 0 24 24"
-    >
-      {name === "home" && (
-        <>
-          <path d="m3 10 9-7 9 7" />
-          <path d="M5 9v12h14V9M9 21v-7h6v7" />
-        </>
-      )}
-      {name === "calendar" && (
-        <>
-          <rect height="17" rx="2" width="18" x="3" y="5" />
-          <path d="M16 3v4M8 3v4M3 10h18" />
-        </>
-      )}
-      {name === "patient" && (
-        <>
-          <circle cx="12" cy="8" r="4" />
-          <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
-        </>
-      )}
-      {name === "settings" && (
-        <>
-          <circle cx="12" cy="12" r="3" />
-          <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
-        </>
-      )}
-      {name === "camera" && (
-        <>
-          <path d="M14 4h-4L8 7H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2-3Z" />
-          <circle cx="12" cy="13" r="3.5" />
-        </>
-      )}
-      {name === "hospital" && (
-        <>
-          <path d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M12 7v5M9.5 9.5h5" />
-        </>
-      )}
-      {name === "switch" && (
-        <>
-          <path d="m8 8 4-4 4 4M16 16l-4 4-4-4" />
-        </>
-      )}
-      {name === "chevron" && <path d="m9 18 6-6-6-6" />}
-    </svg>
-  );
-}
+import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
+import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 
 function BrandMark() {
   return (
@@ -87,17 +22,21 @@ function BrandMark() {
 
 function QuickLinkCard({
   description,
+  href,
   icon,
   label,
 }: {
   description: string;
   icon: "calendar" | "patient" | "settings";
   label: string;
+  href?: string;
 }) {
-  return (
-    <div className="flex min-h-[100px] items-center gap-[17px] rounded-[20px] border border-[#e5dfdb] bg-white px-[17px] py-[15px] sm:min-h-[104px] sm:px-[20px]">
+  const className =
+    "flex min-h-[100px] items-center gap-[17px] rounded-[20px] border border-[#e5dfdb] bg-white px-[17px] py-[15px] transition sm:min-h-[104px] sm:px-[20px]";
+  const content = (
+    <>
       <span className="flex size-[58px] shrink-0 items-center justify-center rounded-[16px] bg-[#fde9e1] text-[#e65000]">
-        <Icon className="size-[25px]" name={icon} />
+        <ClinicalIcon className="size-[25px]" name={icon} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[17px] font-semibold leading-[1.3] text-[#211b17] sm:text-[18px]">
@@ -107,38 +46,19 @@ function QuickLinkCard({
           {description}
         </span>
       </span>
-      <Icon className="size-[21px] shrink-0 text-[#9b928c]" name="chevron" />
-    </div>
+      <ClinicalIcon
+        className="size-[21px] shrink-0 text-[#9b928c]"
+        name="chevron"
+      />
+    </>
   );
-}
 
-function BottomNavigation() {
-  return (
-    <nav
-      aria-label="Clinical navigation"
-      className="fixed inset-x-0 bottom-0 z-10 border-t border-[#e5dfdb] bg-white/95 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-[11px] backdrop-blur"
-    >
-      <div className="mx-auto grid w-full max-w-[1080px] grid-cols-4">
-        <Link
-          aria-current="page"
-          className="flex flex-col items-center gap-[5px] py-[5px] text-[#f15a0a]"
-          href="/doctor/home"
-        >
-          <Icon className="size-[24px]" name="home" />
-          <span className="text-[12px] font-medium">Home</span>
-        </Link>
-        {CLINICAL_HOME_LINKS.map((item) => (
-          <div
-            aria-label={item.label}
-            className="flex flex-col items-center gap-[5px] py-[5px] text-[#928982]"
-            key={item.label}
-          >
-            <Icon className="size-[24px]" name={item.icon} />
-            <span className="text-[12px] font-medium">{item.label}</span>
-          </div>
-        ))}
-      </div>
-    </nav>
+  return href ? (
+    <Link className={className} href={href}>
+      {content}
+    </Link>
+  ) : (
+    <div className={className}>{content}</div>
   );
 }
 
@@ -170,7 +90,7 @@ export default function ClinicalHomePage() {
           href="/choose-hospital"
         >
           <span className="flex size-[47px] shrink-0 items-center justify-center rounded-[15px] bg-[#fde9e1] text-[#e65000] sm:size-[50px]">
-            <Icon className="size-[23px]" name="hospital" />
+            <ClinicalIcon className="size-[23px]" name="hospital" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[16px] font-semibold leading-[1.35] text-[#211b17] sm:text-[17px]">
@@ -182,7 +102,7 @@ export default function ClinicalHomePage() {
           </span>
           <span className="flex shrink-0 items-center gap-[7px] text-[14px] font-semibold text-[#d94b00] sm:text-[15px]">
             Switch
-            <Icon className="size-[17px]" name="switch" />
+            <ClinicalIcon className="size-[17px]" name="switch" />
           </span>
         </Link>
 
@@ -191,7 +111,7 @@ export default function ClinicalHomePage() {
           type="button"
         >
           <span className="flex size-[58px] shrink-0 items-center justify-center rounded-[17px] bg-white/25 sm:size-[62px]">
-            <Icon className="size-[27px]" name="camera" />
+            <ClinicalIcon className="size-[27px]" name="camera" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[20px] font-semibold leading-[1.3] sm:text-[22px]">
@@ -201,7 +121,7 @@ export default function ClinicalHomePage() {
               Capture and save a patient&apos;s nail images
             </span>
           </span>
-          <Icon className="size-[24px] shrink-0" name="chevron" />
+          <ClinicalIcon className="size-[24px] shrink-0" name="chevron" />
         </button>
 
         <section className="mt-[36px] sm:mt-[40px]" aria-labelledby="go-to-heading">
@@ -217,6 +137,7 @@ export default function ClinicalHomePage() {
                 description={item.description}
                 icon={item.icon}
                 key={item.label}
+                href={item.href}
                 label={item.label}
               />
             ))}
@@ -224,7 +145,7 @@ export default function ClinicalHomePage() {
         </section>
       </div>
 
-      <BottomNavigation />
+      <ClinicalBottomNavigation active="home" />
     </main>
   );
 }

@@ -1,0 +1,82 @@
+export type ClinicalIconName =
+  | "calendar"
+  | "camera"
+  | "chevron"
+  | "home"
+  | "hospital"
+  | "patient"
+  | "photo"
+  | "settings"
+  | "switch";
+
+type ClinicalIconProps = {
+  name: ClinicalIconName;
+  className?: string;
+};
+
+export function ClinicalIcon({
+  name,
+  className = "size-6",
+}: ClinicalIconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+      viewBox="0 0 24 24"
+    >
+      {name === "home" && (
+        <>
+          <path d="m3 10 9-7 9 7" />
+          <path d="M5 9v12h14V9M9 21v-7h6v7" />
+        </>
+      )}
+      {name === "calendar" && (
+        <>
+          <rect height="17" rx="2" width="18" x="3" y="5" />
+          <path d="M16 3v4M8 3v4M3 10h18" />
+        </>
+      )}
+      {name === "patient" && (
+        <>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+        </>
+      )}
+      {name === "settings" && (
+        <>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+        </>
+      )}
+      {name === "camera" && (
+        <>
+          <path d="M14 4h-4L8 7H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2-3Z" />
+          <circle cx="12" cy="13" r="3.5" />
+        </>
+      )}
+      {name === "hospital" && (
+        <>
+          <path d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M12 7v5M9.5 9.5h5" />
+        </>
+      )}
+      {name === "switch" && (
+        <>
+          <path d="m8 8 4-4 4 4M16 16l-4 4-4-4" />
+        </>
+      )}
+      {name === "chevron" && <path d="m9 18 6-6-6-6" />}
+      {name === "photo" && (
+        <>
+          <rect height="16" rx="2" width="18" x="3" y="4" />
+          <circle cx="9" cy="10" r="1.5" />
+          <path d="m5 18 5-5 3 3 2-2 4 4" />
+        </>
+      )}
+    </svg>
+  );
+}
