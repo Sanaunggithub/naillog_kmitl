@@ -8,11 +8,19 @@ export const CLINICAL_HOME_HOSPITAL = {
   role: "Doctor",
 };
 
-export const CLINICAL_HOME_LINKS = [
+type ClinicalHomeLink = {
+  label: string;
+  description: string;
+  icon: "calendar" | "patient" | "settings";
+  href?: string;
+};
+
+export const CLINICAL_HOME_LINKS: ClinicalHomeLink[] = [
   {
     label: "Calendar",
     description: "Browse photos logged by date",
     icon: "calendar",
+    href: "/doctor/calendar",
   },
   {
     label: "Patients",
@@ -24,4 +32,4 @@ export const CLINICAL_HOME_LINKS = [
     description: "Profile and upload activity",
     icon: "settings",
   },
-] as const;
+];
