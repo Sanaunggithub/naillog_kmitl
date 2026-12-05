@@ -2,10 +2,13 @@ export type ClinicalIconName =
   | "calendar"
   | "camera"
   | "chevron"
+  | "filter"
   | "home"
   | "hospital"
   | "patient"
   | "photo"
+  | "plus"
+  | "search"
   | "settings"
   | "switch";
 
@@ -77,6 +80,14 @@ export function ClinicalIcon({
           <path d="m5 18 5-5 3 3 2-2 4 4" />
         </>
       )}
+      {name === "search" && (
+        <>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-4-4" />
+        </>
+      )}
+      {name === "filter" && <path d="M4 6h16M7 12h10m-7 6h4" />}
+      {name === "plus" && <path d="M12 5v14m-7-7h14" />}
     </svg>
   );
 }
