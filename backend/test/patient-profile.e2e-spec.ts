@@ -313,7 +313,7 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
       body<Array<{ id: string; isCurrent: boolean }>>(historyResponse);
     expect(history.map(({ id }) => id)).toEqual([second.id, first.id]);
     expect(history.map(({ isCurrent }) => isCurrent)).toEqual([true, false]);
-    expect(new URL(history[0].thumbnailUrl!).host).toBe('object-storage.test');
+    expect(new URL(history[0].thumbnailUrl).host).toBe('object-storage.test');
     expect(JSON.stringify(historyResponse.body)).not.toContain(
       photos[0].fileKey,
     );

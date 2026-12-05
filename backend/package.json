@@ -23,6 +23,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:verify-storage": "ts-node --transpile-only prisma/verify-storage.ts",
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio"
   },

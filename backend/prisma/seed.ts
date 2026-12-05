@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { createHash } from 'node:crypto';
+import { Client } from 'minio';
 import { hashIdentityDocument } from '../src/common/identity-hash';
 import { encryptIdentityDocument } from '../src/common/identity-encryption';
 
@@ -15,6 +16,118 @@ type AccountData = {
   nationalId?: string;
   medicalLicenseNumber?: string;
 };
+
+const PLACEHOLDER_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+
+function createSeedStorageClient() {
+  const endpointValue = process.env.MINIO_ENDPOINT;
+  const accessKey = process.env.MINIO_ACCESS_KEY;
+  const secretKey = process.env.MINIO_SECRET_KEY;
+  const bucket = process.env.MINIO_BUCKET;
+
+  if (!endpointValue || !accessKey || !secretKey || !bucket) {
+    throw new Error(
+      'MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY, and MINIO_BUCKET are required',
+    );
+  }
+
+  const endpoint = new URL(endpointValue);
+  if (!['http:', 'https:'].includes(endpoint.protocol)) {
+    throw new Error('MINIO_ENDPOINT must be an absolute HTTP(S) URL');
+  }
+
+  return {
+    bucket,
+    client: new Client({
+      endPoint: endpoint.hostname,
+      port: endpoint.port
+        ? Number(endpoint.port)
+        : endpoint.protocol === 'https:'
+          ? 443
+          : 80,
+      useSSL: endpoint.protocol === 'https:',
+      accessKey,
+      secretKey,
+      region: process.env.MINIO_REGION ?? 'us-east-1',
+    }),
+  };
+}
+
+async function syncSeedConsentStorage(): Promise<void> {
+  let uploaded = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  try {
+    const storage = createSeedStorageClient();
+    if (!(await storage.client.bucketExists(storage.bucket))) {
+      await storage.client.makeBucket(storage.bucket);
+    }
+
+    const consents = await prisma.patientConsent.findMany({
+      where: { signatureFileKey: { startsWith: 'seed/' } },
+      select: { signatureFileKey: true },
+    });
+    const keys = [
+      ...new Set(
+        consents
+          .map((consent) => consent.signatureFileKey)
+          .filter((key): key is string => Boolean(key)),
+      ),
+    ];
+
+    for (const key of keys) {
+      try {
+        await storage.client.statObject(storage.bucket, key);
+        skipped += 1;
+      } catch (error) {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String(error.code)
+            : '';
+        const statusCode =
+          typeof error === 'object' && error !== null && 'statusCode' in error
+            ? Number(error.statusCode)
+            : 0;
+        if (
+          ['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(code) ||
+          statusCode === 404
+        ) {
+          try {
+            await storage.client.putObject(
+              storage.bucket,
+              key,
+              PLACEHOLDER_PNG,
+              PLACEHOLDER_PNG.byteLength,
+              { 'Content-Type': 'image/png' },
+            );
+            uploaded += 1;
+          } catch (putError) {
+            failed += 1;
+            console.warn(
+              `Warning: failed to upload seed consent object ${key}: ${putError instanceof Error ? putError.message : String(putError)}`,
+            );
+          }
+        } else {
+          failed += 1;
+          console.warn(
+            `Warning: MinIO is unreachable or stat failed for ${key}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    }
+  } catch (error) {
+    failed = 1;
+    console.warn(
+      `Warning: MinIO storage sync failed; seed continuing. ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  console.log(`Seed consent storage: uploaded ${uploaded}, skipped ${skipped}, failed ${failed}`);
+}
 
 function hashIdentifier(identifier: string) {
   const key = process.env.NATIONAL_ID_HASH_KEY;
@@ -202,10 +315,19 @@ async function ensureValidPatientConsent(
   patientId: string,
   obtainedBy: string,
 ) {
+  const signatureFileKey = `seed/hospitals/${hospitalId}/patients/${patientId}/consent-signature.png`;
   const found = await prisma.patientConsent.findFirst({
     where: { hospitalId, patientId, status: 'valid' },
   });
-  if (found) return found;
+  if (found) {
+    if (found.signatureFileKey !== signatureFileKey) {
+      return prisma.patientConsent.update({
+        where: { id: found.id },
+        data: { signatureFileKey },
+      });
+    }
+    return found;
+  }
 
   const version = await prisma.consentStatementVersion.findFirstOrThrow({
     where: { hospitalId, status: 'published' },
@@ -230,7 +352,7 @@ async function ensureValidPatientConsent(
       statementTextSha256: createHash('sha256')
         .update(statementText, 'utf8')
         .digest('hex'),
-      signatureFileKey: `seed/hospitals/${hospitalId}/patients/${patientId}/consent-signature.png`,
+      signatureFileKey,
       signerName: 'Patient Alpha',
       signerRole: 'patient',
       obtainedBy,
@@ -384,6 +506,8 @@ async function main() {
       multiUser.user.id,
     ),
   ]);
+
+  await syncSeedConsentStorage();
 
   console.log(
     `Seeded development data. Development-only password: ${DEVELOPMENT_PASSWORD}`,
