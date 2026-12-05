@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 function NailIllustration() {
   return (
     <div
@@ -220,11 +222,11 @@ function NailIllustration() {
 
 function BrandMark() {
   return (
-    <div className="inline-flex items-center gap-[14px]" aria-label="Naillog">
-      <span className="flex size-[49px] items-center justify-center rounded-[16px] bg-[#f45b0a] sm:size-[54px] sm:rounded-[17px]">
-        <span className="size-[13px] rounded-full bg-white" />
+    <div className="inline-flex items-center gap-[12px]" aria-label="Naillog">
+      <span className="flex size-[44px] items-center justify-center rounded-[14px] bg-[#f45b0a] sm:size-[48px] sm:rounded-[15px]">
+        <span className="size-[11px] rounded-full bg-white" />
       </span>
-      <span className="text-[30px] font-bold tracking-[-0.04em] text-[#211b17] sm:text-[32px]">
+      <span className="text-[27px] font-bold tracking-[-0.04em] text-[#211b17] sm:text-[28px]">
         Naillog
       </span>
     </div>
@@ -233,10 +235,10 @@ function BrandMark() {
 
 function InvitationNote() {
   return (
-    <div className="flex items-start gap-[15px] rounded-[20px] border border-[#e5dfdb] bg-white px-[20px] py-[17px] sm:px-[23px] sm:py-[19px]">
+    <div className="flex items-start gap-[13px] rounded-[17px] border border-[#e5dfdb] bg-white px-[17px] py-[14px] sm:px-[19px] sm:py-[16px]">
       <svg
         aria-hidden="true"
-        className="mt-[2px] size-[22px] shrink-0 text-[#d64c00]"
+        className="mt-[2px] size-[20px] shrink-0 text-[#d64c00]"
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -247,7 +249,7 @@ function InvitationNote() {
         <rect height="16" rx="2" width="20" x="2" y="4" />
         <path d="m3 6 9 7 9-7" />
       </svg>
-      <p className="text-[15px] leading-[1.55] text-[#716a65] sm:text-[16px]">
+      <p className="text-[14px] leading-[1.5] text-[#716a65] sm:text-[15px]">
         <span className="font-semibold text-[#211b17]">New to Naillog?</span>{" "}
         Accounts are created by invitation from your hospital admin. Open the
         link in your invitation email to sign up.
@@ -258,27 +260,27 @@ function InvitationNote() {
 
 function LoginButton() {
   return (
-    <button
-      className="flex h-[76px] w-full items-center justify-center rounded-[21px] bg-[#d94b00] text-[19px] font-semibold text-white shadow-[0_12px_24px_rgba(181,66,0,0.16)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#c75100] active:translate-y-px active:bg-[#b83d00] md:h-[68px] md:max-w-[480px]"
-      type="button"
+    <Link
+      className="flex h-[66px] w-full items-center justify-center rounded-[18px] bg-[#d94b00] text-[17px] font-semibold text-white shadow-[0_10px_20px_rgba(181,66,0,0.15)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#c75100] active:translate-y-px active:bg-[#b83d00] md:h-[60px] md:max-w-[440px]"
+      href="/login"
     >
       Log in
-    </button>
+    </Link>
   );
 }
 
 function MainCopy() {
   return (
     <section className="flex flex-col md:py-8">
-      <h1 className="max-w-[620px] text-[40px] font-semibold leading-[1.16] tracking-[-0.04em] text-[#211b17] sm:text-[46px] md:text-[48px] lg:text-[58px]">
+      <h1 className="max-w-[560px] text-[36px] font-semibold leading-[1.16] tracking-[-0.04em] text-[#211b17] sm:text-[42px] md:text-[44px] lg:text-[50px]">
         Every nail, every visit, in one place.
       </h1>
-      <p className="mt-[17px] max-w-[540px] text-[18px] leading-[1.55] text-[#716a65] sm:text-[19px] md:text-[18px] lg:text-[20px]">
+      <p className="mt-[15px] max-w-[500px] text-[16px] leading-[1.55] text-[#716a65] sm:text-[17px] md:text-[17px] lg:text-[18px]">
         Capture clinical and dermoscope photos by finger and toe, then track
         changes over time.
       </p>
 
-      <div className="mt-[34px] flex flex-col gap-[14px] sm:mt-[40px] md:mt-[42px]">
+      <div className="mt-[28px] flex flex-col gap-[12px] sm:mt-[32px] md:mt-[34px]">
         <LoginButton />
         <InvitationNote />
       </div>
@@ -289,13 +291,13 @@ function MainCopy() {
 export default function ClinicalWelcomePage() {
   return (
     <main className="min-h-screen bg-[#faf8f5]">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-[22px] pb-[30px] pt-[30px] sm:px-8 sm:pb-10 sm:pt-9 lg:px-[64px] lg:py-[42px]">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1280px] flex-col px-[22px] pb-[28px] pt-[28px] sm:px-8 sm:pb-9 sm:pt-8 lg:px-[52px] lg:py-[36px]">
         <header className="shrink-0">
           <BrandMark />
         </header>
 
-        <div className="mt-[32px] grid flex-1 grid-rows-[auto_auto] gap-[40px] sm:mt-[34px] sm:gap-[46px] md:mt-[30px] md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:grid-rows-1 md:items-center md:gap-10 lg:gap-[72px]">
-          <div className="order-1 mx-auto w-full max-w-[620px] md:order-2 md:max-w-none">
+        <div className="mt-[28px] grid flex-1 grid-rows-[auto_auto] gap-[32px] sm:mt-[30px] sm:gap-[38px] md:mt-[26px] md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:grid-rows-1 md:items-center md:gap-8 lg:gap-[56px]">
+          <div className="order-1 mx-auto w-full max-w-[580px] md:order-2 md:max-w-[560px]">
             <NailIllustration />
           </div>
 
