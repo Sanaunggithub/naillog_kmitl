@@ -32,5 +32,6 @@ export const CLINICAL_HOME_LINKS: ClinicalHomeLink[] = [
     label: "Settings",
     description: "Profile and upload activity",
     icon: "settings",
+    href: "/doctor/settings",
   },
 ];
