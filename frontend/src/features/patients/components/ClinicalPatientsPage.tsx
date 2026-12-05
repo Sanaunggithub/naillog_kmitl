@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
@@ -121,13 +122,13 @@ export default function ClinicalPatientsPage() {
               Bangkok Skin Hospital · search by name or HN
             </p>
           </div>
-          <button
+          <Link
             className="inline-flex h-[48px] shrink-0 items-center gap-[8px] rounded-full bg-[#d94b00] px-[17px] text-[14px] font-semibold text-white shadow-[0_8px_16px_rgba(181,66,0,0.15)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100] sm:px-[20px] sm:text-[15px]"
-            type="button"
+            href="/doctor/patients/new"
           >
             <ClinicalIcon className="size-[18px]" name="plus" />
             Add
-          </button>
+          </Link>
         </header>
 
         <div className="mt-[20px]">
