@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import { usePatientCreation } from "@/features/patients/components/PatientCreationProvider";
 
 const GENDER_OPTIONS = ["Male", "Female", "Other"] as const;
 
@@ -34,16 +36,20 @@ function FieldLabel({
 }
 
 export default function AddClinicalPatientPage() {
-  const [gender, setGender] = useState<(typeof GENDER_OPTIONS)[number] | null>(
-    null,
-  );
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const { draft, updateDraft } = usePatientCreation();
 
   useEffect(() => {
     if (!photoUrl) return;
     return () => URL.revokeObjectURL(photoUrl);
   }, [photoUrl]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    router.push("/doctor/patients/new/consent");
+  }
 
   return (
     <main className="min-h-screen bg-[#faf8f5] pb-[175px] sm:pb-[185px]">
@@ -70,7 +76,7 @@ export default function AddClinicalPatientPage() {
         <form
           className="mt-[24px] space-y-[27px] sm:mt-[28px] sm:space-y-[31px]"
           id="add-clinical-patient-form"
-          onSubmit={(event) => event.preventDefault()}
+          onSubmit={handleSubmit}
         >
           <section
             aria-label="Patient photo"
@@ -136,8 +142,12 @@ export default function AddClinicalPatientPage() {
                 className={FIELD_CLASS}
                 id="patient-hn"
                 name="hospitalNumber"
+                onChange={(event) =>
+                  updateDraft({ hospitalNumber: event.target.value })
+                }
                 placeholder="HN-000000"
                 required
+                value={draft.hospitalNumber}
               />
             </div>
 
@@ -151,8 +161,12 @@ export default function AddClinicalPatientPage() {
                   className={FIELD_CLASS}
                   id="patient-first-name"
                   name="firstName"
+                  onChange={(event) =>
+                    updateDraft({ firstName: event.target.value })
+                  }
                   placeholder="First name"
                   required
+                  value={draft.firstName}
                 />
               </div>
               <div>
@@ -164,8 +178,12 @@ export default function AddClinicalPatientPage() {
                   className={FIELD_CLASS}
                   id="patient-last-name"
                   name="lastName"
+                  onChange={(event) =>
+                    updateDraft({ lastName: event.target.value })
+                  }
                   placeholder="Last name"
                   required
+                  value={draft.lastName}
                 />
               </div>
             </div>
@@ -176,7 +194,7 @@ export default function AddClinicalPatientPage() {
               </legend>
               <div className="grid h-[62px] grid-cols-3 overflow-hidden rounded-[17px] border border-[#e5dfdb] bg-white sm:h-[66px]">
                 {GENDER_OPTIONS.map((option) => {
-                  const isSelected = gender === option;
+                  const isSelected = draft.gender === option;
 
                   return (
                     <button
@@ -187,7 +205,9 @@ export default function AddClinicalPatientPage() {
                           : "text-[#625b56] hover:bg-[#faf8f5]"
                       }`}
                       key={option}
-                      onClick={() => setGender(isSelected ? null : option)}
+                      onClick={() =>
+                        updateDraft({ gender: isSelected ? "" : option })
+                      }
                       type="button"
                     >
                       {option}
@@ -206,7 +226,11 @@ export default function AddClinicalPatientPage() {
                   className={FIELD_CLASS}
                   id="patient-date-of-birth"
                   name="dateOfBirth"
+                  onChange={(event) =>
+                    updateDraft({ dateOfBirth: event.target.value })
+                  }
                   type="date"
+                  value={draft.dateOfBirth}
                 />
               </div>
               <div>
@@ -215,9 +239,12 @@ export default function AddClinicalPatientPage() {
                 </FieldLabel>
                 <input
                   className={FIELD_CLASS}
-                  defaultValue="Thai"
                   id="patient-nationality"
                   name="nationality"
+                  onChange={(event) =>
+                    updateDraft({ nationality: event.target.value })
+                  }
+                  value={draft.nationality}
                 />
               </div>
             </div>
@@ -245,8 +272,12 @@ export default function AddClinicalPatientPage() {
                   className={FIELD_CLASS}
                   id="patient-phone"
                   name="phone"
+                  onChange={(event) =>
+                    updateDraft({ phone: event.target.value })
+                  }
                   placeholder="8x xxx xxxx"
                   type="tel"
+                  value={draft.phone}
                 />
               </div>
             </div>
@@ -258,8 +289,12 @@ export default function AddClinicalPatientPage() {
                 className={FIELD_CLASS}
                 id="patient-email"
                 name="email"
+                onChange={(event) =>
+                  updateDraft({ email: event.target.value })
+                }
                 placeholder="name@example.com"
                 type="email"
+                value={draft.email}
               />
             </div>
           </section>
