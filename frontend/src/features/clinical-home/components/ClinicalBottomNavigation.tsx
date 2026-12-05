@@ -10,12 +10,12 @@ type NavigationItem = {
 const NAVIGATION_ITEMS: NavigationItem[] = [
   { label: "Home", icon: "home", href: "/doctor/home" },
   { label: "Calendar", icon: "calendar", href: "/doctor/calendar" },
-  { label: "Patients", icon: "patient" },
+  { label: "Patients", icon: "patient", href: "/doctor/patients" },
   { label: "Settings", icon: "settings" },
 ];
 
 type ClinicalBottomNavigationProps = {
-  active: "home" | "calendar";
+  active: "home" | "calendar" | "patients";
 };
 
 export default function ClinicalBottomNavigation({

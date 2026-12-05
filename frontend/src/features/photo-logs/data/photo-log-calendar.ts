@@ -43,7 +43,7 @@ export const PHOTO_LOG_CALENDAR_ENTRIES: PhotoLogCalendarEntry[] = [
     id: "log-2026-09-03-2",
     date: "2026-09-03",
     patientName: "Nattapong Kittisak",
-    hospitalNumber: "HN-204908",
+    hospitalNumber: "HN-205003",
     time: "09:25",
     tags: ["teaching-case"],
   },

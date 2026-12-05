@@ -26,6 +26,7 @@ export const CLINICAL_HOME_LINKS: ClinicalHomeLink[] = [
     label: "Patients",
     description: "Search records by name or HN",
     icon: "patient",
+    href: "/doctor/patients",
   },
   {
     label: "Settings",
