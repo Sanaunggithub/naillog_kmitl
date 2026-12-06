@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+
+// Backend address. Set NEXT_PUBLIC_API_URL in .env.local (then restart the dev server).
+const API_URL = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001"}/api/v1`;
 
 function BackIcon() {
   return (
@@ -87,8 +91,48 @@ function BrandMark() {
 }
 
 export default function ClinicalLoginPage() {
+  const router = useRouter();
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [keepLoggedIn, setKeepLoggedIn] = useState(true);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setLoading(true);
+
+    const form = new FormData(event.currentTarget);
+
+    try {
+      const res = await fetch(`${API_URL}/auth/app/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include", // lets the server set the login cookie
+        body: JSON.stringify({
+          identifier: form.get("identity"),
+          password: form.get("password"),
+          keepLoggedIn,
+        }),
+      });
+
+      if (!res.ok) {
+        setError("Login failed. Check your details and try again.");
+        return;
+      }
+
+      const data = await res.json();
+      // Check this in the browser console. If it has a loginTicket and a
+      // list of hospitals, a "choose hospital" step is needed.
+      console.log(data);
+
+      router.push("/"); // change to your real post-login page
+    } catch {
+      setError("Can't reach the server. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
     <main className="min-h-screen bg-[#faf8f5] px-[22px] py-[34px] sm:px-8 sm:py-9 md:px-10 md:py-10 lg:px-11 lg:py-[42px]">
@@ -112,10 +156,7 @@ export default function ClinicalLoginPage() {
             number.
           </p>
 
-          <form
-            className="mt-[32px] sm:mt-[36px]"
-            onSubmit={(event) => event.preventDefault()}
-          >
+          <form className="mt-[32px] sm:mt-[36px]" onSubmit={handleSubmit}>
             <div>
               <label
                 className="mb-[8px] block text-[14px] font-semibold text-[#625b56] sm:text-[15px]"
@@ -185,11 +226,21 @@ export default function ClinicalLoginPage() {
               </button>
             </div>
 
+            {error && (
+              <p
+                className="mt-[24px] text-[14px] text-[#b83d00] sm:text-[15px]"
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+
             <button
-              className="mt-[36px] flex h-[58px] w-full items-center justify-center rounded-[15px] bg-[#d94b00] text-[16px] font-semibold text-white shadow-[0_8px_16px_rgba(181,66,0,0.14)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#c75100] active:translate-y-px active:bg-[#b83d00] md:mt-[32px] md:h-[56px]"
+              className="mt-[36px] flex h-[58px] w-full items-center justify-center rounded-[15px] bg-[#d94b00] text-[16px] font-semibold text-white shadow-[0_8px_16px_rgba(181,66,0,0.14)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#c75100] active:translate-y-px active:bg-[#b83d00] disabled:cursor-not-allowed disabled:opacity-60 md:mt-[32px] md:h-[56px]"
+              disabled={loading}
               type="submit"
             >
-              Log in
+              {loading ? "Logging in…" : "Log in"}
             </button>
           </form>
         </section>
