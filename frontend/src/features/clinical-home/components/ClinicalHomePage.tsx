@@ -106,9 +106,9 @@ export default function ClinicalHomePage() {
           </span>
         </Link>
 
-        <button
+        <Link
           className="mt-[27px] flex min-h-[116px] w-full items-center gap-[18px] rounded-[25px] bg-[#f45b0a] px-[20px] py-[19px] text-left text-white shadow-[0_12px_22px_rgba(181,66,0,0.15)] transition hover:bg-[#e95100] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#c75100] sm:mt-[30px] sm:min-h-[124px] sm:gap-[20px] sm:px-[24px] lg:min-h-[136px]"
-          type="button"
+          href="/doctor/photo-logs/new"
         >
           <span className="flex size-[58px] shrink-0 items-center justify-center rounded-[17px] bg-white/25 sm:size-[62px]">
             <ClinicalIcon className="size-[27px]" name="camera" />
@@ -122,7 +122,7 @@ export default function ClinicalHomePage() {
             </span>
           </span>
           <ClinicalIcon className="size-[24px] shrink-0" name="chevron" />
-        </button>
+        </Link>
 
         <section className="mt-[36px] sm:mt-[40px]" aria-labelledby="go-to-heading">
           <h2
