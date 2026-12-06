@@ -3,12 +3,20 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
+  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { hashIdentityDocument } from '../common/identity-hash';
 import { AuditAction, AuditItemType } from '../audit/audit.constants';
+import {
+  createAuditCsvStream,
+  isPatientRecordAuditLog,
+  parseAuditExportMaxRows,
+  streamAuditExportRows,
+} from '../audit/audit-export';
 import { AuditService } from '../audit/audit.service';
 import { buildAuditContext } from '../audit/audit-context';
 import type { AuditEntry } from '../audit/audit.types';
@@ -55,6 +63,7 @@ type DbClient = PrismaService | Prisma.TransactionClient;
 @Injectable()
 export class SystemAdminService {
   private readonly identityHashKey: string;
+  private readonly auditExportMaxRows: number;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -63,6 +72,9 @@ export class SystemAdminService {
     config: ConfigService,
   ) {
     this.identityHashKey = config.getOrThrow<string>('NATIONAL_ID_HASH_KEY');
+    this.auditExportMaxRows = parseAuditExportMaxRows(
+      config.get<string>('AUDIT_EXPORT_MAX_ROWS'),
+    );
   }
 
   async createHospital(
@@ -852,58 +864,112 @@ export class SystemAdminService {
   }
 
   async listAuditLogs(query: ListAuditLogsDto) {
-    const from = query.from ? new Date(query.from) : undefined;
-    const to = query.to ? new Date(query.to) : undefined;
-    if (from && to && from > to) {
-      throw new BadRequestException('"from" must not be later than "to"');
-    }
-    const id = query.cursor ? BigInt(query.cursor) : undefined;
+    const where = this.systemAuditLogWhere(query);
     const rows = await this.prisma.auditLog.findMany({
-      where: {
-        ...(query.hospitalId ? { hospitalId: query.hospitalId } : {}),
-        ...(query.userId ? { userId: query.userId } : {}),
-        ...(query.role ? { roleAtTime: query.role } : {}),
-        ...(query.action ? { action: query.action } : {}),
-        ...(from || to
-          ? {
-              occurredAt: {
-                ...(from ? { gte: from } : {}),
-                ...(to ? { lte: to } : {}),
-              },
-            }
-          : {}),
-        ...(id ? { id: { lt: id } } : {}),
-      },
+      where,
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
     });
     const hasMore = rows.length > query.limit;
     const page = rows.slice(0, query.limit);
     return {
-      items: page.map((entry) => {
-        const patientRecord =
-          entry.patientId !== null ||
-          ['patient', 'photo', 'photo_log', 'note', 'consent'].includes(
-            entry.itemType,
-          );
-        return {
-          id: entry.id.toString(),
-          occurredAt: entry.occurredAt,
-          userId: entry.userId,
-          role: entry.roleAtTime,
-          hospitalId: entry.hospitalId,
-          sessionId: entry.sessionId,
-          action: entry.action,
-          itemType: entry.itemType,
-          itemId: entry.itemId,
-          patientId: entry.patientId,
-          ...(patientRecord ? {} : { changes: entry.changes }),
-          interface: entry.interface,
-          device: entry.device,
-          ipAddress: entry.ipAddress,
-        };
-      }),
+      items: page.map((entry) => ({
+        id: entry.id.toString(),
+        occurredAt: entry.occurredAt,
+        userId: entry.userId,
+        role: entry.roleAtTime,
+        hospitalId: entry.hospitalId,
+        sessionId: entry.sessionId,
+        action: entry.action,
+        itemType: entry.itemType,
+        itemId: entry.itemId,
+        patientId: entry.patientId,
+        ...(isPatientRecordAuditLog(entry) ? {} : { changes: entry.changes }),
+        interface: entry.interface,
+        device: entry.device,
+        ipAddress: entry.ipAddress,
+      })),
       nextCursor: hasMore ? (page.at(-1)?.id.toString() ?? null) : null,
+    };
+  }
+
+  async exportAuditLogs(
+    context: AuthContext,
+    request: Request,
+    query: ListAuditLogsDto,
+  ): Promise<StreamableFile> {
+    const where = this.systemAuditLogWhere(query);
+    const latest = await this.prisma.auditLog.findFirst({
+      orderBy: { id: 'desc' },
+      select: { id: true },
+    });
+    const highWaterId = latest?.id ?? 0n;
+    const countWhere: Prisma.AuditLogWhereInput = {
+      AND: [where, { id: { lte: highWaterId } }],
+    };
+    const rowCount = await this.prisma.auditLog.count({ where: countWhere });
+    if (rowCount > this.auditExportMaxRows) {
+      throw new PayloadTooLargeException(
+        `Export matches more than ${this.auditExportMaxRows.toLocaleString()} rows. Please narrow the filters.`,
+      );
+    }
+
+    await this.audit.record({
+      ...buildAuditContext(context, request),
+      action: AuditAction.EXPORT,
+      itemType: AuditItemType.AUDIT_LOG,
+      changes: {
+        filters: this.auditExportFilters(query),
+        rowCount,
+      },
+    });
+
+    return new StreamableFile(
+      createAuditCsvStream(
+        streamAuditExportRows(this.prisma, where, highWaterId, true),
+      ),
+      {
+        type: 'text/csv; charset=utf-8',
+        disposition: `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`,
+      },
+    );
+  }
+
+  private systemAuditLogWhere(
+    query: ListAuditLogsDto,
+  ): Prisma.AuditLogWhereInput {
+    const from = query.from ? new Date(query.from) : undefined;
+    const to = query.to ? new Date(query.to) : undefined;
+    if (from && to && from > to) {
+      throw new BadRequestException('"from" must not be later than "to"');
+    }
+    const id = query.cursor ? BigInt(query.cursor) : undefined;
+    return {
+      ...(query.hospitalId ? { hospitalId: query.hospitalId } : {}),
+      ...(query.userId ? { userId: query.userId } : {}),
+      ...(query.role ? { roleAtTime: query.role } : {}),
+      ...(query.action ? { action: query.action } : {}),
+      ...(from || to
+        ? {
+            occurredAt: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lte: to } : {}),
+            },
+          }
+        : {}),
+      ...(id !== undefined ? { id: { lt: id } } : {}),
+    };
+  }
+
+  private auditExportFilters(query: ListAuditLogsDto) {
+    return {
+      from: query.from ?? null,
+      to: query.to ?? null,
+      hospitalId: query.hospitalId ?? null,
+      userId: query.userId ?? null,
+      role: query.role ?? null,
+      action: query.action ?? null,
+      cursor: query.cursor ?? null,
     };
   }
 

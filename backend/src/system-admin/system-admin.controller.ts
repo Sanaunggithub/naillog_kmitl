@@ -164,4 +164,13 @@ export class SystemAdminController {
   listAuditLogs(@Query() query: ListAuditLogsDto) {
     return this.systemAdmin.listAuditLogs(query);
   }
+
+  @Get('audit-logs/export')
+  exportAuditLogs(
+    @CurrentContext() context: AuthContext,
+    @Req() request: Request,
+    @Query() query: ListAuditLogsDto,
+  ) {
+    return this.systemAdmin.exportAuditLogs(context, request, query);
+  }
 }

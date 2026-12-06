@@ -3,11 +3,18 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
+  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { AuditAction, AuditItemType } from '../audit/audit.constants';
+import {
+  createAuditCsvStream,
+  parseAuditExportMaxRows,
+  streamAuditExportRows,
+} from '../audit/audit-export';
 import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import { diffObjects } from '../audit/diff-objects';
@@ -49,6 +56,7 @@ const MEMBERSHIP_USER_SELECT = {
 @Injectable()
 export class HospitalAdminService {
   private readonly identityHashKey: string;
+  private readonly auditExportMaxRows: number;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -57,6 +65,9 @@ export class HospitalAdminService {
     config: ConfigService,
   ) {
     this.identityHashKey = config.getOrThrow<string>('NATIONAL_ID_HASH_KEY');
+    this.auditExportMaxRows = parseAuditExportMaxRows(
+      config.get<string>('AUDIT_EXPORT_MAX_ROWS'),
+    );
   }
 
   async listUsers(hospitalId: string, query: ListHospitalUsersDto) {
@@ -834,28 +845,9 @@ export class HospitalAdminService {
   }
 
   async listAuditLogs(hospitalId: string, query: ListHospitalAuditLogsDto) {
-    const from = query.from ? new Date(query.from) : undefined;
-    const to = query.to ? new Date(query.to) : undefined;
-    if (from && to && from > to) {
-      throw new BadRequestException('"from" must not be later than "to"');
-    }
-    const cursor = query.cursor ? BigInt(query.cursor) : undefined;
+    const where = this.hospitalAuditLogWhere(hospitalId, query);
     const entries = await this.prisma.auditLog.findMany({
-      where: {
-        hospitalId,
-        ...(query.userId ? { userId: query.userId } : {}),
-        ...(query.action ? { action: query.action } : {}),
-        ...(query.patientId ? { patientId: query.patientId } : {}),
-        ...(from || to
-          ? {
-              occurredAt: {
-                ...(from ? { gte: from } : {}),
-                ...(to ? { lte: to } : {}),
-              },
-            }
-          : {}),
-        ...(cursor ? { id: { lt: cursor } } : {}),
-      },
+      where,
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
     });
@@ -879,6 +871,88 @@ export class HospitalAdminService {
         ipAddress: entry.ipAddress,
       })),
       nextCursor: hasMore ? (page.at(-1)?.id.toString() ?? null) : null,
+    };
+  }
+
+  async exportAuditLogs(
+    context: AuthContext,
+    request: Request,
+    hospitalId: string,
+    query: ListHospitalAuditLogsDto,
+  ): Promise<StreamableFile> {
+    const where = this.hospitalAuditLogWhere(hospitalId, query);
+    const latest = await this.prisma.auditLog.findFirst({
+      orderBy: { id: 'desc' },
+      select: { id: true },
+    });
+    const highWaterId = latest?.id ?? 0n;
+    const countWhere: Prisma.AuditLogWhereInput = {
+      AND: [where, { id: { lte: highWaterId } }],
+    };
+    const rowCount = await this.prisma.auditLog.count({ where: countWhere });
+    if (rowCount > this.auditExportMaxRows) {
+      throw new PayloadTooLargeException(
+        `Export matches more than ${this.auditExportMaxRows.toLocaleString()} rows. Please narrow the filters.`,
+      );
+    }
+
+    await this.audit.record({
+      ...buildAuditContext(context, request),
+      hospitalId,
+      action: AuditAction.EXPORT,
+      itemType: AuditItemType.AUDIT_LOG,
+      changes: {
+        filters: this.auditExportFilters(query),
+        rowCount,
+      },
+    });
+
+    return new StreamableFile(
+      createAuditCsvStream(
+        streamAuditExportRows(this.prisma, where, highWaterId, false),
+      ),
+      {
+        type: 'text/csv; charset=utf-8',
+        disposition: `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`,
+      },
+    );
+  }
+
+  private hospitalAuditLogWhere(
+    hospitalId: string,
+    query: ListHospitalAuditLogsDto,
+  ): Prisma.AuditLogWhereInput {
+    const from = query.from ? new Date(query.from) : undefined;
+    const to = query.to ? new Date(query.to) : undefined;
+    if (from && to && from > to) {
+      throw new BadRequestException('"from" must not be later than "to"');
+    }
+    const cursor = query.cursor ? BigInt(query.cursor) : undefined;
+    return {
+      hospitalId,
+      ...(query.userId ? { userId: query.userId } : {}),
+      ...(query.action ? { action: query.action } : {}),
+      ...(query.patientId ? { patientId: query.patientId } : {}),
+      ...(from || to
+        ? {
+            occurredAt: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lte: to } : {}),
+            },
+          }
+        : {}),
+      ...(cursor !== undefined ? { id: { lt: cursor } } : {}),
+    };
+  }
+
+  private auditExportFilters(query: ListHospitalAuditLogsDto) {
+    return {
+      from: query.from ?? null,
+      to: query.to ?? null,
+      userId: query.userId ?? null,
+      action: query.action ?? null,
+      patientId: query.patientId ?? null,
+      cursor: query.cursor ?? null,
     };
   }
 

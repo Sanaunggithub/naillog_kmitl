@@ -34,6 +34,7 @@ export const AuditItemType = {
   HOSPITAL: 'hospital',
   INVITATION: 'invitation',
   PATIENT: 'patient',
+  AUDIT_LOG: 'audit_log',
   PHOTO_LOG: 'photo_log',
   PHOTO: 'photo',
   NOTE: 'note',

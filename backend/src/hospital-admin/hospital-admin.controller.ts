@@ -191,6 +191,20 @@ export class HospitalAdminController {
     return this.hospitalAdmin.listAuditLogs(this.hospitalId(context), query);
   }
 
+  @Get('audit-logs/export')
+  exportAuditLogs(
+    @CurrentContext() context: AuthContext,
+    @Req() request: Request,
+    @Query() query: ListHospitalAuditLogsDto,
+  ) {
+    return this.hospitalAdmin.exportAuditLogs(
+      context,
+      request,
+      this.hospitalId(context),
+      query,
+    );
+  }
+
   @Get('access-log')
   listAccessLog(
     @CurrentContext() context: AuthContext,
