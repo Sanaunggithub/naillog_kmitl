@@ -47,7 +47,12 @@ function PatientCard({ patient }: { patient: ClinicalPatient }) {
   const hiddenTagCount = patient.tags.length - visibleTags.length;
 
   return (
-    <article className="flex min-h-[96px] items-center gap-[14px] rounded-[17px] border border-[#e5dfdb] bg-white px-[13px] py-[13px] sm:min-h-[100px] sm:gap-[16px] sm:px-[16px]">
+    <Link
+      aria-label={`View ${patient.name}'s photo logs`}
+      className="block rounded-[17px] outline-none focus-visible:ring-2 focus-visible:ring-[#c95708] focus-visible:ring-offset-2"
+      href={`/doctor/patients/${patient.id}/logs`}
+    >
+      <article className="flex min-h-[96px] items-center gap-[14px] rounded-[17px] border border-[#e5dfdb] bg-white px-[13px] py-[13px] transition hover:border-[#d1c8c2] sm:min-h-[100px] sm:gap-[16px] sm:px-[16px]">
       <span className="flex size-[46px] shrink-0 items-center justify-center rounded-full bg-[#fde9e1] text-[14px] font-semibold text-[#d94b00]">
         {patient.initials}
       </span>
@@ -84,7 +89,8 @@ function PatientCard({ patient }: { patient: ClinicalPatient }) {
         className="size-[20px] shrink-0 text-[#9b928c]"
         name="chevron"
       />
-    </article>
+      </article>
+    </Link>
   );
 }
 
