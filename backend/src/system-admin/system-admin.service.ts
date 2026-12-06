@@ -3,16 +3,25 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
+  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { hashIdentityDocument } from '../common/identity-hash';
 import { AuditAction, AuditItemType } from '../audit/audit.constants';
+import {
+  createAuditCsvStream,
+  isPatientRecordAuditLog,
+  parseAuditExportMaxRows,
+  streamAuditExportRows,
+} from '../audit/audit-export';
 import { AuditService } from '../audit/audit.service';
 import { buildAuditContext } from '../audit/audit-context';
 import type { AuditEntry } from '../audit/audit.types';
 import type { AuthContext } from '../auth/auth.types';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssignHospitalAdminDto,
@@ -54,13 +63,18 @@ type DbClient = PrismaService | Prisma.TransactionClient;
 @Injectable()
 export class SystemAdminService {
   private readonly identityHashKey: string;
+  private readonly auditExportMaxRows: number;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
     config: ConfigService,
   ) {
     this.identityHashKey = config.getOrThrow<string>('NATIONAL_ID_HASH_KEY');
+    this.auditExportMaxRows = parseAuditExportMaxRows(
+      config.get<string>('AUDIT_EXPORT_MAX_ROWS'),
+    );
   }
 
   async createHospital(
@@ -432,7 +446,7 @@ export class SystemAdminService {
     input: AssignHospitalAdminDto,
   ) {
     try {
-      return await this.prisma.$transaction(
+      const outcome = await this.prisma.$transaction(
         async (tx) => {
           const user = await tx.user.findFirst({
             where: { id: userId, status: 'active' },
@@ -471,6 +485,8 @@ export class SystemAdminService {
               'The membership must have an active email address',
             );
           }
+          const hospitalEmailChanged =
+            !!membership && membership.emailAddressId !== emailAddressId;
           const now = new Date();
           const existingRole = membership
             ? await tx.membershipRole.findFirst({
@@ -518,7 +534,17 @@ export class SystemAdminService {
                 hospitalId,
               );
             }
-            return { userId, hospitalId, role: 'hospital_admin' };
+            const notification = hospitalEmailChanged
+              ? await this.notifications.profileChanged(tx, {
+                  userId,
+                  hospitalId,
+                  fields: ['emailAtThisHospital'],
+                })
+              : null;
+            return {
+              response: { userId, hospitalId, role: 'hospital_admin' },
+              notifications: [notification],
+            };
           }
           const savedMembership = membership
             ? await tx.hospitalMembership.update({
@@ -567,10 +593,30 @@ export class SystemAdminService {
             { role: 'hospital_admin', hospitalId },
             hospitalId,
           );
-          return { userId, hospitalId, role: 'hospital_admin' };
+          const roleNotification = await this.notifications.roleChanged(tx, {
+            userId,
+            hospitalId,
+            role: 'hospital_admin',
+            action: 'added',
+            actorId: context.userId,
+            actorRole: context.role,
+          });
+          const profileNotification = hospitalEmailChanged
+            ? await this.notifications.profileChanged(tx, {
+                userId,
+                hospitalId,
+                fields: ['emailAtThisHospital'],
+              })
+            : null;
+          return {
+            response: { userId, hospitalId, role: 'hospital_admin' },
+            notifications: [roleNotification, profileNotification],
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      await this.notifications.deliverMany(outcome.notifications);
+      return outcome.response;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw conflict('IDENTIFIER_IN_USE', 'The email is already in use');
@@ -585,7 +631,7 @@ export class SystemAdminService {
     userId: string,
     hospitalId: string,
   ) {
-    return this.prisma.$transaction(
+    const outcome = await this.prisma.$transaction(
       async (tx) => {
         const membership = await tx.hospitalMembership.findUnique({
           where: { userId_hospitalId: { userId, hospitalId } },
@@ -648,19 +694,32 @@ export class SystemAdminService {
           },
           hospitalId,
         );
-        return {
+        const notification = await this.notifications.roleChanged(tx, {
           userId,
           hospitalId,
           role: 'hospital_admin',
-          membershipEnded: activeRoleCount === 0,
+          action: 'removed',
+          actorId: context.userId,
+          actorRole: context.role,
+        });
+        return {
+          response: {
+            userId,
+            hospitalId,
+            role: 'hospital_admin',
+            membershipEnded: activeRoleCount === 0,
+          },
+          notification,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async disableUser(context: AuthContext, request: Request, userId: string) {
-    return this.prisma.$transaction(
+    const outcome = await this.prisma.$transaction(
       async (tx) => {
         const user = await tx.user.findUnique({
           where: { id: userId },
@@ -705,6 +764,10 @@ export class SystemAdminService {
             );
           }
         }
+        const notification = await this.notifications.accountStatusChanged(tx, {
+          userId,
+          disabled: true,
+        });
         const now = new Date();
         await tx.user.update({
           where: { id: userId },
@@ -731,15 +794,20 @@ export class SystemAdminService {
           AuditAction.UPDATED,
           { old: { status: 'active' }, new: { status: 'disabled' } },
         );
-        return { userId, status: 'disabled' };
+        return {
+          response: { userId, status: 'disabled' },
+          notification,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async enableUser(context: AuthContext, request: Request, userId: string) {
     try {
-      return await this.prisma.$transaction(
+      const outcome = await this.prisma.$transaction(
         async (tx) => {
           const user = await tx.user.findUnique({
             where: { id: userId },
@@ -771,10 +839,19 @@ export class SystemAdminService {
             AuditAction.UPDATED,
             { old: { status: 'disabled' }, new: { status: 'active' } },
           );
-          return { userId, status: 'active' };
+          const notification = await this.notifications.accountStatusChanged(
+            tx,
+            { userId, disabled: false },
+          );
+          return {
+            response: { userId, status: 'active' },
+            notification,
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      await this.notifications.deliver(outcome.notification);
+      return outcome.response;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw conflict(
@@ -787,58 +864,112 @@ export class SystemAdminService {
   }
 
   async listAuditLogs(query: ListAuditLogsDto) {
-    const from = query.from ? new Date(query.from) : undefined;
-    const to = query.to ? new Date(query.to) : undefined;
-    if (from && to && from > to) {
-      throw new BadRequestException('"from" must not be later than "to"');
-    }
-    const id = query.cursor ? BigInt(query.cursor) : undefined;
+    const where = this.systemAuditLogWhere(query);
     const rows = await this.prisma.auditLog.findMany({
-      where: {
-        ...(query.hospitalId ? { hospitalId: query.hospitalId } : {}),
-        ...(query.userId ? { userId: query.userId } : {}),
-        ...(query.role ? { roleAtTime: query.role } : {}),
-        ...(query.action ? { action: query.action } : {}),
-        ...(from || to
-          ? {
-              occurredAt: {
-                ...(from ? { gte: from } : {}),
-                ...(to ? { lte: to } : {}),
-              },
-            }
-          : {}),
-        ...(id ? { id: { lt: id } } : {}),
-      },
+      where,
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
     });
     const hasMore = rows.length > query.limit;
     const page = rows.slice(0, query.limit);
     return {
-      items: page.map((entry) => {
-        const patientRecord =
-          entry.patientId !== null ||
-          ['patient', 'photo', 'photo_log', 'note', 'consent'].includes(
-            entry.itemType,
-          );
-        return {
-          id: entry.id.toString(),
-          occurredAt: entry.occurredAt,
-          userId: entry.userId,
-          role: entry.roleAtTime,
-          hospitalId: entry.hospitalId,
-          sessionId: entry.sessionId,
-          action: entry.action,
-          itemType: entry.itemType,
-          itemId: entry.itemId,
-          patientId: entry.patientId,
-          ...(patientRecord ? {} : { changes: entry.changes }),
-          interface: entry.interface,
-          device: entry.device,
-          ipAddress: entry.ipAddress,
-        };
-      }),
+      items: page.map((entry) => ({
+        id: entry.id.toString(),
+        occurredAt: entry.occurredAt,
+        userId: entry.userId,
+        role: entry.roleAtTime,
+        hospitalId: entry.hospitalId,
+        sessionId: entry.sessionId,
+        action: entry.action,
+        itemType: entry.itemType,
+        itemId: entry.itemId,
+        patientId: entry.patientId,
+        ...(isPatientRecordAuditLog(entry) ? {} : { changes: entry.changes }),
+        interface: entry.interface,
+        device: entry.device,
+        ipAddress: entry.ipAddress,
+      })),
       nextCursor: hasMore ? (page.at(-1)?.id.toString() ?? null) : null,
+    };
+  }
+
+  async exportAuditLogs(
+    context: AuthContext,
+    request: Request,
+    query: ListAuditLogsDto,
+  ): Promise<StreamableFile> {
+    const where = this.systemAuditLogWhere(query);
+    const latest = await this.prisma.auditLog.findFirst({
+      orderBy: { id: 'desc' },
+      select: { id: true },
+    });
+    const highWaterId = latest?.id ?? 0n;
+    const countWhere: Prisma.AuditLogWhereInput = {
+      AND: [where, { id: { lte: highWaterId } }],
+    };
+    const rowCount = await this.prisma.auditLog.count({ where: countWhere });
+    if (rowCount > this.auditExportMaxRows) {
+      throw new PayloadTooLargeException(
+        `Export matches more than ${this.auditExportMaxRows.toLocaleString()} rows. Please narrow the filters.`,
+      );
+    }
+
+    await this.audit.record({
+      ...buildAuditContext(context, request),
+      action: AuditAction.EXPORT,
+      itemType: AuditItemType.AUDIT_LOG,
+      changes: {
+        filters: this.auditExportFilters(query),
+        rowCount,
+      },
+    });
+
+    return new StreamableFile(
+      createAuditCsvStream(
+        streamAuditExportRows(this.prisma, where, highWaterId, true),
+      ),
+      {
+        type: 'text/csv; charset=utf-8',
+        disposition: `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`,
+      },
+    );
+  }
+
+  private systemAuditLogWhere(
+    query: ListAuditLogsDto,
+  ): Prisma.AuditLogWhereInput {
+    const from = query.from ? new Date(query.from) : undefined;
+    const to = query.to ? new Date(query.to) : undefined;
+    if (from && to && from > to) {
+      throw new BadRequestException('"from" must not be later than "to"');
+    }
+    const id = query.cursor ? BigInt(query.cursor) : undefined;
+    return {
+      ...(query.hospitalId ? { hospitalId: query.hospitalId } : {}),
+      ...(query.userId ? { userId: query.userId } : {}),
+      ...(query.role ? { roleAtTime: query.role } : {}),
+      ...(query.action ? { action: query.action } : {}),
+      ...(from || to
+        ? {
+            occurredAt: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lte: to } : {}),
+            },
+          }
+        : {}),
+      ...(id !== undefined ? { id: { lt: id } } : {}),
+    };
+  }
+
+  private auditExportFilters(query: ListAuditLogsDto) {
+    return {
+      from: query.from ?? null,
+      to: query.to ?? null,
+      hospitalId: query.hospitalId ?? null,
+      userId: query.userId ?? null,
+      role: query.role ?? null,
+      action: query.action ?? null,
+      cursor: query.cursor ?? null,
     };
   }
 

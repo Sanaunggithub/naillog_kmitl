@@ -232,6 +232,9 @@ describe('System admin management API (BR-03/05/09)', () => {
     }
     if (prisma && userIds.size) {
       const ids = [...userIds];
+      await prisma.userNotification.deleteMany({
+        where: { userId: { in: ids } },
+      });
       await prisma.loginAttempt.deleteMany({
         where: { userId: { in: ids } },
       });

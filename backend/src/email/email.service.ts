@@ -29,6 +29,12 @@ export interface PasswordResetEmail {
   expiresAt: Date;
 }
 
+export interface NotificationEmail {
+  email: string;
+  subject: string;
+  body: string;
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -175,6 +181,22 @@ export class EmailService {
         `<p>This link expires on ${input.expiresAt.toISOString()}.</p>`,
         '<p>If you did not request this change, you can ignore this message.</p>',
       ].join('\n'),
+    });
+  }
+
+  async sendNotification(input: NotificationEmail): Promise<void> {
+    if (this.transport === 'console') {
+      this.logger.log('Notification email sent');
+      return;
+    }
+
+    if (!this.transporter)
+      throw new Error('SMTP transporter is not configured');
+    await this.transporter.sendMail({
+      from: this.mailFrom,
+      to: input.email,
+      subject: input.subject,
+      text: input.body,
     });
   }
 }
