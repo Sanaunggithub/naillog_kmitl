@@ -342,6 +342,7 @@ receive 403 responses. Routes are globally versioned under `/api/v1`.
 | POST | `/api/v1/system-admin/users/:id/disable` | Disable a user, revoke their sessions, and release active identifiers |
 | POST | `/api/v1/system-admin/users/:id/enable` | Re-enable a user if their identifiers remain available |
 | GET | `/api/v1/system-admin/audit-logs` | Filter and cursor-page audit entries |
+| GET | `/api/v1/system-admin/audit-logs/export` | Stream matching audit entries as CSV |
 
 Hospital and user lists accept `search`, `status`, `cursor`, and `limit` where
 applicable. Audit filters include `from`, `to`, `hospitalId`, `userId`, `role`,
@@ -379,6 +380,7 @@ and consent versions outside the current hospital return 404.
 | GET | `/api/v1/hospital-admin/consent/versions/:id/outdated-patients` | List patients whose latest valid consent refers to an older version |
 | GET | `/api/v1/hospital-admin/hospital` | Read hospital details and the published-consent warning |
 | GET | `/api/v1/hospital-admin/audit-logs` | Filter and cursor-page audit entries for this hospital only |
+| GET | `/api/v1/hospital-admin/audit-logs/export` | Stream matching audit entries for this hospital as CSV |
 | GET | `/api/v1/hospital-admin/access-log` | Filter and cursor-page this hospital's VIEW, PRINT, and EXPORT events (default 20, max 100) |
 
 Profile updates enforce the sign-up formats and active-user uniqueness rules
@@ -393,6 +395,17 @@ Consent translations can only be changed on drafts. Both Thai and English
 translations must be non-empty before publication; published content is
 immutable, and publishing a new version supersedes the current version. Patient
 creation remains blocked until the hospital has a published statement (BR-17).
+
+Both audit CSV export routes use the list endpoint's filters and cursor boundary;
+the hospital-admin route is always scoped to the current hospital, while the
+system-admin route can filter across the platform or by hospital. Exports stream
+UTF-8 CSV with a BOM and RFC 4180 quoting, use a UTC date in the attachment
+filename, and write an `EXPORT` audit entry containing the filters and row count.
+System-admin patient-record rows include identifiers but omit patient names and
+change content. The export cap defaults to 50,000 rows and can be changed with a
+positive safe-integer `AUDIT_EXPORT_MAX_ROWS`; larger matches return HTTP 413
+with a request to narrow the filters. The list's page-size `limit` does not
+truncate an export.
 User, role, consent, and other administrative changes write their audit entry
 through `AuditService` in the same transaction (BR-09). The implementation
 uses the existing Prisma schema without schema changes.

@@ -115,9 +115,7 @@ export async function* streamAuditExportRows(
     ];
     const hospitalIds = [
       ...new Set(
-        entries.flatMap(({ hospitalId }) =>
-          hospitalId ? [hospitalId] : [],
-        ),
+        entries.flatMap(({ hospitalId }) => (hospitalId ? [hospitalId] : [])),
       ),
     ];
     const [users, hospitals] = await Promise.all([
@@ -134,15 +132,14 @@ export async function* streamAuditExportRows(
           })
         : [],
     ]);
-    const userNames = new Map(
-      users.map(({ id, firstName, lastName }) => [
-        id,
-        `${firstName} ${lastName}`.trim(),
-      ]),
-    );
-    const hospitalNames = new Map(
-      hospitals.map(({ id, nameEn }) => [id, nameEn]),
-    );
+    const userNames = new Map<string, string>();
+    for (const { id, firstName, lastName } of users) {
+      userNames.set(id, `${firstName} ${lastName}`.trim());
+    }
+    const hospitalNames = new Map<string, string>();
+    for (const { id, nameEn } of hospitals) {
+      hospitalNames.set(id, nameEn);
+    }
 
     for (const entry of entries) {
       const redactChanges =
@@ -151,9 +148,7 @@ export async function* streamAuditExportRows(
         entry.occurredAt.toISOString(),
         entry.userId ? (userNames.get(entry.userId) ?? '') : '',
         entry.roleAtTime,
-        entry.hospitalId
-          ? (hospitalNames.get(entry.hospitalId) ?? '')
-          : '',
+        entry.hospitalId ? (hospitalNames.get(entry.hospitalId) ?? '') : '',
         entry.action,
         entry.itemType,
         entry.itemId,
