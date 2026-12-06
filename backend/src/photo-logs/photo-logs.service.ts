@@ -18,6 +18,7 @@ import { diffObjects } from '../audit/diff-objects';
 import { ConsentService } from '../consent/consent.service';
 import { detectImageType, imageDetails } from '../media/image-processing';
 import { StorageService } from '../media/storage.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateNoteDto } from './dto/create-note.dto';
 import type { UpdateNoteDto } from './dto/update-note.dto';
@@ -55,6 +56,7 @@ export class PhotoLogsService {
     private readonly consent: ConsentService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async upload(
@@ -812,7 +814,7 @@ export class PhotoLogsService {
     input: UpdateNoteDto,
   ) {
     const hospitalId = requireHospital(context);
-    return this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const current = await this.findActiveNote(tx, noteId, hospitalId);
       if (!current) throw new NotFoundException('Note not found');
       if (current.currentText === input.text) {
@@ -851,12 +853,26 @@ export class PhotoLogsService {
         },
         tx,
       );
+      const notification =
+        current.authorId === context.userId
+          ? null
+          : await this.notifications.noteChanged(tx, {
+              userId: current.authorId,
+              hospitalId,
+              actorId: context.userId,
+              type: 'note_edited',
+            });
       return {
-        id: updated.id,
-        text: updated.currentText,
-        updatedAt: updated.updatedAt,
+        response: {
+          id: updated.id,
+          text: updated.currentText,
+          updatedAt: updated.updatedAt,
+        },
+        notification,
       };
     });
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async listNoteVersions(
@@ -908,7 +924,7 @@ export class PhotoLogsService {
     reason?: string,
   ) {
     const hospitalId = requireHospital(context);
-    return this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const current = await this.findActiveNote(tx, noteId, hospitalId);
       if (!current) throw new NotFoundException('Note not found');
       const deletedAt = new Date();
@@ -943,8 +959,19 @@ export class PhotoLogsService {
         },
         tx,
       );
-      return { success: true };
+      const notification =
+        current.authorId === context.userId
+          ? null
+          : await this.notifications.noteChanged(tx, {
+              userId: current.authorId,
+              hospitalId,
+              actorId: context.userId,
+              type: 'note_deleted',
+            });
+      return { response: { success: true }, notification };
     });
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async restoreNote(context: AuthContext, request: Request, noteId: string) {

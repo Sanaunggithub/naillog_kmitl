@@ -13,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { buildAuditContext } from '../audit/audit-context';
 import type { AuditEntry } from '../audit/audit.types';
 import type { AuthContext } from '../auth/auth.types';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssignHospitalAdminDto,
@@ -58,6 +59,7 @@ export class SystemAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
     config: ConfigService,
   ) {
     this.identityHashKey = config.getOrThrow<string>('NATIONAL_ID_HASH_KEY');
@@ -432,7 +434,7 @@ export class SystemAdminService {
     input: AssignHospitalAdminDto,
   ) {
     try {
-      return await this.prisma.$transaction(
+      const outcome = await this.prisma.$transaction(
         async (tx) => {
           const user = await tx.user.findFirst({
             where: { id: userId, status: 'active' },
@@ -471,6 +473,8 @@ export class SystemAdminService {
               'The membership must have an active email address',
             );
           }
+          const hospitalEmailChanged =
+            !!membership && membership.emailAddressId !== emailAddressId;
           const now = new Date();
           const existingRole = membership
             ? await tx.membershipRole.findFirst({
@@ -518,7 +522,17 @@ export class SystemAdminService {
                 hospitalId,
               );
             }
-            return { userId, hospitalId, role: 'hospital_admin' };
+            const notification = hospitalEmailChanged
+              ? await this.notifications.profileChanged(tx, {
+                  userId,
+                  hospitalId,
+                  fields: ['emailAtThisHospital'],
+                })
+              : null;
+            return {
+              response: { userId, hospitalId, role: 'hospital_admin' },
+              notifications: [notification],
+            };
           }
           const savedMembership = membership
             ? await tx.hospitalMembership.update({
@@ -567,10 +581,30 @@ export class SystemAdminService {
             { role: 'hospital_admin', hospitalId },
             hospitalId,
           );
-          return { userId, hospitalId, role: 'hospital_admin' };
+          const roleNotification = await this.notifications.roleChanged(tx, {
+            userId,
+            hospitalId,
+            role: 'hospital_admin',
+            action: 'added',
+            actorId: context.userId,
+            actorRole: context.role,
+          });
+          const profileNotification = hospitalEmailChanged
+            ? await this.notifications.profileChanged(tx, {
+                userId,
+                hospitalId,
+                fields: ['emailAtThisHospital'],
+              })
+            : null;
+          return {
+            response: { userId, hospitalId, role: 'hospital_admin' },
+            notifications: [roleNotification, profileNotification],
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      await this.notifications.deliverMany(outcome.notifications);
+      return outcome.response;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw conflict('IDENTIFIER_IN_USE', 'The email is already in use');
@@ -585,7 +619,7 @@ export class SystemAdminService {
     userId: string,
     hospitalId: string,
   ) {
-    return this.prisma.$transaction(
+    const outcome = await this.prisma.$transaction(
       async (tx) => {
         const membership = await tx.hospitalMembership.findUnique({
           where: { userId_hospitalId: { userId, hospitalId } },
@@ -648,19 +682,32 @@ export class SystemAdminService {
           },
           hospitalId,
         );
-        return {
+        const notification = await this.notifications.roleChanged(tx, {
           userId,
           hospitalId,
           role: 'hospital_admin',
-          membershipEnded: activeRoleCount === 0,
+          action: 'removed',
+          actorId: context.userId,
+          actorRole: context.role,
+        });
+        return {
+          response: {
+            userId,
+            hospitalId,
+            role: 'hospital_admin',
+            membershipEnded: activeRoleCount === 0,
+          },
+          notification,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async disableUser(context: AuthContext, request: Request, userId: string) {
-    return this.prisma.$transaction(
+    const outcome = await this.prisma.$transaction(
       async (tx) => {
         const user = await tx.user.findUnique({
           where: { id: userId },
@@ -705,6 +752,10 @@ export class SystemAdminService {
             );
           }
         }
+        const notification = await this.notifications.accountStatusChanged(tx, {
+          userId,
+          disabled: true,
+        });
         const now = new Date();
         await tx.user.update({
           where: { id: userId },
@@ -731,15 +782,20 @@ export class SystemAdminService {
           AuditAction.UPDATED,
           { old: { status: 'active' }, new: { status: 'disabled' } },
         );
-        return { userId, status: 'disabled' };
+        return {
+          response: { userId, status: 'disabled' },
+          notification,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async enableUser(context: AuthContext, request: Request, userId: string) {
     try {
-      return await this.prisma.$transaction(
+      const outcome = await this.prisma.$transaction(
         async (tx) => {
           const user = await tx.user.findUnique({
             where: { id: userId },
@@ -771,10 +827,19 @@ export class SystemAdminService {
             AuditAction.UPDATED,
             { old: { status: 'disabled' }, new: { status: 'active' } },
           );
-          return { userId, status: 'active' };
+          const notification = await this.notifications.accountStatusChanged(
+            tx,
+            { userId, disabled: false },
+          );
+          return {
+            response: { userId, status: 'active' },
+            notification,
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      await this.notifications.deliver(outcome.notification);
+      return outcome.response;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw conflict(

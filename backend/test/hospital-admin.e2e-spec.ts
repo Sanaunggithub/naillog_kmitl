@@ -280,6 +280,9 @@ describe('Hospital admin API (BR-04/05/07/09/17)', () => {
       }
       if (users.size) {
         const ids = [...users];
+        await prisma.userNotification.deleteMany({
+          where: { userId: { in: ids } },
+        });
         await prisma.membershipRole.deleteMany({
           where: {
             OR: [

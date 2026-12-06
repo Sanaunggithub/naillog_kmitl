@@ -160,6 +160,58 @@ Email-change confirmation tokens are random 256-bit values; only their SHA-256
 hash is stored. A confirmation replaces the selected hospital membership's
 email and is audited inside the same transaction (FR-PI-07/08).
 
+## Notifications
+
+Authenticated users on any interface can read and manage their own notifications
+under `/api/v1/me/notifications` (FR-NOT-01/02/03, FR-PI-09). Results are newest
+first; `limit` defaults to 20 and is capped at 100. `unread` accepts `true` or
+`false`, and `cursor` is the notification ID returned as `nextCursor`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/me/notifications?unread=&cursor=&limit=` | List the current user's in-app notifications |
+| GET | `/api/v1/me/notifications/unread-count` | Count unread in-app notifications |
+| POST | `/api/v1/me/notifications/:id/read` | Mark one owned notification as read |
+| POST | `/api/v1/me/notifications/read-all` | Mark all visible unread notifications as read |
+
+Notification email/in-app preferences use this shape in
+`user_hospital_preferences.notification_settings`; omitted values default to
+enabled:
+
+```json
+{
+  "role_added": { "inApp": true, "email": false },
+  "role_removed": { "inApp": true, "email": true },
+  "profile_changed": { "inApp": true, "email": true },
+  "account_disabled": { "inApp": true, "email": true },
+  "account_enabled": { "inApp": true, "email": true },
+  "note_edited": { "inApp": true, "email": true },
+  "note_deleted": { "inApp": true, "email": true }
+}
+```
+
+For hospital-scoped events, the matching user's preference for that hospital is
+used. For global account-status events, a channel is enabled if at least one of
+the user's hospital preferences leaves that channel enabled; with no preference
+rows, channels default to enabled. Role-removal and account-disabled notices
+always remain visible in-app regardless of the in-app setting. An in-app-disabled
+event can still be recorded for successful email-delivery tracking, but is
+excluded from the inbox and unread count.
+
+The in-app row is inserted in the same transaction as the triggering change.
+Email is sent after commit using `EmailService`; delivery failures are logged
+without recipient or message data and do not alter the API response. The
+`emailed_at` timestamp is set only after a successful send. Notification content
+is allow-listed: profile notifications contain changed field names only, and
+note notifications contain only the actor's name and that a note was edited or
+deleted—never note text or patient/clinical details.
+
+The current `user_notifications.type` database column is unrestricted
+`VARCHAR(40)`; the Prisma schema and initial migration define no enum or CHECK
+constraint for that field. Application-generated values are `role_added`,
+`role_removed`, `profile_changed`, `account_disabled`, `account_enabled`,
+`note_edited`, and `note_deleted`.
+
 ## Personal tags and hidden patients
 
 Authenticated doctor, hospital staff, and hospital admin routes support personal

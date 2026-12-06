@@ -21,6 +21,7 @@ import {
   validateIdentityDocument,
 } from '../common/identity-validation';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ListHospitalAccessLogDto,
   ListHospitalAuditLogsDto,
@@ -52,6 +53,7 @@ export class HospitalAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
     config: ConfigService,
   ) {
     this.identityHashKey = config.getOrThrow<string>('NATIONAL_ID_HASH_KEY');
@@ -136,7 +138,7 @@ export class HospitalAdminService {
     input: UpdateHospitalUserDto,
   ) {
     try {
-      return await this.prisma.$transaction(
+      const outcome = await this.prisma.$transaction(
         async (tx) => {
           const membership = await this.findMembership(hospitalId, userId, tx);
           if (membership.user.status !== 'active') {
@@ -323,10 +325,24 @@ export class HospitalAdminService {
               tx,
             );
           }
-          return this.getUserFromTransaction(tx, hospitalId, userId);
+          const notification = await this.notifications.profileChanged(tx, {
+            userId,
+            hospitalId,
+            fields: Object.keys(changes).map((field) =>
+              field === 'identityDocumentNumberHash'
+                ? 'identityDocumentNumber'
+                : field,
+            ),
+          });
+          return {
+            response: await this.getUserFromTransaction(tx, hospitalId, userId),
+            notification,
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      await this.notifications.deliver(outcome.notification);
+      return outcome.response;
     } catch (error) {
       if (isUniqueConstraintError(error)) throw duplicateIdentifier();
       throw error;
@@ -341,7 +357,7 @@ export class HospitalAdminService {
     rawRole: string,
   ) {
     const role = requireHospitalRole(rawRole);
-    return this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const membership = await this.findMembership(
         hospitalId,
         userId,
@@ -358,7 +374,7 @@ export class HospitalAdminService {
         (membershipRole) => membershipRole.role === role,
       );
       if (existing?.revokedAt === null && membership.status === 'active') {
-        return { userId, hospitalId, role };
+        return { response: { userId, hospitalId, role }, notification: null };
       }
       const now = new Date();
       await tx.hospitalMembership.update({
@@ -408,8 +424,21 @@ export class HospitalAdminService {
         },
         tx,
       );
-      return { userId, hospitalId, role };
+      const notification = await this.notifications.roleChanged(tx, {
+        userId,
+        hospitalId,
+        role,
+        action: 'added',
+        actorId: context.userId,
+        actorRole: context.role,
+      });
+      return {
+        response: { userId, hospitalId, role },
+        notification,
+      };
     });
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async removeRole(
@@ -427,7 +456,7 @@ export class HospitalAdminService {
         'You cannot remove your own hospital administrator role',
       );
     }
-    return this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const membership = await this.findMembership(hospitalId, userId, tx);
       const activeRoles = membership.roles.filter(
         ({ revokedAt }) => revokedAt === null,
@@ -485,8 +514,21 @@ export class HospitalAdminService {
         },
         tx,
       );
-      return { userId, hospitalId, role, membershipEnded: endsMembership };
+      const notification = await this.notifications.roleChanged(tx, {
+        userId,
+        hospitalId,
+        role,
+        action: 'removed',
+        actorId: context.userId,
+        actorRole: context.role,
+      });
+      return {
+        response: { userId, hospitalId, role, membershipEnded: endsMembership },
+        notification,
+      };
     });
+    await this.notifications.deliver(outcome.notification);
+    return outcome.response;
   }
 
   async listConsentVersions(hospitalId: string) {
