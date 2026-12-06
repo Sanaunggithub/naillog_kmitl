@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { PhotoLogPatientCard } from "@/features/photo-logs/components/PhotoLogPatientCard";
 import {
   PHOTO_LOG_AREAS,
@@ -21,15 +22,19 @@ const MODE_DESCRIPTION: Record<PhotoLogMode, string> = {
 function AreaCard({
   area,
   mode,
+  patient,
+  returnToProfile,
 }: {
   area: (typeof PHOTO_LOG_AREAS)[number];
   mode: PhotoLogMode;
+  patient: ClinicalPatient;
+  returnToProfile: boolean;
 }) {
   return (
     <Link
       aria-label={`Choose ${area.label}`}
       className="relative flex min-h-[220px] flex-col items-center justify-center gap-[8px] bg-white px-3 py-7 text-center transition hover:bg-[#fffaf7] focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#c95708] sm:min-h-[236px] lg:min-h-[254px]"
-      href={`/doctor/photo-logs/new/${area.id}?mode=${mode}`}
+      href={`/doctor/photo-logs/new/${area.id}?mode=${mode}&patientId=${patient.id}${returnToProfile ? "&returnTo=profile" : ""}`}
     >
       <span className="absolute left-[13px] top-[13px] flex size-[30px] items-center justify-center rounded-full border border-[#e5dfdb] bg-[#faf8f5] text-[13px] font-semibold text-[#625b56]">
         {area.side}
@@ -50,8 +55,12 @@ function AreaCard({
 
 export default function PhotoLogCreationPage({
   initialMode,
+  patient,
+  returnToProfile,
 }: {
   initialMode: PhotoLogMode;
+  patient: ClinicalPatient;
+  returnToProfile: boolean;
 }) {
   const mode = initialMode;
 
@@ -60,9 +69,13 @@ export default function PhotoLogCreationPage({
       <div className="mx-auto w-full max-w-[1040px] px-6 pb-[20px] pt-[26px] sm:px-8 sm:pt-[32px] lg:px-12 lg:pt-[40px]">
         <header className="relative flex min-h-[48px] items-center justify-center">
           <Link
-            aria-label="Back to clinical home"
+            aria-label="Back to patient profile"
             className="absolute left-0 flex size-[48px] items-center justify-center rounded-full border border-[#e5dfdb] bg-white text-[#625b56] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-            href="/doctor/home"
+            href={
+              returnToProfile
+                ? `/doctor/patients/${patient.id}`
+                : "/doctor/home"
+            }
           >
             <ClinicalIcon className="size-[21px]" name="back" />
           </Link>
@@ -72,7 +85,7 @@ export default function PhotoLogCreationPage({
         </header>
 
         <div className="mt-[22px] sm:mt-[24px]">
-          <PhotoLogPatientCard />
+          <PhotoLogPatientCard patient={patient} />
         </div>
 
         <section className="mt-[28px] sm:mt-[31px]">
@@ -98,7 +111,7 @@ export default function PhotoLogCreationPage({
                       ? "bg-[#f45b0a] text-white"
                       : "text-[#625b56] hover:bg-white"
                   }`}
-                  href={`/doctor/photo-logs/new?mode=${option}`}
+                  href={`/doctor/photo-logs/new?mode=${option}&patientId=${patient.id}${returnToProfile ? "&returnTo=profile" : ""}`}
                   key={option}
                 >
                   {label}
@@ -126,7 +139,12 @@ export default function PhotoLogCreationPage({
                 }`}
                 key={area.id}
               >
-                <AreaCard area={area} mode={mode} />
+                <AreaCard
+                  area={area}
+                  mode={mode}
+                  patient={patient}
+                  returnToProfile={returnToProfile}
+                />
               </div>
             ))}
           </div>

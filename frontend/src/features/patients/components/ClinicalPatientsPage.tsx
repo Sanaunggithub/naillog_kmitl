@@ -5,42 +5,12 @@ import { useMemo, useState } from "react";
 import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import {
+  CLINICAL_PATIENT_TAG_PRESENTATION,
   CLINICAL_PATIENTS,
   CLINICAL_PATIENT_TAG_FILTERS,
   type ClinicalPatient,
   type ClinicalPatientTagId,
 } from "@/features/patients/data/clinical-patients";
-
-const TAG_STYLES: Record<
-  ClinicalPatientTagId,
-  { label: string; dot: string; badge: string }
-> = {
-  "follow-up-dec": {
-    label: "Follow-up Dec",
-    dot: "bg-[#e77528]",
-    badge: "bg-[#fde7d5] text-[#98410d]",
-  },
-  "teaching-case": {
-    label: "Teaching case",
-    dot: "bg-[#4b86d5]",
-    badge: "bg-[#e5efff] text-[#315d98]",
-  },
-  "on-terbinafine": {
-    label: "On terbinafine",
-    dot: "bg-[#399653]",
-    badge: "bg-[#dff4e3] text-[#28673b]",
-  },
-  "research-cohort": {
-    label: "Research cohort",
-    dot: "bg-[#9064c2]",
-    badge: "bg-[#efe5ff] text-[#60438d]",
-  },
-  "check-culture": {
-    label: "Check culture",
-    dot: "bg-[#d64b4b]",
-    badge: "bg-[#fde1e1] text-[#a62d2d]",
-  },
-};
 
 function PatientCard({ patient }: { patient: ClinicalPatient }) {
   const visibleTags = patient.tags.slice(0, 2);
@@ -48,9 +18,9 @@ function PatientCard({ patient }: { patient: ClinicalPatient }) {
 
   return (
     <Link
-      aria-label={`View ${patient.name}'s photo logs`}
+      aria-label={`View ${patient.name}'s profile`}
       className="block rounded-[17px] outline-none focus-visible:ring-2 focus-visible:ring-[#c95708] focus-visible:ring-offset-2"
-      href={`/doctor/patients/${patient.id}/logs`}
+      href={`/doctor/patients/${patient.id}`}
     >
       <article className="flex min-h-[96px] items-center gap-[14px] rounded-[17px] border border-[#e5dfdb] bg-white px-[13px] py-[13px] transition hover:border-[#d1c8c2] sm:min-h-[100px] sm:gap-[16px] sm:px-[16px]">
       <span className="flex size-[46px] shrink-0 items-center justify-center rounded-full bg-[#fde9e1] text-[14px] font-semibold text-[#d94b00]">
@@ -67,14 +37,14 @@ function PatientCard({ patient }: { patient: ClinicalPatient }) {
           <ul aria-label={`${patient.name} tags`} className="mt-[7px] flex flex-wrap items-center gap-[5px]">
             {visibleTags.map((tagId) => (
               <li
-                className={`inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] font-semibold leading-[1.2] ${TAG_STYLES[tagId].badge}`}
+                className={`inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] font-semibold leading-[1.2] ${CLINICAL_PATIENT_TAG_PRESENTATION[tagId].badge}`}
                 key={tagId}
               >
                 <span
                   aria-hidden="true"
-                  className={`size-[9px] rounded-full ${TAG_STYLES[tagId].dot}`}
+                  className={`size-[9px] rounded-full ${CLINICAL_PATIENT_TAG_PRESENTATION[tagId].dot}`}
                 />
-                {TAG_STYLES[tagId].label}
+                {CLINICAL_PATIENT_TAG_PRESENTATION[tagId].label}
               </li>
             ))}
             {hiddenTagCount > 0 && (
@@ -171,7 +141,7 @@ export default function ClinicalPatientsPage() {
           {CLINICAL_PATIENT_TAG_FILTERS.map((filter) => {
             const isActive = activeFilter === filter.id;
             const tagStyle =
-              filter.id === "all" ? undefined : TAG_STYLES[filter.id];
+              filter.id === "all" ? undefined :               CLINICAL_PATIENT_TAG_PRESENTATION[filter.id];
 
             return (
               <button

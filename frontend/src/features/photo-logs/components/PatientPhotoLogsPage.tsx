@@ -113,9 +113,9 @@ export default function PatientPhotoLogsPage({
       <div className="mx-auto w-full max-w-[1080px] px-5 pb-10 pt-[22px] sm:px-8 sm:pt-[30px] lg:px-12 lg:pt-[38px]">
         <header className="mb-[20px] flex items-center justify-between gap-4 sm:mb-[24px]">
           <Link
-            aria-label="Back to patients"
+            aria-label="Back to patient profile"
             className="flex size-[42px] shrink-0 items-center justify-center rounded-full border border-[#e5dfdb] bg-white text-[#625b56] transition hover:bg-[#f4f0ed] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-            href="/doctor/patients"
+            href={`/doctor/patients/${patient.id}`}
           >
             <ClinicalIcon className="size-[20px]" name="back" />
           </Link>
