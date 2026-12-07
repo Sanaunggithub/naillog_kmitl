@@ -5,12 +5,14 @@ import { BackupRunnerService } from './backup-runner.service';
 import { BACKUP_RUNNER } from './backup-runner';
 import { BackupService } from './backup.service';
 import { EmailModule } from '../email/email.module';
+import { BackupRetentionService } from './backup-retention.service';
 
 @Module({
   imports: [ScheduleModule.forRoot(), EmailModule],
   controllers: [BackupController],
   providers: [
     BackupService,
+    BackupRetentionService,
     BackupRunnerService,
     { provide: BACKUP_RUNNER, useExisting: BackupRunnerService },
   ],

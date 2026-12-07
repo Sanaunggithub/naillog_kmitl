@@ -4,7 +4,7 @@ import { Client } from 'minio';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
@@ -17,6 +17,7 @@ interface ManifestEntry {
   key: string;
   sizeBytes: number | null;
   etag: string | null;
+  sha256: string | null;
   status: 'completed' | 'failed';
 }
 
@@ -61,6 +62,39 @@ export class BackupRunnerService implements BackupRunner {
         this.createDatabaseArtifact(temporaryDirectory),
         this.createPhotoStorageArtifact(temporaryDirectory),
       ]);
+      const database = artifacts.find((item) => item.component === 'database');
+      const photos = artifacts.find(
+        (item) => item.component === 'photo_storage',
+      );
+      if (
+        database?.status === 'completed' &&
+        photos?.status === 'completed' &&
+        database.checksum &&
+        database.sizeBytes !== null
+      ) {
+        const path = join(temporaryDirectory, 'manifest.json');
+        const previousSize = BigInt((await stat(path)).size);
+        const manifest: unknown = JSON.parse(await readFile(path, 'utf8'));
+        if (typeof manifest !== 'object' || manifest === null) {
+          throw new Error('Invalid manifest.');
+        }
+        await writeFile(
+          path,
+          JSON.stringify({
+            ...manifest,
+            database: {
+              file: 'database.dump',
+              sizeBytes: database.sizeBytes.toString(),
+              sha256: database.checksum,
+            },
+          }),
+          { mode: 0o600 },
+        );
+        const updated = await this.fileMetadata(path);
+        photos.sizeBytes =
+          (photos.sizeBytes ?? 0n) - previousSize + updated.sizeBytes;
+        photos.checksum = updated.checksum;
+      }
       const completedCount = artifacts.filter(
         ({ status }) => status === 'completed',
       ).length;
@@ -217,6 +251,7 @@ export class BackupRunnerService implements BackupRunner {
               key,
               sizeBytes: object.sizeBytes,
               etag: object.etag,
+              sha256: null,
               status: 'failed',
             });
             continue;
@@ -232,13 +267,20 @@ export class BackupRunnerService implements BackupRunner {
               source,
               createWriteStream(target, { flags: 'wx', mode: 0o600 }),
             );
-            const metadata = await stat(target);
+            const metadata = await this.fileMetadata(target);
+            if (
+              object.sizeBytes !== null &&
+              metadata.sizeBytes !== BigInt(object.sizeBytes)
+            ) {
+              throw new Error('Object size mismatch.');
+            }
             copiedCount += 1;
-            copiedSize += BigInt(metadata.size);
+            copiedSize += metadata.sizeBytes;
             entries.push({
               key,
-              sizeBytes: metadata.size,
+              sizeBytes: Number(metadata.sizeBytes),
               etag: object.etag,
+              sha256: metadata.checksum,
               status: 'completed',
             });
           } catch {
@@ -247,6 +289,7 @@ export class BackupRunnerService implements BackupRunner {
               key,
               sizeBytes: object.sizeBytes,
               etag: object.etag,
+              sha256: null,
               status: 'failed',
             });
           }
@@ -293,7 +336,9 @@ export class BackupRunnerService implements BackupRunner {
     if (
       isAbsolute(key) ||
       key.includes('\\') ||
-      segments.some((segment) => segment === '.' || segment === '..')
+      segments.some(
+        (segment) => !segment || segment === '.' || segment === '..',
+      )
     ) {
       throw new Error('Invalid object key.');
     }

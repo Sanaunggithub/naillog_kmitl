@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { BackupComponent, BackupRunner } from './backup-runner';
 import { BACKUP_RUNNER } from './backup-runner';
 import type { ListBackupsDto } from './backup.dto';
+import { BackupRetentionService } from './backup-retention.service';
 
 const BACKUP_LOCK_ID = 71_901_206n;
 const BACKUP_COMPONENTS: BackupComponent[] = ['database', 'photo_storage'];
@@ -38,6 +39,7 @@ export class BackupService implements OnModuleInit {
     private readonly config: ConfigService,
     private readonly schedulerRegistry: SchedulerRegistry,
     private readonly email: EmailService,
+    private readonly retention: BackupRetentionService,
     @Inject(BACKUP_RUNNER) private readonly runner: BackupRunner,
   ) {
     this.enabled = config.get<string>('BACKUP_ENABLED') === 'true';
@@ -237,6 +239,10 @@ export class BackupService implements OnModuleInit {
       const result = await this.runner.run(runId);
       const completedAt = new Date();
       await this.prisma.$transaction(async (transaction) => {
+        const retentionClass =
+          result.status === 'completed'
+            ? await this.retention.classify(transaction, runId, completedAt)
+            : 'daily';
         for (const artifact of result.artifacts) {
           await transaction.backupArtifact.update({
             where: {
@@ -260,12 +266,20 @@ export class BackupService implements OnModuleInit {
           where: { id: runId },
           data: {
             status: result.status,
+            retentionClass,
             completedAt,
             totalSizeBytes: result.totalSizeBytes,
             errorSummary: safeErrorSummary(result.errorSummary),
           },
         });
       });
+      if (result.status === 'completed') {
+        try {
+          await this.retention.enforce();
+        } catch {
+          this.logger.error('Backup retention enforcement failed.');
+        }
+      }
       if (result.status !== 'completed') {
         const run = await this.prisma.backupRun.findUnique({
           where: { id: runId },
@@ -367,7 +381,9 @@ export class BackupService implements OnModuleInit {
     id: string;
     backupType: string;
     triggerType: string;
+    retentionClass: string;
     status: string;
+    expiresAt: Date | null;
     totalSizeBytes: bigint | null;
     startedAt: Date | null;
     completedAt: Date | null;
@@ -381,6 +397,8 @@ export class BackupService implements OnModuleInit {
       completedAt: run.completedAt?.toISOString() ?? null,
       backupType: run.backupType,
       triggerType: run.triggerType,
+      retentionClass: run.retentionClass,
+      expiresAt: run.expiresAt?.toISOString() ?? null,
       sizeBytes: run.totalSizeBytes?.toString() ?? null,
       status: run.status,
       startedBy: run.starter

@@ -54,6 +54,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 
 COPY package*.json ./
+# The standalone backup verifier lives in prisma and uses only runtime dependencies.
 COPY prisma ./prisma
 COPY tsconfig.json ./
 COPY --from=build /app/src/common ./src/common
@@ -62,6 +63,7 @@ COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
     && mkdir -p /backups \
     && pg_dump --version | grep -Eq '^pg_dump \(PostgreSQL\) 16\.' \
+    && pg_restore --version | grep -Eq '^pg_restore \(PostgreSQL\) 16\.' \
     && chown -R app:app /app /backups
 
 USER app
