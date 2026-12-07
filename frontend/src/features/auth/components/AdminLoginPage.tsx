@@ -1,116 +1,87 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import AuthSplitLayout from "@/features/auth/components/AuthSplitLayout";
+import { ApiClientError } from "@/lib/api-client";
+import {
+  hospitalAdminLogin,
+  selectHospital,
+  type HospitalAdminOption,
+} from "@/features/auth/api/hospital-admin-login";
 
-// Backend address. Set NEXT_PUBLIC_API_URL in .env.local if it isn't localhost:3001.
-const API_URL = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001"}/api/v1`;
-
-// Where to go after a successful admin login. Change to the real admin page.
-const AFTER_LOGIN_PATH = "/";
-
-// ASSUMPTION: when the admin belongs to several hospitals, the response looks like
-// { requiresHospitalChoice: true, loginTicket: string, hospitals: { id, name }[] }.
-// Not verified yet. Log in with a multi-hospital admin and check the
-// console.log(data) output, then adjust this type.
-type Hospital = { id: string; name: string };
-type LoginResponse = {
-  requiresHospitalChoice?: boolean;
-  loginTicket?: string;
-  hospitals?: Hospital[];
-};
-
-async function readError(res: Response, fallback: string) {
-  try {
-    const data = await res.json();
-    if (typeof data?.message === "string") return data.message;
-    if (Array.isArray(data?.message)) return data.message.join(", ");
-  } catch {
-    // no JSON body
-  }
-  return fallback;
-}
+const AFTER_LOGIN_PATH = "/hospital-admin/users";
 
 export default function HospitalAdminLoginPage() {
   const router = useRouter();
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [keepLoggedIn, setKeepLoggedIn] = useState(false);
-
-  // Set only when the backend asks the admin to choose a hospital.
-  const [loginTicket, setLoginTicket] = useState("");
-  const [hospitals, setHospitals] = useState<Hospital[]>([]);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [loginTicket, setLoginTicket] = useState<string | null>(null);
+  const [hospitals, setHospitals] = useState<HospitalAdminOption[]>([]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+
+    const form = new FormData(event.currentTarget);
+    const identifier = form.get("identity");
+    const password = form.get("password");
+    if (typeof identifier !== "string" || typeof password !== "string") return;
+
+    submitting.current = true;
     setError("");
     setLoading(true);
 
-    const form = new FormData(event.currentTarget);
-
     try {
-      const res = await fetch(`${API_URL}/auth/hospital-admin/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include", // lets the server set the login cookie
-        body: JSON.stringify({
-          identifier: form.get("identity"),
-          password: form.get("password"),
-          keepLoggedIn,
-        }),
-      });
+      const result = await hospitalAdminLogin(
+        identifier,
+        password,
+        keepLoggedIn,
+      );
 
-      if (!res.ok) {
-        setError(
-          await readError(res, "Login failed. Check your details and try again."),
-        );
-        return;
-      }
-
-      const data: LoginResponse = await res.json();
-      console.log(data); // remove before committing
-
-      if (data.requiresHospitalChoice && data.loginTicket && data.hospitals?.length) {
-        setLoginTicket(data.loginTicket);
-        setHospitals(data.hospitals);
+      if (result.requiresHospitalChoice) {
+        setLoginTicket(result.loginTicket);
+        setHospitals(result.hospitals);
         return;
       }
 
       router.push(AFTER_LOGIN_PATH);
-    } catch {
-      setError("Can't reach the server. Try again.");
+    } catch (caught) {
+      setError(getLoginErrorMessage(caught));
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
 
   async function handleSelectHospital(hospitalId: string) {
+    if (!loginTicket || submitting.current) return;
+
+    submitting.current = true;
     setError("");
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_URL}/auth/select-hospital`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ loginTicket, hospitalId }),
-      });
-
-      if (!res.ok) {
-        setError(await readError(res, "Couldn't select that hospital."));
-        return;
-      }
-
+      await selectHospital(loginTicket, hospitalId);
       router.push(AFTER_LOGIN_PATH);
-    } catch {
-      setError("Can't reach the server. Try again.");
+    } catch (caught) {
+      setError(getLoginErrorMessage(caught));
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
 
-  const choosingHospital = hospitals.length > 0;
+  function abandonHospitalChoice() {
+    setLoginTicket(null);
+    setHospitals([]);
+    setError("");
+  }
+
+  const choosingHospital = loginTicket !== null;
 
   return (
     <AuthSplitLayout
@@ -134,16 +105,31 @@ export default function HospitalAdminLoginPage() {
             <div className="flex flex-col gap-3">
               {hospitals.map((hospital) => (
                 <button
-                  className="h-[46px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 text-left text-[13px] font-semibold text-[#211b17] transition hover:border-[#c95708] disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-label={`Choose ${hospital.name}`}
+                  className="min-h-[64px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 py-2 text-left text-[13px] text-[#211b17] transition hover:border-[#c95708] disabled:cursor-not-allowed disabled:opacity-60"
                   disabled={loading}
                   key={hospital.id}
                   onClick={() => handleSelectHospital(hospital.id)}
                   type="button"
                 >
-                  {hospital.name}
+                  <span className="block font-semibold">{hospital.name}</span>
+                  <span className="mt-1 block text-[11px] text-[#69625e]">
+                    {hospital.address}
+                  </span>
+                  <span className="mt-1 block text-[11px] text-[#69625e]">
+                    {hospital.roles.map(formatRole).join(", ")}
+                  </span>
                 </button>
               ))}
             </div>
+            <button
+              className="mt-4 text-[12px] font-semibold text-[#c95708] hover:text-[#a84400]"
+              disabled={loading}
+              onClick={abandonHospitalChoice}
+              type="button"
+            >
+              Back to log in
+            </button>
           </>
         ) : (
           <>
@@ -185,15 +171,28 @@ export default function HospitalAdminLoginPage() {
                 >
                   Password
                 </label>
-                <input
-                  autoComplete="current-password"
-                  className="h-[44px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 text-[12px] text-[#211b17] outline-none transition placeholder:text-[#85807c] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
-                  id="password"
-                  name="password"
-                  placeholder="Your password"
-                  required
-                  type="password"
-                />
+                <div className="relative">
+                  <input
+                    autoComplete="current-password"
+                    className="h-[44px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 pr-16 text-[12px] text-[#211b17] outline-none transition placeholder:text-[#85807c] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
+                    id="password"
+                    name="password"
+                    placeholder="Your password"
+                    required
+                    type={passwordVisible ? "text" : "password"}
+                  />
+                  <button
+                    aria-label={
+                      passwordVisible ? "Hide password" : "Show password"
+                    }
+                    aria-pressed={passwordVisible}
+                    className="absolute inset-y-0 right-3 text-[11px] font-semibold text-[#625b56] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
+                    onClick={() => setPasswordVisible((visible) => !visible)}
+                    type="button"
+                  >
+                    {passwordVisible ? "Hide" : "Show"}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 flex items-center justify-between gap-3">
@@ -242,4 +241,23 @@ export default function HospitalAdminLoginPage() {
       </div>
     </AuthSplitLayout>
   );
+}
+
+function formatRole(role: HospitalAdminOption["roles"][number]): string {
+  return role
+    .split("_")
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function getLoginErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiClientError)) {
+    return "An unexpected error occurred. Please try again.";
+  }
+
+  if (error.kind === "network") return error.message;
+  if (error.kind === "server") {
+    return "A server error occurred. Please try again later.";
+  }
+  return error.message;
 }
