@@ -356,6 +356,21 @@ in the same database transaction. Patient-related audit results expose record
 identifiers but omit change content and patient names; hospital summaries use
 aggregate counts only and do not read patient, photo, or consent records.
 
+## OpenAPI documentation
+
+The Swagger UI is available at `/api/docs`, with JSON at `/api/docs-json`,
+when `NODE_ENV` is not `production` or `SWAGGER_ENABLED=true`. Set
+`SWAGGER_ENABLED=false` in production to keep these endpoints disabled.
+Treat the documentation as sensitive because it describes privileged APIs.
+The authentication scheme uses the `naillog_access_token` cookie.
+
+Run `npm run docs:openapi` from `backend/` to build the application and export
+the document to [`docs/openapi.json`](../docs/openapi.json), without listening
+or initializing application lifecycle hooks. The normal required environment
+variables, including `DATABASE_URL`, must be configured. The export currently
+contains incomplete response and error documentation for several controllers;
+it should not yet be treated as a complete API contract.
+
 ## System backups
 
 Backup endpoints require both the `system_admin` role and the

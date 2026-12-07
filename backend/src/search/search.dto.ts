@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   IsArray,
@@ -14,22 +15,26 @@ import {
 } from 'class-validator';
 
 export class QuickSearchDto {
+  @ApiPropertyOptional({ type: String, default: '', maxLength: 200 })
   @IsString()
   @MaxLength(200)
   q = '';
 
   @IsOptional()
+  @ApiPropertyOptional({ type: Boolean, default: false })
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()
   excludeHidden = false;
 }
 
 export class SearchFiltersDto {
+  @ApiPropertyOptional({ type: String, default: '', maxLength: 200 })
   @IsString()
   @MaxLength(200)
   q = '';
 
   @IsOptional()
+  @ApiPropertyOptional({ type: Boolean, default: false })
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()
   excludeHidden = false;
@@ -75,6 +80,7 @@ export class SearchFiltersDto {
   tagIds?: string[];
 
   @IsOptional()
+  @ApiPropertyOptional({ type: Boolean, default: false })
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()
   addedByMe = false;
@@ -84,6 +90,10 @@ export class SearchFiltersDto {
   consentStatus?: 'pending' | 'valid' | 'withdrawn' | 'superseded';
 
   @IsOptional()
+  @ApiPropertyOptional({
+    enum: ['relevance', 'date', 'name'],
+    default: 'relevance',
+  })
   @IsIn(['relevance', 'date', 'name'])
   sort: 'relevance' | 'date' | 'name' = 'relevance';
 }
@@ -97,6 +107,7 @@ function normalizeTagIds(value: unknown): unknown {
 }
 
 export class SearchDto extends SearchFiltersDto {
+  @ApiProperty({ enum: ['patients', 'logs', 'notes'] })
   @IsIn(['patients', 'logs', 'notes'])
   type!: 'patients' | 'logs' | 'notes';
 
@@ -107,6 +118,7 @@ export class SearchDto extends SearchFiltersDto {
 
   @IsOptional()
   @Type(() => Number)
+  @ApiPropertyOptional({ type: Number, minimum: 1, maximum: 100, default: 20 })
   @IsInt()
   @Min(1)
   @Max(100)
@@ -121,6 +133,7 @@ export class PatientSearchDto extends SearchFiltersDto {
 
   @IsOptional()
   @Type(() => Number)
+  @ApiPropertyOptional({ type: Number, minimum: 1, maximum: 100, default: 20 })
   @IsInt()
   @Min(1)
   @Max(100)
