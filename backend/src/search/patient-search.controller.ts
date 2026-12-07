@@ -13,7 +13,10 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthContext } from '../auth/auth.types';
 import { PatientSearchDto } from './search.dto';
 import { SearchService } from './search.service';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { PatientSearchResponse } from './search.docs';
 
+@ApiTags('Search')
 @Controller('patients')
 @Roles('doctor', 'hospital_staff', 'hospital_admin')
 @UsePipes(
@@ -27,6 +30,8 @@ export class PatientSearchController {
   constructor(private readonly searchService: SearchService) {}
 
   @Get(':id/search')
+  @ApiOperation({ summary: 'Search a patient’s logs and notes' })
+  @ApiResponse({ status: 200, type: PatientSearchResponse })
   search(
     @CurrentContext() context: AuthContext,
     @Param('id', ParseUUIDPipe) patientId: string,

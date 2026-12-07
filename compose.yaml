@@ -67,6 +67,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-Naillog <no-reply@naillog.local>}
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
       NODE_ENV: ${NODE_ENV:-development}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     depends_on:
       db:
         condition: service_healthy

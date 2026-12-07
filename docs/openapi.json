@@ -1,0 +1,6394 @@
+{
+  "components": {
+    "schemas": {
+      "AcceptExistingInvitationDto": {
+        "properties": {
+          "acceptTerms": {
+            "type": "boolean"
+          },
+          "emailForHospital": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "identifier": {
+            "maxLength": 254,
+            "minLength": 1,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 72,
+            "minLength": 1,
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "identifier",
+          "password",
+          "emailForHospital"
+        ],
+        "type": "object"
+      },
+      "AcceptNewInvitationDto": {
+        "properties": {
+          "acceptTerms": {
+            "type": "boolean"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 72,
+            "minLength": 8,
+            "type": "string"
+          },
+          "personalInfo": {
+            "$ref": "#/components/schemas/InvitationPersonalInfoDto"
+          },
+          "termsVersion": {
+            "maxLength": 30,
+            "minLength": 1,
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "personalInfo",
+          "password",
+          "acceptTerms",
+          "termsVersion"
+        ],
+        "type": "object"
+      },
+      "AddHospitalRoleDto": {
+        "properties": {
+          "role": {
+            "enum": [
+              "hospital_admin",
+              "hospital_staff",
+              "doctor"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "AdminHandoffExchangeDto": {
+        "properties": {
+          "code": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "AssignHospitalAdminDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AssignSystemAdminDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "CalendarCapturer": {
+        "properties": {
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "name": {
+            "example": "Doctor Name",
+            "type": "string"
+          },
+          "role": {
+            "example": "doctor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "type": "object"
+      },
+      "CalendarDate": {
+        "properties": {
+          "date": {
+            "example": "2026-12-01",
+            "type": "string"
+          },
+          "logCount": {
+            "example": 2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "logCount"
+        ],
+        "type": "object"
+      },
+      "CalendarDayResponse": {
+        "properties": {
+          "date": {
+            "example": "2026-12-01",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarLog"
+            },
+            "type": "array"
+          },
+          "timeZone": {
+            "example": "Asia/Bangkok",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "timeZone",
+          "items"
+        ],
+        "type": "object"
+      },
+      "CalendarLog": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "capturedBy": {
+            "$ref": "#/components/schemas/CalendarCapturer"
+          },
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "patient": {
+            "$ref": "#/components/schemas/CalendarPatient"
+          },
+          "photoCount": {
+            "example": 2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "capturedAt",
+          "patient",
+          "capturedBy",
+          "photoCount"
+        ],
+        "type": "object"
+      },
+      "CalendarMonthResponse": {
+        "properties": {
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarDate"
+            },
+            "type": "array"
+          },
+          "month": {
+            "example": "2026-12",
+            "type": "string"
+          },
+          "timeZone": {
+            "example": "Asia/Bangkok",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "timeZone",
+          "dates"
+        ],
+        "type": "object"
+      },
+      "CalendarPatient": {
+        "properties": {
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "name": {
+            "example": "Patient Name",
+            "type": "string"
+          },
+          "patientHn": {
+            "example": "HN001",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "patientHn"
+        ],
+        "type": "object"
+      },
+      "ChangePasswordDto": {
+        "properties": {
+          "currentPassword": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "newPassword": {
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "ConfirmEmailChangeDto": {
+        "properties": {
+          "token": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "CreateHospitalDto": {
+        "properties": {
+          "address": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "nameEn": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameEn",
+          "address",
+          "phone"
+        ],
+        "type": "object"
+      },
+      "CreateHospitalInvitationDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "hospitalId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "hospital_admin",
+                "hospital_staff",
+                "doctor"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "email",
+          "roles"
+        ],
+        "type": "object"
+      },
+      "CreateNoteDto": {
+        "properties": {
+          "photoId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "CreatePatientDto": {
+        "properties": {
+          "confirmDuplicate": {
+            "type": "boolean"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/ObtainConsentDto"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "firstName": {
+            "maxLength": 60,
+            "pattern": "^[\\p{Script=Thai}\\p{Script=Latin}\\p{M} .'-]+$",
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "male",
+              "female",
+              "other"
+            ],
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 60,
+            "pattern": "^[\\p{Script=Thai}\\p{Script=Latin}\\p{M} .'-]+$",
+            "type": "string"
+          },
+          "mobilePhone": {
+            "pattern": "^\\+?[0-9() .-]{6,32}$",
+            "type": "string"
+          },
+          "nationality": {
+            "pattern": "^[A-Za-z]{2}$",
+            "type": "string"
+          },
+          "patientHn": {
+            "pattern": "^[A-Za-z0-9-]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "patientHn",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
+      "CreateSystemInvitationDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "hospitalId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "system_admin",
+                "hospital_admin"
+              ],
+              "type": "string"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "email",
+          "roles"
+        ],
+        "type": "object"
+      },
+      "CreateTagDto": {
+        "properties": {
+          "color": {
+            "enum": [
+              "orange",
+              "red",
+              "yellow",
+              "green",
+              "teal",
+              "blue",
+              "purple",
+              "grey"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 30,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
+      "DeleteHospitalDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DeletePatientDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DeleteRecordDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EmailChangeDto": {
+        "properties": {
+          "newEmail": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          }
+        },
+        "required": [
+          "newEmail"
+        ],
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "code": {
+            "example": "TAG_NAME_EXISTS",
+            "type": "string"
+          },
+          "error": {
+            "example": "Bad Request",
+            "type": "string"
+          },
+          "message": {
+            "example": "Bad Request",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "statusCode": {
+            "example": 400,
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ForgotPasswordDto": {
+        "properties": {
+          "identifier": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "identifier"
+        ],
+        "type": "object"
+      },
+      "InvitationPersonalInfoDto": {
+        "properties": {
+          "firstName": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "male",
+              "female",
+              "other"
+            ],
+            "type": "string"
+          },
+          "identityDocumentNumber": {
+            "maxLength": 30,
+            "type": "string"
+          },
+          "identityDocumentType": {
+            "enum": [
+              "thai_national_id",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "medicalLicenseNumber": {
+            "maxLength": 30,
+            "type": "string"
+          },
+          "phoneNumber": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
+      "LoginDto": {
+        "properties": {
+          "identifier": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "keepLoggedIn": {
+            "type": "boolean"
+          },
+          "password": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier",
+          "password"
+        ],
+        "type": "object"
+      },
+      "NotificationCountResponse": {
+        "properties": {
+          "count": {
+            "example": 2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "NotificationReadResponse": {
+        "properties": {
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "readAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "NotificationResponse": {
+        "properties": {
+          "body": {
+            "example": "Your hospital role was updated.",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hospitalName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "readAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "example": "Role added",
+            "type": "string"
+          },
+          "type": {
+            "example": "role_added",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title",
+          "body",
+          "payload",
+          "hospitalName",
+          "createdAt",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "NotificationsPageResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "NotificationsUpdatedResponse": {
+        "properties": {
+          "updatedCount": {
+            "example": 2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "updatedCount"
+        ],
+        "type": "object"
+      },
+      "Object": {
+        "properties": {},
+        "type": "object"
+      },
+      "ObtainConsentDto": {
+        "properties": {
+          "language": {
+            "enum": [
+              "th",
+              "en"
+            ],
+            "type": "string"
+          },
+          "relationship": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "signatureImage": {
+            "format": "base64",
+            "maxLength": 700000,
+            "type": "string"
+          },
+          "signerName": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "signerRole": {
+            "enum": [
+              "patient",
+              "legal_representative"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "signatureImage",
+          "signerName",
+          "signerRole"
+        ],
+        "type": "object"
+      },
+      "PrintConsentDocumentDto": {
+        "properties": {
+          "format": {
+            "enum": [
+              "print",
+              "pdf"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "type": "object"
+      },
+      "PublishConsentVersionDto": {
+        "properties": {
+          "effectiveAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "effectiveAt"
+        ],
+        "type": "object"
+      },
+      "RecordPatientExportDto": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "patient_summary",
+              "photo_report",
+              "comparison_sheet",
+              "consent",
+              "photos_zip"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "RemoveHospitalRoleDto": {
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ReplacePatientTagsDto": {
+        "properties": {
+          "tagIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "tagIds"
+        ],
+        "type": "object"
+      },
+      "ResetPasswordDto": {
+        "properties": {
+          "newPassword": {
+            "type": "object"
+          },
+          "token": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "token",
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "SelectHospitalDto": {
+        "properties": {
+          "hospitalId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "loginTicket": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "loginTicket",
+          "hospitalId"
+        ],
+        "type": "object"
+      },
+      "SetDiagnosisDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "SwitchContextDto": {
+        "properties": {
+          "hospitalId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SystemAdminLoginDto": {
+        "properties": {
+          "identifier": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "password": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier",
+          "password"
+        ],
+        "type": "object"
+      },
+      "TagDeleteResponse": {
+        "properties": {
+          "success": {
+            "example": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "TagResponse": {
+        "properties": {
+          "color": {
+            "example": "blue",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "tagName": {
+            "example": "Follow-up",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tagName",
+          "color",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "UpdateAccountDto": {
+        "properties": {
+          "email": {
+            "type": "object"
+          },
+          "firstName": {
+            "maxLength": 60,
+            "nullable": true,
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "male",
+              "female",
+              "other"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "identityDocumentNumber": {
+            "maxLength": 20,
+            "nullable": true,
+            "type": "string"
+          },
+          "identityDocumentType": {
+            "enum": [
+              "thai_national_id",
+              "passport"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 60,
+            "nullable": true,
+            "type": "string"
+          },
+          "medicalLicenseNumber": {
+            "maxLength": 30,
+            "nullable": true,
+            "type": "string"
+          },
+          "phoneNumber": {
+            "maxLength": 32,
+            "nullable": true,
+            "type": "string"
+          },
+          "roles": {
+            "type": "object"
+          },
+          "status": {
+            "type": "object"
+          },
+          "title": {
+            "maxLength": 40,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateBackupRetentionDto": {
+        "properties": {
+          "daily": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "number"
+          },
+          "monthly": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "daily",
+          "monthly"
+        ],
+        "type": "object"
+      },
+      "UpdateConsentTranslationsDto": {
+        "properties": {
+          "en": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "th": {
+            "maxLength": 20000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateHospitalDto": {
+        "properties": {
+          "address": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "nameEn": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateHospitalUserDto": {
+        "properties": {
+          "emailAtThisHospital": {
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "firstName": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "male",
+              "female",
+              "other"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "identityDocumentNumber": {
+            "maxLength": 30,
+            "nullable": true,
+            "type": "string"
+          },
+          "identityDocumentType": {
+            "enum": [
+              "thai_national_id",
+              "passport"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "medicalLicenseNumber": {
+            "maxLength": 30,
+            "nullable": true,
+            "type": "string"
+          },
+          "phoneNumber": {
+            "maxLength": 32,
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 40,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateNoteDto": {
+        "properties": {
+          "text": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "UpdatePatientDto": {
+        "properties": {
+          "dateOfBirth": {
+            "nullable": true,
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "nullable": true,
+            "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "string"
+          },
+          "firstName": {
+            "maxLength": 60,
+            "pattern": "^[\\p{Script=Thai}\\p{Script=Latin}\\p{M} .'-]+$",
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "male",
+              "female",
+              "other"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 60,
+            "pattern": "^[\\p{Script=Thai}\\p{Script=Latin}\\p{M} .'-]+$",
+            "type": "string"
+          },
+          "mobilePhone": {
+            "nullable": true,
+            "pattern": "^\\+?[0-9() .-]{6,32}$",
+            "type": "string"
+          },
+          "nationality": {
+            "nullable": true,
+            "pattern": "^[A-Za-z]{2}$",
+            "type": "string"
+          },
+          "patientHn": {
+            "pattern": "^[A-Za-z0-9-]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ],
+        "type": "object"
+      },
+      "UpdatePhotoDto": {
+        "properties": {
+          "area": {
+            "enum": [
+              "left_hand",
+              "right_hand",
+              "left_foot",
+              "right_foot"
+            ],
+            "type": "string"
+          },
+          "cropSettings": {
+            "additionalProperties": true,
+            "nullable": true,
+            "type": "object"
+          },
+          "digit": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "clinical",
+              "dermoscope"
+            ],
+            "type": "string"
+          },
+          "rotationDegrees": {
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdatePhotoLogDto": {
+        "properties": {
+          "capturedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "capturedAt"
+        ],
+        "type": "object"
+      },
+      "UpdatePreferencesDto": {
+        "properties": {
+          "defaultImagingMode": {
+            "enum": [
+              "clinical",
+              "dermoscope"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "gallerySortOrder": {
+            "enum": [
+              "newest_first",
+              "oldest_first"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "en",
+              "th"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "notificationSettings": {
+            "additionalProperties": true,
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateTagDto": {
+        "properties": {
+          "color": {
+            "enum": [
+              "orange",
+              "red",
+              "yellow",
+              "green",
+              "teal",
+              "blue",
+              "purple",
+              "grey"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 30,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WithdrawConsentDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "cookie": {
+        "in": "cookie",
+        "name": "naillog_access_token",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "contact": {},
+    "description": "",
+    "title": "Naillog API",
+    "version": "1"
+  },
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/v1/auth/app/admin-handoff": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: app.",
+        "operationId": "AuthController_createAdminHandoff_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/app/login": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_appLogin_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AuthController_changePassword_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_forgotPassword_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/hospital-admin/handoff-exchange": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_exchangeAdminHandoff_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminHandoffExchangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/hospital-admin/login": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_hospitalAdminLogin_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AuthController_logout_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AuthController_me_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_refresh_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_resetPassword_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/select-hospital": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_selectHospital_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectHospitalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/switch-context": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AuthController_switchContext_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchContextDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/system-admin/login": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AuthController_systemAdminLogin_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemAdminLoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/calendar": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "CalendarController_month_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "example": "2026-12",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "mine",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagIds",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          {
+            "in": "query",
+            "name": "showHidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarMonthResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "List photo-log counts for a month",
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar/day": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "CalendarController_day_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": true,
+            "schema": {
+              "example": "2026-12-01",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "mine",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagIds",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          {
+            "in": "query",
+            "name": "showHidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarDayResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "List photo logs for a calendar day",
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/consent/current": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "ConsentController_getCurrent_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Consent"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/access-log": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_listAccessLog_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "enum": [
+                "VIEW",
+                "PRINT",
+                "EXPORT"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/audit-logs": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_listAuditLogs_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "maxLength": 60,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/audit-logs/export": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_exportAuditLogs_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "maxLength": 60,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/consent/versions": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_listConsentVersions_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      },
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_createConsentVersion_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/consent/versions/{id}": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_getConsentVersion_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      },
+      "patch": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_updateConsentTranslations_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConsentTranslationsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/consent/versions/{id}/outdated-patients": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_getOutdatedPatients_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/consent/versions/{id}/preview": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_previewConsentVersion_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/consent/versions/{id}/publish": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_publishConsentVersion_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishConsentVersionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/hospital": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_getHospital_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/invitations": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminInvitationsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdminInvitations"
+        ]
+      },
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminInvitationsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHospitalInvitationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdminInvitations"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/invitations/{id}/resend": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminInvitationsController_resend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdminInvitations"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/invitations/{id}/revoke": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminInvitationsController_revoke_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdminInvitations"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/users": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_listUsers_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hospital_admin",
+                "hospital_staff",
+                "doctor"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "disabled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/users/{id}": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_getUser_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      },
+      "patch": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_updateUser_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHospitalUserDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/users/{id}/roles": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_addRole_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddHospitalRoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/hospital-admin/users/{id}/roles/{role}": {
+      "delete": {
+        "description": "Roles: hospital_admin. Interfaces: hospital_admin_web.",
+        "operationId": "HospitalAdminController_removeRole_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveHospitalRoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "HospitalAdmin"
+        ]
+      }
+    },
+    "/api/v1/invitations/accept-existing": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "PublicInvitationsController_acceptExisting_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptExistingInvitationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "PublicInvitations"
+        ]
+      }
+    },
+    "/api/v1/invitations/accept-new": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "PublicInvitationsController_acceptNew_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptNewInvitationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "PublicInvitations"
+        ]
+      }
+    },
+    "/api/v1/invitations/preview": {
+      "get": {
+        "description": "Public route.",
+        "operationId": "PublicInvitationsController_preview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "PublicInvitations"
+        ]
+      }
+    },
+    "/api/v1/me/account": {
+      "get": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AccountController_getAccount_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      },
+      "patch": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AccountController_updateAccount_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/v1/me/email-change/confirm": {
+      "post": {
+        "description": "Public route.",
+        "operationId": "AccountController_confirmEmailChange_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEmailChangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/v1/me/hospitals/{hospitalId}/email-change": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AccountController_requestEmailChange_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/v1/me/notifications": {
+      "get": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "NotificationsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsPageResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "List my notifications",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/me/notifications/{id}/read": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "NotificationsController_markRead_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Mark a notification as read",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/me/notifications/read-all": {
+      "post": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "NotificationsController_readAll_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsUpdatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Mark all my notifications as read",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/me/notifications/unread-count": {
+      "get": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "NotificationsController_unreadCount_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationCountResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Count my unread notifications",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/me/preferences": {
+      "get": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AccountController_getPreferences_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      },
+      "put": {
+        "description": "Roles: any authenticated role. Interfaces: any authenticated interface.",
+        "operationId": "AccountController_updatePreferences_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePreferencesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/v1/notes/{id}": {
+      "delete": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_deleteNote_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRecordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      },
+      "patch": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_updateNote_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/notes/{id}/restore": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_restoreNote_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/notes/{id}/versions": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_listNoteVersions_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/patients": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": true,
+            "schema": {
+              "default": "lastVisit",
+              "enum": [
+                "lastVisit",
+                "name",
+                "createdAt"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeDeleted",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": false
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagIds",
+            "required": false,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          {
+            "in": "query",
+            "name": "addedByMe",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": false
+            }
+          },
+          {
+            "in": "query",
+            "name": "showHidden",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      },
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePatientDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}": {
+      "delete": {
+        "description": "Roles: hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_softDelete_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletePatientDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      },
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_getById_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      },
+      "patch": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePatientDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/consent": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_getConsent_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      },
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_signConsent_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObtainConsentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/consent/document": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_getConsentDocument_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/consent/document/print": {
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_printConsentDocument_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintConsentDocumentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/consent/withdraw": {
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_withdrawConsent_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawConsentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/diagnosis": {
+      "delete": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_clearDiagnosis_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      },
+      "put": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_setDiagnosis_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDiagnosisDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/diagnosis/history": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_diagnosisHistory_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/exports": {
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_recordExport_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPatientExportDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/hide": {
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_hide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/history": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientHistoryController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PatientHistory"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/photo": {
+      "delete": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_deletePatientPhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      },
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_uploadPatientPhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/photo/history": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_photoHistory_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/restore": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_restore_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/search": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientSearchController_search_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "excludeHidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "addedByMe",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "relevance",
+              "enum": [
+                "relevance",
+                "date",
+                "name"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "schema": {
+              "enum": [
+                "left_hand",
+                "right_hand",
+                "left_foot",
+                "right_foot"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "digit",
+            "required": false,
+            "schema": {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": [
+                "clinical",
+                "dermoscope"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "capturedBy",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "noteAuthor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagIds",
+            "required": false,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "consentStatus",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pending",
+                "valid",
+                "withdrawn",
+                "superseded"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PatientSearch"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/tags": {
+      "put": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_replaceTags_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplacePatientTagsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/unhide": {
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_unhide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/photo-logs": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/photos": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_gallery_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      },
+      "post": {
+        "description": "Roles: doctor, hospital_staff. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/recently-deleted": {
+      "get": {
+        "description": "Roles: hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_recentlyDeleted_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/patients/recent": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_recent_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/photo-logs/{id}": {
+      "delete": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_deleteLog_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRecordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      },
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_getById_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      },
+      "patch": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_updateLog_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePhotoLogDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/photo-logs/{id}/notes": {
+      "post": {
+        "description": "Roles: doctor, hospital_staff. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_createNote_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/photo-logs/{id}/restore": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_restoreLog_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/photos/{id}": {
+      "delete": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_deletePhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRecordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      },
+      "patch": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_updatePhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePhotoDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/photos/{id}/restore": {
+      "post": {
+        "description": "Roles: hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PhotoLogsController_restorePhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "PhotoLogs"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "SearchController_search_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "excludeHidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "addedByMe",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "relevance",
+              "enum": [
+                "relevance",
+                "date",
+                "name"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "patients",
+                "logs",
+                "notes"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "schema": {
+              "enum": [
+                "left_hand",
+                "right_hand",
+                "left_foot",
+                "right_foot"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "digit",
+            "required": false,
+            "schema": {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": [
+                "clinical",
+                "dermoscope"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "capturedBy",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "noteAuthor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagIds",
+            "required": false,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "consentStatus",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pending",
+                "valid",
+                "withdrawn",
+                "superseded"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Search"
+        ]
+      }
+    },
+    "/api/v1/search/quick": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "SearchController_quick_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "excludeHidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Search"
+        ]
+      }
+    },
+    "/api/v1/system-admin/audit-logs": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_listAuditLogs_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "enum": [
+                "system_admin",
+                "hospital_admin",
+                "hospital_staff",
+                "doctor"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "maxLength": 60,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/audit-logs/export": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_exportAuditLogs_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "enum": [
+                "system_admin",
+                "hospital_admin",
+                "hospital_staff",
+                "doctor"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "maxLength": 60,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/backups": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "BackupController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Backup"
+        ]
+      },
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "BackupController_start_v1",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/system-admin/backups/{id}": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "BackupController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/system-admin/backups/retention": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "BackupController_getRetention_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Backup"
+        ]
+      },
+      "put": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "BackupController_updateRetention_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBackupRetentionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/system-admin/hospitals": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_listHospitals_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 120,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "deleted"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      },
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_createHospital_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHospitalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/hospitals/{id}": {
+      "delete": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_deleteHospital_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteHospitalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      },
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_getHospital_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      },
+      "patch": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_updateHospital_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHospitalDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/hospitals/{id}/restore": {
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_restoreHospital_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/invitations": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminInvitationsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdminInvitations"
+        ]
+      },
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminInvitationsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSystemInvitationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdminInvitations"
+        ]
+      }
+    },
+    "/api/v1/system-admin/invitations/{id}/resend": {
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminInvitationsController_resend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdminInvitations"
+        ]
+      }
+    },
+    "/api/v1/system-admin/invitations/{id}/revoke": {
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminInvitationsController_revoke_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdminInvitations"
+        ]
+      }
+    },
+    "/api/v1/system-admin/users": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_listUsers_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "disabled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ],
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/users/{id}": {
+      "get": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_getUser_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/users/{id}/disable": {
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_disableUser_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/users/{id}/enable": {
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_enableUser_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/users/{id}/hospitals/{hospitalId}/hospital-admin": {
+      "delete": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_removeHospitalAdmin_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      },
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_assignHospitalAdmin_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignHospitalAdminDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/system-admin/users/{id}/system-admin": {
+      "delete": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_removeSystemAdmin_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      },
+      "post": {
+        "description": "Roles: system_admin. Interfaces: system_admin_web.",
+        "operationId": "SystemAdminController_assignSystemAdmin_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignSystemAdminDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "SystemAdmin"
+        ]
+      }
+    },
+    "/api/v1/tags": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "TagsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "List personal patient tags",
+        "tags": [
+          "Tags"
+        ]
+      },
+      "post": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "TagsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTagDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code: TAG_NAME_EXISTS."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Create a personal patient tag",
+        "tags": [
+          "Tags"
+        ]
+      }
+    },
+    "/api/v1/tags/{id}": {
+      "delete": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "TagsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagDeleteResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Delete a personal patient tag",
+        "tags": [
+          "Tags"
+        ]
+      },
+      "patch": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "TagsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTagDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code: TAG_NAME_EXISTS."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Update a personal patient tag",
+        "tags": [
+          "Tags"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Public route.",
+        "operationId": "HealthController_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [],
+        "tags": [
+          "Health"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "cookie": []
+    }
+  ],
+  "servers": [
+    {
+      "url": "http://localhost:3001"
+    }
+  ],
+  "tags": []
+}

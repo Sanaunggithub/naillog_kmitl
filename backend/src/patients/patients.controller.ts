@@ -35,10 +35,49 @@ import { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
 import { PatientProfileService } from './patient-profile.service';
 import { PatientsService } from './patients.service';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { ErrorResponse } from '../openapi/responses.docs';
+import {
+  PatientPhotoHistoryResponse,
+  PatientPhotoUploadResponse,
+} from './patient-photo.docs';
+import {
+  DiagnosisClearResponse,
+  DiagnosisHistoryItem,
+  DiagnosisUpdateResponse,
+  RecentPatientItem,
+  SuccessResponse,
+} from './patient-profile.docs';
+import {
+  PatientConflictResponse,
+  PatientDetailResponse,
+  PatientHiddenResponse,
+  PatientListResponse,
+  PatientResponse,
+  PatientTagsResponse,
+} from './patients.docs';
+import { ApiExtraModels, getSchemaPath } from '@nestjs/swagger';
+import {
+  PatientConsentDocumentResponse,
+  PatientConsentResponse,
+  PendingPatientConsentResponse,
+  SignedPatientConsentResponse,
+  WithdrawnPatientConsentResponse,
+} from '../consent/consent.docs';
 
 const MAX_PROFILE_PHOTO_BYTES = 25 * 1024 * 1024;
 const CLINICAL_ROLES = ['doctor', 'hospital_staff', 'hospital_admin'] as const;
 
+@ApiTags('Patients')
+@ApiExtraModels(PatientConsentResponse, PendingPatientConsentResponse)
 @Controller('patients')
 @UsePipes(
   new ValidationPipe({
@@ -55,6 +94,39 @@ export class PatientsController {
   ) {}
 
   @Post()
+  @ApiOperation({
+    summary: 'Create a patient',
+    description:
+      'A published statement is required. Doctors and staff must include signed consent; hospital administrators may create a patient with pending consent.',
+  })
+  @ApiBody({
+    type: CreatePatientDto,
+    examples: {
+      signedConsent: {
+        summary: 'Patient with signed consent',
+        value: {
+          patientHn: '<hospital-number>',
+          firstName: '<first name>',
+          lastName: '<last name>',
+          consent: {
+            language: 'en',
+            signatureImage: '<base64-encoded-png>',
+            signerName: '<name>',
+            signerRole: 'patient',
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, type: PatientResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({
+    status: 409,
+    type: PatientConflictResponse,
+    description: 'Codes: POSSIBLE_DUPLICATE, HN_EXISTS, CONSENT_NOT_PUBLISHED.',
+  })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   create(
     @CurrentContext() context: AuthContext,
@@ -72,6 +144,62 @@ export class PatientsController {
   }
 
   @Get()
+  @ApiOperation({
+    summary: 'List patients',
+    description:
+      'Profile photo URLs expire after five minutes. Including deleted patients is restricted to hospital administrators.',
+  })
+  @ApiQuery({ name: 'search', required: false, type: String, maxLength: 100 })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    enum: ['lastVisit', 'name', 'createdAt'],
+    default: 'lastVisit',
+  })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    type: String,
+    format: 'uuid',
+    example: '<uuid>',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    minimum: 1,
+    maximum: 100,
+    default: 20,
+  })
+  @ApiQuery({
+    name: 'includeDeleted',
+    required: false,
+    type: Boolean,
+    default: false,
+  })
+  @ApiQuery({
+    name: 'tagIds',
+    required: false,
+    type: String,
+    description: 'Comma-separated UUIDs or repeated tagIds parameters.',
+  })
+  @ApiQuery({
+    name: 'addedByMe',
+    required: false,
+    type: Boolean,
+    default: false,
+  })
+  @ApiQuery({
+    name: 'showHidden',
+    required: false,
+    type: Boolean,
+    default: false,
+  })
+  @ApiResponse({ status: 200, type: PatientListResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   list(
     @CurrentContext() context: AuthContext,
@@ -81,12 +209,41 @@ export class PatientsController {
   }
 
   @Get('recent')
+  @ApiOperation({
+    summary: 'List recently viewed patients',
+    description:
+      'Returns up to five patients. Profile photo URLs expire after five minutes.',
+  })
+  @ApiResponse({ status: 200, type: RecentPatientItem, isArray: true })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   recent(@CurrentContext() context: AuthContext) {
     return this.profile.recent(context);
   }
 
   @Post(':id/photo')
+  @ApiOperation({
+    summary: 'Upload a patient profile photo',
+    description:
+      'JPEG, PNG, and HEIC are supported; maximum file size is 25 MiB. The thumbnail URL expires after five minutes.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiResponse({ status: 201, type: PatientPhotoUploadResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 413, type: ErrorResponse })
+  @ApiResponse({ status: 415, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   @UseInterceptors(
     FileInterceptor('file', {
@@ -103,6 +260,20 @@ export class PatientsController {
   }
 
   @Get(':id/photo/history')
+  @ApiOperation({
+    summary: 'List patient profile photo history',
+    description: 'Thumbnail URLs are presigned and expire after five minutes.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({
+    status: 200,
+    type: PatientPhotoHistoryResponse,
+    isArray: true,
+  })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   photoHistory(
     @CurrentContext() context: AuthContext,
@@ -112,6 +283,13 @@ export class PatientsController {
   }
 
   @Delete(':id/photo')
+  @ApiOperation({ summary: 'Soft-delete the current patient profile photo' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 200, type: SuccessResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   deletePatientPhoto(
     @CurrentContext() context: AuthContext,
@@ -122,6 +300,14 @@ export class PatientsController {
   }
 
   @Put(':id/diagnosis')
+  @ApiOperation({ summary: 'Set the patient diagnosis label' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: SetDiagnosisDto })
+  @ApiResponse({ status: 200, type: DiagnosisUpdateResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   setDiagnosis(
     @CurrentContext() context: AuthContext,
@@ -133,6 +319,13 @@ export class PatientsController {
   }
 
   @Delete(':id/diagnosis')
+  @ApiOperation({ summary: 'Clear the patient diagnosis label' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 200, type: DiagnosisClearResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   clearDiagnosis(
     @CurrentContext() context: AuthContext,
@@ -143,6 +336,13 @@ export class PatientsController {
   }
 
   @Get(':id/diagnosis/history')
+  @ApiOperation({ summary: 'List patient diagnosis label history' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 200, type: DiagnosisHistoryItem, isArray: true })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   diagnosisHistory(
     @CurrentContext() context: AuthContext,
@@ -152,6 +352,24 @@ export class PatientsController {
   }
 
   @Get(':id/consent')
+  @ApiOperation({
+    summary: 'Get the latest patient consent',
+    description: 'The signature URL, when present, expires after five minutes.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(PatientConsentResponse) },
+        { $ref: getSchemaPath(PendingPatientConsentResponse) },
+      ],
+    },
+  })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   getConsent(
     @CurrentContext() context: AuthContext,
@@ -162,6 +380,31 @@ export class PatientsController {
   }
 
   @Get(':id/consent/document')
+  @ApiOperation({
+    summary: 'View the patient consent document',
+    description:
+      'Includes the exact signed statement when consent exists. Signature URLs expire after five minutes. Viewing is audited.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(PatientConsentDocumentResponse) },
+        {
+          oneOf: [
+            { $ref: getSchemaPath(PatientConsentResponse) },
+            { $ref: getSchemaPath(PendingPatientConsentResponse) },
+          ],
+        },
+      ],
+    },
+  })
+  @ApiExtraModels(PatientConsentDocumentResponse)
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   getConsentDocument(
     @CurrentContext() context: AuthContext,
@@ -178,6 +421,14 @@ export class PatientsController {
   }
 
   @Post(':id/consent/document/print')
+  @ApiOperation({ summary: 'Record a consent document print or export' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: PrintConsentDocumentDto })
+  @ApiResponse({ status: 204, description: 'Print or export recorded.' })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   @HttpCode(204)
   async printConsentDocument(
@@ -197,6 +448,19 @@ export class PatientsController {
   }
 
   @Post(':id/consent')
+  @ApiOperation({ summary: 'Sign patient consent' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: ObtainConsentDto })
+  @ApiResponse({ status: 201, type: SignedPatientConsentResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({
+    status: 409,
+    type: ErrorResponse,
+    description: 'Code: CONSENT_NOT_PUBLISHED.',
+  })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   signConsent(
     @CurrentContext() context: AuthContext,
@@ -215,6 +479,19 @@ export class PatientsController {
   }
 
   @Post(':id/consent/withdraw')
+  @ApiOperation({ summary: 'Withdraw patient consent' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: WithdrawConsentDto })
+  @ApiResponse({ status: 201, type: WithdrawnPatientConsentResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({
+    status: 409,
+    type: ErrorResponse,
+    description: 'Code: CONSENT_NOT_VALID.',
+  })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   withdrawConsent(
     @CurrentContext() context: AuthContext,
@@ -233,6 +510,14 @@ export class PatientsController {
   }
 
   @Post(':id/exports')
+  @ApiOperation({ summary: 'Record a patient data export' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: RecordPatientExportDto })
+  @ApiResponse({ status: 204, description: 'Export recorded.' })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles(...CLINICAL_ROLES)
   @HttpCode(204)
   async recordExport(
@@ -245,6 +530,17 @@ export class PatientsController {
   }
 
   @Get(':id')
+  @ApiOperation({
+    summary: 'Get patient details',
+    description:
+      'The profile photo URL expires after five minutes. Viewing is audited.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 200, type: PatientDetailResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   getById(
     @CurrentContext() context: AuthContext,
@@ -255,6 +551,14 @@ export class PatientsController {
   }
 
   @Put(':id/tags')
+  @ApiOperation({ summary: 'Replace personal patient tags' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: ReplacePatientTagsDto })
+  @ApiResponse({ status: 200, type: PatientTagsResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   replaceTags(
     @CurrentContext() context: AuthContext,
@@ -265,6 +569,13 @@ export class PatientsController {
   }
 
   @Post(':id/hide')
+  @ApiOperation({ summary: 'Hide a patient for the current user' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 201, type: PatientHiddenResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   hide(
     @CurrentContext() context: AuthContext,
@@ -274,6 +585,13 @@ export class PatientsController {
   }
 
   @Post(':id/unhide')
+  @ApiOperation({ summary: 'Unhide a patient for the current user' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 201, type: PatientHiddenResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   unhide(
     @CurrentContext() context: AuthContext,
@@ -283,6 +601,23 @@ export class PatientsController {
   }
 
   @Patch(':id')
+  @ApiOperation({
+    summary: 'Update a patient',
+    description:
+      'Provide expectedUpdatedAt from the previously loaded patient to detect stale updates.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: UpdatePatientDto })
+  @ApiResponse({ status: 200, type: PatientResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({
+    status: 409,
+    type: PatientConflictResponse,
+    description: 'Codes: STALE, HN_EXISTS.',
+  })
   @Roles('doctor', 'hospital_staff', 'hospital_admin')
   update(
     @CurrentContext() context: AuthContext,
@@ -294,6 +629,14 @@ export class PatientsController {
   }
 
   @Delete(':id')
+  @ApiOperation({ summary: 'Soft-delete a patient' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: DeletePatientDto, required: false })
+  @ApiResponse({ status: 200, type: SuccessResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
   @Roles('hospital_admin')
   softDelete(
     @CurrentContext() context: AuthContext,
@@ -305,6 +648,18 @@ export class PatientsController {
   }
 
   @Post(':id/restore')
+  @ApiOperation({ summary: 'Restore a soft-deleted patient' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 201, type: PatientResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({
+    status: 409,
+    type: PatientConflictResponse,
+    description: 'Code: HN_EXISTS.',
+  })
   @Roles('hospital_admin')
   restore(
     @CurrentContext() context: AuthContext,

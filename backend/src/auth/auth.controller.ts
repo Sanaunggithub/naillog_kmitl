@@ -26,13 +26,33 @@ import {
   ResetPasswordDto,
 } from './dto/password-reset.dto';
 import { SwitchContextDto } from './dto/switch-context.dto';
+import {
+  ApiExtraModels,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import {
+  AdminHandoffResponse,
+  AuthMeResponse,
+  AuthSuccessResponse,
+  ForgotPasswordResponse,
+  LoginChoiceResponse,
+  LoginHospitalResponse,
+  SystemLoginResponse,
+} from './auth.docs';
 
+@ApiTags('Auth')
+@ApiExtraModels(LoginChoiceResponse, LoginHospitalResponse)
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Public()
   @Post('forgot-password')
+  @ApiOperation({ summary: 'Request password reset instructions' })
+  @ApiResponse({ status: 200, type: ForgotPasswordResponse })
   @HttpCode(HttpStatus.OK)
   forgotPassword(@Body() body: ForgotPasswordDto, @Req() request: Request) {
     return this.auth.forgotPassword(body?.identifier, request);
@@ -40,12 +60,16 @@ export class AuthController {
 
   @Public()
   @Post('reset-password')
+  @ApiOperation({ summary: 'Reset a password' })
+  @ApiResponse({ status: 200, type: AuthSuccessResponse })
   @HttpCode(HttpStatus.OK)
   resetPassword(@Body() body: ResetPasswordDto, @Req() request: Request) {
     return this.auth.resetPassword(body?.token, body?.newPassword, request);
   }
 
   @Post('app/admin-handoff')
+  @ApiOperation({ summary: 'Create a hospital-admin handoff' })
+  @ApiResponse({ status: 200, type: AdminHandoffResponse })
   @Interfaces('app')
   @HttpCode(HttpStatus.OK)
   createAdminHandoff(
@@ -57,6 +81,8 @@ export class AuthController {
 
   @Public()
   @Post('hospital-admin/handoff-exchange')
+  @ApiOperation({ summary: 'Exchange an admin handoff code' })
+  @ApiResponse({ status: 200, type: AuthSuccessResponse })
   @HttpCode(HttpStatus.OK)
   exchangeAdminHandoff(
     @Body() body: AdminHandoffExchangeDto,
@@ -68,6 +94,8 @@ export class AuthController {
 
   @Public()
   @Post('system-admin/login')
+  @ApiOperation({ summary: 'Log in as a system administrator' })
+  @ApiResponse({ status: 200, type: SystemLoginResponse })
   @HttpCode(HttpStatus.OK)
   systemAdminLogin(
     @Body() body: SystemAdminLoginDto,
@@ -79,6 +107,16 @@ export class AuthController {
 
   @Public()
   @Post('hospital-admin/login')
+  @ApiOperation({ summary: 'Log in to hospital administration' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(LoginChoiceResponse) },
+        { $ref: getSchemaPath(LoginHospitalResponse) },
+      ],
+    },
+  })
   @HttpCode(HttpStatus.OK)
   hospitalAdminLogin(
     @Body() body: LoginDto,
@@ -90,6 +128,16 @@ export class AuthController {
 
   @Public()
   @Post('app/login')
+  @ApiOperation({ summary: 'Log in to the clinical app' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(LoginChoiceResponse) },
+        { $ref: getSchemaPath(LoginHospitalResponse) },
+      ],
+    },
+  })
   @HttpCode(HttpStatus.OK)
   appLogin(
     @Body() body: LoginDto,
@@ -101,6 +149,8 @@ export class AuthController {
 
   @Public()
   @Post('select-hospital')
+  @ApiOperation({ summary: 'Complete login by choosing a hospital' })
+  @ApiResponse({ status: 200, type: LoginHospitalResponse })
   @HttpCode(HttpStatus.OK)
   selectHospital(
     @Body() body: SelectHospitalDto,
@@ -117,6 +167,8 @@ export class AuthController {
 
   @Public()
   @Post('refresh')
+  @ApiOperation({ summary: 'Refresh session tokens' })
+  @ApiResponse({ status: 200, type: AuthSuccessResponse })
   @HttpCode(HttpStatus.OK)
   async refresh(
     @Req() request: Request,
@@ -127,6 +179,8 @@ export class AuthController {
   }
 
   @Post('logout')
+  @ApiOperation({ summary: 'Log out' })
+  @ApiResponse({ status: 200, type: AuthSuccessResponse })
   @HttpCode(HttpStatus.OK)
   logout(
     @CurrentContext() context: AuthContext,
@@ -137,11 +191,15 @@ export class AuthController {
   }
 
   @Get('me')
+  @ApiOperation({ summary: 'Get current authentication context' })
+  @ApiResponse({ status: 200, type: AuthMeResponse })
   me(@CurrentContext() context: AuthContext) {
     return this.auth.getMe(context);
   }
 
   @Post('switch-context')
+  @ApiOperation({ summary: 'Switch hospital or role' })
+  @ApiResponse({ status: 200, type: AuthMeResponse })
   @HttpCode(HttpStatus.OK)
   switchContext(
     @CurrentContext() context: AuthContext,
@@ -152,6 +210,8 @@ export class AuthController {
   }
 
   @Post('change-password')
+  @ApiOperation({ summary: 'Change password' })
+  @ApiResponse({ status: 200, type: AuthSuccessResponse })
   @HttpCode(HttpStatus.OK)
   changePassword(
     @CurrentContext() context: AuthContext,
