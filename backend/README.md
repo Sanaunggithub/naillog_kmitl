@@ -356,6 +356,67 @@ in the same database transaction. Patient-related audit results expose record
 identifiers but omit change content and patient names; hospital summaries use
 aggregate counts only and do not read patient, photo, or consent records.
 
+## System backups
+
+Backup endpoints require both the `system_admin` role and the
+`system_admin_web` interface. `POST /api/v1/system-admin/backups` returns HTTP
+202 with a queued run ID; `GET /api/v1/system-admin/backups?cursor=&limit=`
+lists run history, and `GET /api/v1/system-admin/backups/:id` includes artifact
+metadata. There is intentionally no backup download or restore endpoint
+(FR-SAB-05). A full run includes the database and photo storage, recorded using
+the schema's `database` and `photo_storage` artifact components.
+
+`GET /api/v1/system-admin/backups/retention` returns daily and monthly
+`keepCount` and `enabled` values. If no policy exists, they default to 30 and
+12, respectively, and are enabled. `PUT` to the same URL accepts
+`{"daily": 30, "monthly": 12}`; both values must be integers from 1 to 3650.
+It enables both policies and writes old and new values to the audit log
+(FR-SAB-04, BR-09). The first successful scheduled run completed in each
+Asia/Bangkok calendar month is monthly; other completed runs are daily.
+After a successful run, retention removes older files beyond each enabled
+limit, preserving the newest completed run. History remains `completed` and
+`expiresAt` records removal; failed and running runs are not pruned.
+
+The schedule defaults to `0 2 * * *` in `Asia/Bangkok`. `BACKUP_ENABLED`
+defaults to true in production and false in development and tests; set it
+explicitly to `true` or `false` to override. `BACKUP_DIR` defaults to
+`/backups`, which is mounted from the Compose named volume `backups`.
+`BACKUP_CRON` changes the five-field cron expression. The runtime image
+includes `pg_dump` 16 to match the PostgreSQL 16 server. E2E tests use a fake
+runner; setting `BACKUP_E2E=true` opts into the real runner test against the
+dedicated test database and a temporary directory.
+The retention E2E suite refuses to run if the dedicated test database already
+contains backup runs or retention policies. Set `BACKUP_VERIFY_E2E=true` to
+also exercise the real backup runner, checksum failures, and temporary
+database restore against a dedicated test bucket and database; this requires
+`pg_dump`, `pg_restore`, and database creation privileges.
+
+Database dumps use custom-format `pg_dump`; object files are streamed from the
+internal MinIO endpoint into a key-preserving `objects/` directory, with a
+manifest containing SHA-256 checksums for the dump and each object. The
+photo-storage artifact checksum protects the manifest itself. Run and artifact records expose only relative storage
+locations. A photo-storage copy on the same host is not protection against
+losing that host; copy completed backups to independent off-host storage as an
+operational step. Failed runs never publish a completed run directory, and a
+partial run is recorded as `partially_failed` while retaining any successful
+component under an `.incomplete/` location.
+
+Scheduled failures, including partially failed runs, trigger a best-effort
+plain-text email to each active system administrator's system-admin address.
+Delivery results are recorded in `backup_notifications` (FR-SAB-03).
+On-demand failures are shown in history and do not send email. Backup files
+contain unencrypted patient data; restrict access to backup storage.
+
+For a completed, unexpired run, set `DATABASE_URL` to the database containing
+its history and `BACKUP_DIR` to the backup volume, then run
+`npm run backup:verify -- <runId>`. It verifies artifact and per-object
+checksums, restores the dump into a new temporary `naillog_restore_check_*`
+database, prints patient, photo, and audit-log table counts, and drops that
+database even if verification fails after creation. This requires `pg_restore`
+and permission to create and drop databases. Pre-existing manifests without
+object SHA-256 checksums cannot pass. See the [hosting restore runbook](../docs/backup-restore.md)
+for offline verification, recovery, and limitations (FR-SAB-05).
+
 ## Hospital administrator management
 
 These routes require both the `hospital_admin` role and the

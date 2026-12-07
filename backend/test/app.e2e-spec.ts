@@ -11,6 +11,7 @@ describe('Health endpoint (e2e)', () => {
   let app: INestApplication<App>;
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
+    backupRun: { findMany: jest.fn().mockResolvedValue([]) },
   };
 
   beforeEach(async () => {
