@@ -27,6 +27,7 @@
     "db:verify-storage": "ts-node --transpile-only prisma/verify-storage.ts",
     "backup:verify": "ts-node --transpile-only prisma/backup-verify.ts",
     "docs:openapi": "npm run build && node dist/src/openapi/export.js",
+    "docs:check": "npm run build && node dist/scripts/docs-check.js",
     "perf:search": "ts-node --transpile-only prisma/perf-search.ts",
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio"

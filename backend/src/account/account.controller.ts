@@ -22,17 +22,29 @@ import {
   UpdatePreferencesDto,
 } from './dto/account.dto';
 import { AccountService } from './account.service';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  AccountResponse,
+  EmailChangeConfirmedResponse,
+  EmailChangeRequestedResponse,
+  PreferencesResponse,
+} from './account.docs';
 
+@ApiTags('Account')
 @Controller('me')
 export class AccountController {
   constructor(private readonly account: AccountService) {}
 
   @Get('account')
+  @ApiOperation({ summary: 'Get my account' })
+  @ApiResponse({ status: 200, type: AccountResponse })
   getAccount(@CurrentContext() context: AuthContext) {
     return this.account.getAccount(context);
   }
 
   @Patch('account')
+  @ApiOperation({ summary: 'Update my account' })
+  @ApiResponse({ status: 200, type: AccountResponse })
   updateAccount(
     @CurrentContext() context: AuthContext,
     @Req() request: Request,
@@ -42,6 +54,8 @@ export class AccountController {
   }
 
   @Post('hospitals/:hospitalId/email-change')
+  @ApiOperation({ summary: 'Request a hospital email change' })
+  @ApiResponse({ status: 201, type: EmailChangeRequestedResponse })
   requestEmailChange(
     @CurrentContext() context: AuthContext,
     @Param('hospitalId', new ParseUUIDPipe()) hospitalId: string,
@@ -52,6 +66,8 @@ export class AccountController {
 
   @Public()
   @Post('email-change/confirm')
+  @ApiOperation({ summary: 'Confirm a hospital email change' })
+  @ApiResponse({ status: 201, type: EmailChangeConfirmedResponse })
   confirmEmailChange(
     @Req() request: Request,
     @Body() input: ConfirmEmailChangeDto,
@@ -60,6 +76,8 @@ export class AccountController {
   }
 
   @Get('preferences')
+  @ApiOperation({ summary: 'Get hospital preferences' })
+  @ApiResponse({ status: 200, type: PreferencesResponse })
   getPreferences(
     @CurrentContext() context: AuthContext,
     @Query() query: HospitalPreferenceQueryDto,
@@ -68,6 +86,8 @@ export class AccountController {
   }
 
   @Put('preferences')
+  @ApiOperation({ summary: 'Update hospital preferences' })
+  @ApiResponse({ status: 200, type: PreferencesResponse })
   updatePreferences(
     @CurrentContext() context: AuthContext,
     @Query() query: HospitalPreferenceQueryDto,
