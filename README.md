@@ -39,6 +39,9 @@ The backend runs committed Prisma migrations on startup. Seeding is manual:
 docker compose exec backend npx prisma db seed
 ```
 
+Frontend integration: see the [API guide](docs/api-guide.md) and, when enabled,
+the [Swagger UI](http://localhost:3001/api/docs).
+
 Stop containers without deleting the database volume:
 
 ```bash
