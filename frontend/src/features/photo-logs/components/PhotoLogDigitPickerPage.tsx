@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type KeyboardEvent } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { PhotoLogPatientCard } from "@/features/photo-logs/components/PhotoLogPatientCard";
 import {
   getPhotoLogDigitName,
@@ -140,9 +141,13 @@ function DigitDiagram({
 export default function PhotoLogDigitPickerPage({
   area,
   mode,
+  patient,
+  returnToProfile,
 }: {
   area: PhotoLogArea;
   mode: PhotoLogMode;
+  patient: ClinicalPatient;
+  returnToProfile: boolean;
 }) {
   const router = useRouter();
   const [selectedDigit, setSelectedDigit] = useState<number | null>(null);
@@ -158,7 +163,9 @@ export default function PhotoLogDigitPickerPage({
       area: area.id,
       digit: String(digit),
       mode,
+      patientId: patient.id,
     });
+    if (returnToProfile) search.set("returnTo", "profile");
     router.push(`/doctor/photo-logs/new/capture?${search.toString()}`);
   }
 
@@ -169,7 +176,7 @@ export default function PhotoLogDigitPickerPage({
           <Link
             aria-label="Back to capture area"
             className="flex size-[48px] shrink-0 items-center justify-center rounded-full border border-[#e5dfdb] bg-white text-[#625b56] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-            href={`/doctor/photo-logs/new?mode=${mode}`}
+            href={`/doctor/photo-logs/new?mode=${mode}&patientId=${patient.id}${returnToProfile ? "&returnTo=profile" : ""}`}
           >
             <ClinicalIcon className="size-[21px]" name="back" />
           </Link>
@@ -188,7 +195,7 @@ export default function PhotoLogDigitPickerPage({
         </header>
 
         <div className="mt-[21px] sm:mt-[24px]">
-          <PhotoLogPatientCard />
+          <PhotoLogPatientCard patient={patient} />
         </div>
 
         <section

@@ -6,12 +6,8 @@ import {
   usePhotoLogSession,
   type PhotoLogSessionPhoto,
 } from "@/features/photo-logs/components/PhotoLogSessionProvider";
-import { CLINICAL_PATIENTS } from "@/features/patients/data/clinical-patients";
+import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { getPhotoLogArea } from "@/features/photo-logs/data/photo-log-creation";
-
-const PATIENT = CLINICAL_PATIENTS.find(
-  (patient) => patient.id === "somchai-ruangrit",
-);
 
 function getPhotoGroups(photos: PhotoLogSessionPhoto[]) {
   const groups = new Map<string, { label: string; count: number }>();
@@ -35,7 +31,11 @@ function getPhotoGroups(photos: PhotoLogSessionPhoto[]) {
   return [...groups.values()];
 }
 
-export default function PhotoLogSessionSavedPage() {
+export default function PhotoLogSessionSavedPage({
+  patient,
+}: {
+  patient: ClinicalPatient;
+}) {
   const router = useRouter();
   const { photos } = usePhotoLogSession();
   const groups = getPhotoGroups(photos);
@@ -50,7 +50,7 @@ export default function PhotoLogSessionSavedPage() {
           {photos.length} photo{photos.length === 1 ? "" : "s"} saved
         </h1>
         <p className="mt-[7px] text-center text-[13px] text-[#716a65] sm:text-[14px]">
-          Ready for review · {PATIENT?.name ?? "Patient"}
+          Ready for review · {patient.name}
         </p>
 
         <section

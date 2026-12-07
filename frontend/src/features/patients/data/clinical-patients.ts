@@ -5,6 +5,37 @@ export type ClinicalPatientTagId =
   | "research-cohort"
   | "check-culture";
 
+export const CLINICAL_PATIENT_TAG_PRESENTATION: Record<
+  ClinicalPatientTagId,
+  { label: string; dot: string; badge: string }
+> = {
+  "follow-up-dec": {
+    label: "Follow-up Dec",
+    dot: "bg-[#e77528]",
+    badge: "bg-[#fde7d5] text-[#98410d]",
+  },
+  "teaching-case": {
+    label: "Teaching case",
+    dot: "bg-[#4b86d5]",
+    badge: "bg-[#e5efff] text-[#315d98]",
+  },
+  "on-terbinafine": {
+    label: "On terbinafine",
+    dot: "bg-[#399653]",
+    badge: "bg-[#dff4e3] text-[#28673b]",
+  },
+  "research-cohort": {
+    label: "Research cohort",
+    dot: "bg-[#9064c2]",
+    badge: "bg-[#efe5ff] text-[#60438d]",
+  },
+  "check-culture": {
+    label: "Check culture",
+    dot: "bg-[#d64b4b]",
+    badge: "bg-[#fde1e1] text-[#a62d2d]",
+  },
+};
+
 export type ClinicalPatient = {
   id: string;
   name: string;
@@ -19,11 +50,10 @@ export const CLINICAL_PATIENT_TAG_FILTERS: {
   label: string;
 }[] = [
   { id: "all", label: "All" },
-  { id: "follow-up-dec", label: "Follow-up Dec" },
-  { id: "teaching-case", label: "Teaching case" },
-  { id: "on-terbinafine", label: "On terbinafine" },
-  { id: "research-cohort", label: "Research cohort" },
-  { id: "check-culture", label: "Check culture" },
+  ...Object.entries(CLINICAL_PATIENT_TAG_PRESENTATION).map(([id, tag]) => ({
+    id: id as ClinicalPatientTagId,
+    label: tag.label,
+  })),
 ];
 
 export const CLINICAL_PATIENTS: ClinicalPatient[] = [
@@ -84,3 +114,8 @@ export const CLINICAL_PATIENTS: ClinicalPatient[] = [
     tags: ["teaching-case"],
   },
 ];
+
+export function getClinicalPatient(patientId?: string) {
+  if (!patientId) return CLINICAL_PATIENTS[0];
+  return CLINICAL_PATIENTS.find((patient) => patient.id === patientId);
+}

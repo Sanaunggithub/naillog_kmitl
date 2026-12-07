@@ -10,7 +10,7 @@ import {
   type PhotoCropRatio,
   type PhotoLogSessionPhoto,
 } from "@/features/photo-logs/components/PhotoLogSessionProvider";
-import { CLINICAL_PATIENTS } from "@/features/patients/data/clinical-patients";
+import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import {
   getPhotoLogArea,
   getPhotoLogDigitName,
@@ -19,10 +19,6 @@ import {
   type PhotoLogAreaId,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
-
-const PATIENT = CLINICAL_PATIENTS.find(
-  (patient) => patient.id === "somchai-ruangrit",
-);
 
 function getCameraErrorMessage(error: unknown) {
   if (error instanceof DOMException) {
@@ -265,15 +261,15 @@ export default function PhotoLogCapturePage({
   area,
   digit,
   mode,
+  patient,
+  returnToProfile,
 }: {
   area: PhotoLogArea;
   digit: number;
   mode: PhotoLogMode;
+  patient: ClinicalPatient;
+  returnToProfile: boolean;
 }) {
-  if (!PATIENT) {
-    throw new Error("The photo-log preview patient is missing.");
-  }
-
   const router = useRouter();
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -375,7 +371,9 @@ export default function PhotoLogCapturePage({
       area: nextAreaId,
       digit: String(nextDigit),
       mode: nextMode,
+      patientId: patient.id,
     });
+    if (returnToProfile) query.set("returnTo", "profile");
     router.push(`/doctor/photo-logs/new/capture?${query.toString()}`);
     setShowChangeDialog(false);
   }
@@ -458,7 +456,9 @@ export default function PhotoLogCapturePage({
 
   function savePreviewSession() {
     if (photos.length === 0) return;
-    router.push("/doctor/photo-logs/new/saved");
+    router.push(
+      `/doctor/photo-logs/new/saved?patientId=${encodeURIComponent(patient.id)}`,
+    );
   }
 
   function beginEdit(photo: PhotoLogSessionPhoto) {
@@ -504,21 +504,25 @@ export default function PhotoLogCapturePage({
               <Link
                 aria-label="Close photo capture"
                 className="flex size-[38px] shrink-0 items-center justify-center rounded-full border border-[#e5dfdb] bg-white text-[#625b56] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:size-[42px]"
-                href="/doctor/home"
+                href={
+                  returnToProfile
+                    ? `/doctor/patients/${patient.id}`
+                    : "/doctor/home"
+                }
               >
                 <span aria-hidden="true" className="text-[20px] leading-none">
                   ×
                 </span>
               </Link>
               <span className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#fde9e1] text-[11px] font-semibold text-[#d94b00] sm:size-[38px] sm:text-[12px]">
-                {PATIENT.initials}
+                {patient.initials}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-semibold leading-[1.25] text-[#211b17] sm:text-[14px]">
-                  {PATIENT.name}
+                  {patient.name}
                 </p>
                 <p className="mt-[2px] text-[10px] leading-[1.3] text-[#827a74] sm:text-[12px]">
-                  {PATIENT.hospitalNumber}
+                  {patient.hospitalNumber}
                 </p>
               </div>
               <span className="shrink-0 rounded-full bg-[#fff0e8] px-[9px] py-[6px] text-[10px] font-semibold text-[#d94b00] sm:px-[12px] sm:text-[12px]">
