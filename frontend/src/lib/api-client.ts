@@ -1,0 +1,84 @@
+export type ApiErrorKind =
+  | "network"
+  | "validation"
+  | "unauthorized"
+  | "server"
+  | "http";
+
+export class ApiClientError extends Error {
+  constructor(
+    message: string,
+    readonly kind: ApiErrorKind,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+  }
+}
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+
+function getErrorKind(status: number): ApiErrorKind {
+  if (status === 400 || status === 422) return "validation";
+  if (status === 401 || status === 403) return "unauthorized";
+  if (status >= 500) return "server";
+  return "http";
+}
+
+function getErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== "object" || !("message" in body)) {
+    return fallback;
+  }
+
+  const { message } = body;
+  if (typeof message === "string" && message.length > 0) return message;
+  if (Array.isArray(message) && message.every((item) => typeof item === "string")) {
+    return message.join(", ");
+  }
+  return fallback;
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const baseUrl = API_BASE_URL.replace(/\/+$/, "");
+  let response: Response;
+
+  try {
+    response = await fetch(`${baseUrl}/api/v1${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiClientError(
+      "Can't reach the server. Check your connection and try again.",
+      "network",
+    );
+  }
+
+  let responseBody: unknown;
+  try {
+    responseBody = await response.json();
+  } catch {
+    responseBody = null;
+  }
+
+  if (!response.ok) {
+    throw new ApiClientError(
+      getErrorMessage(responseBody, `Request failed (${response.status}).`),
+      getErrorKind(response.status),
+      response.status,
+    );
+  }
+
+  if (responseBody === null) {
+    throw new ApiClientError(
+      "The server returned an invalid response.",
+      "server",
+      response.status,
+    );
+  }
+
+  return responseBody as T;
+}

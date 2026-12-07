@@ -1,6 +1,62 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import AuthSplitLayout from "@/features/auth/components/AuthSplitLayout";
+import { ApiClientError } from "@/lib/api-client";
+import { systemAdminLogin } from "@/features/auth/api/system-admin-login";
+
+const GENERIC_LOGIN_ERROR = "The details you entered are incorrect";
 
 export default function SystemAdminLoginPage() {
+  const router = useRouter();
+  const submitting = useRef(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+
+    const form = new FormData(event.currentTarget);
+    const email = form.get("email");
+    const password = form.get("password");
+    if (typeof email !== "string" || typeof password !== "string") return;
+
+    submitting.current = true;
+    setError("");
+    setLoading(true);
+
+    try {
+      await systemAdminLogin(email, password);
+      router.push("/system-admin/hospitals");
+    } catch (caught) {
+      if (caught instanceof ApiClientError) {
+        if (caught.kind === "network") {
+          setError(caught.message);
+        } else if (caught.kind === "validation") {
+          setError(caught.message);
+        } else if (caught.kind === "unauthorized") {
+          setError(
+            caught.message === GENERIC_LOGIN_ERROR
+              ? GENERIC_LOGIN_ERROR
+              : caught.message,
+          );
+        } else if (caught.kind === "server") {
+          setError("A server error occurred. Please try again later.");
+        } else {
+          setError(caught.message);
+        }
+      } else {
+        setError("An unexpected error occurred. Please try again.");
+      }
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
+  }
+
   return (
     <AuthSplitLayout
       description="Hospitals, admin roles, accounts and backups. Patient records are not accessible here."
@@ -21,7 +77,7 @@ export default function SystemAdminLoginPage() {
           </p>
         </header>
 
-        <form>
+        <form onSubmit={handleSubmit}>
           <div className="mb-3.5">
             <label
               className="mb-1 block text-[11px] font-semibold text-[#625b56]"
@@ -47,46 +103,29 @@ export default function SystemAdminLoginPage() {
             >
               Password
             </label>
-            <input
-              autoComplete="current-password"
-              className="h-[44px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 text-[12px] text-[#211b17] outline-none transition placeholder:text-[#85807c] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
-              id="password"
-              name="password"
-              placeholder="Your password"
-              required
-              type="password"
-            />
-          </div>
-
-          <div>
-            <label
-              className="mb-1 block text-[11px] font-semibold text-[#625b56]"
-              htmlFor="verification-code"
-            >
-              Two-step verification code
-            </label>
-            <input
-              autoComplete="one-time-code"
-              className="h-[44px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 text-[12px] tracking-[0.2em] text-[#211b17] outline-none transition placeholder:text-[#85807c] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
-              id="verification-code"
-              inputMode="numeric"
-              maxLength={6}
-              name="verificationCode"
-              pattern="[0-9]{6}"
-              placeholder="6-digit code"
-              required
-            />
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[#39332f]">
+            <div className="relative">
               <input
-                className="size-[18px] cursor-pointer accent-[#c95708]"
-                name="remember"
-                type="checkbox"
+                autoComplete="current-password"
+                className="h-[44px] w-full rounded-[10px] border border-[#e4dfdb] bg-white px-3 pr-16 text-[12px] text-[#211b17] outline-none transition placeholder:text-[#85807c] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
+                id="password"
+                name="password"
+                placeholder="Your password"
+                required
+                type={passwordVisible ? "text" : "password"}
               />
-              Keep me logged in on this device
-            </label>
+              <button
+                aria-label={passwordVisible ? "Hide password" : "Show password"}
+                aria-pressed={passwordVisible}
+                className="absolute inset-y-0 right-3 text-[11px] font-semibold text-[#625b56] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
+                onClick={() => setPasswordVisible((visible) => !visible)}
+                type="button"
+              >
+                {passwordVisible ? "Hide" : "Show"}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex justify-end">
             <button
               className="shrink-0 text-[12px] font-semibold text-[#c95708] hover:text-[#a84400] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
               type="button"
@@ -95,11 +134,18 @@ export default function SystemAdminLoginPage() {
             </button>
           </div>
 
+          {error && (
+            <p className="mt-3 text-[12px] text-[#b83d00]" role="alert">
+              {error}
+            </p>
+          )}
+
           <button
-            className="mt-5 h-[46px] w-full rounded-[10px] bg-[#c75100] text-[13px] font-semibold text-white transition hover:bg-[#ae4700] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100] active:bg-[#963d00]"
-            type="button"
+            className="mt-5 h-[46px] w-full rounded-[10px] bg-[#c75100] text-[13px] font-semibold text-white transition hover:bg-[#ae4700] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100] active:bg-[#963d00] disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={loading}
+            type="submit"
           >
-            Log in
+            {loading ? "Logging in…" : "Log in"}
           </button>
         </form>
 
