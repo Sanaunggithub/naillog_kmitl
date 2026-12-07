@@ -45,7 +45,7 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-RUN apk add --no-cache openssl \
+RUN apk add --no-cache openssl postgresql16-client \
     && addgroup -S app \
     && adduser -S app -G app
 
@@ -60,7 +60,9 @@ COPY --from=build /app/src/common ./src/common
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
-    && chown -R app:app /app
+    && mkdir -p /backups \
+    && pg_dump --version | grep -Eq '^pg_dump \(PostgreSQL\) 16\.' \
+    && chown -R app:app /app /backups
 
 USER app
 

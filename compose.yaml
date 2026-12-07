@@ -59,6 +59,9 @@ services:
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-naillog}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      BACKUP_DIR: ${BACKUP_DIR:-/backups}
+      BACKUP_CRON: "${BACKUP_CRON:-0 2 * * *}"
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       MAIL_FROM: ${MAIL_FROM:-Naillog <no-reply@naillog.local>}
@@ -72,6 +75,8 @@ services:
       mailpit:
         condition: service_started
     restart: unless-stopped
+    volumes:
+      - backups:/backups
     
   frontend:
     build:
@@ -84,3 +89,4 @@ services:
 volumes:
   pgdata:
   minio_data:
+  backups:

@@ -356,6 +356,40 @@ in the same database transaction. Patient-related audit results expose record
 identifiers but omit change content and patient names; hospital summaries use
 aggregate counts only and do not read patient, photo, or consent records.
 
+## System backups
+
+Backup endpoints require both the `system_admin` role and the
+`system_admin_web` interface. `POST /api/v1/system-admin/backups` returns HTTP
+202 with a queued run ID; `GET /api/v1/system-admin/backups?cursor=&limit=`
+lists run history, and `GET /api/v1/system-admin/backups/:id` includes artifact
+metadata. There is intentionally no backup download or restore endpoint
+(FR-SAB-05). A full run includes the database and photo storage, recorded using
+the schema's `database` and `photo_storage` artifact components.
+
+The schedule defaults to `0 2 * * *` in `Asia/Bangkok`. `BACKUP_ENABLED`
+defaults to true in production and false in development and tests; set it
+explicitly to `true` or `false` to override. `BACKUP_DIR` defaults to
+`/backups`, which is mounted from the Compose named volume `backups`.
+`BACKUP_CRON` changes the five-field cron expression. The runtime image
+includes `pg_dump` 16 to match the PostgreSQL 16 server. E2E tests use a fake
+runner; setting `BACKUP_E2E=true` opts into the real runner test against the
+dedicated test database and a temporary directory.
+
+Database dumps use custom-format `pg_dump`; object files are streamed from the
+internal MinIO endpoint into a key-preserving `objects/` directory, with a
+checksummed manifest. Run and artifact records expose only relative storage
+locations. A photo-storage copy on the same host is not protection against
+losing that host; copy completed backups to independent off-host storage as an
+operational step. Failed runs never publish a completed run directory, and a
+partial run is recorded as `partially_failed` while retaining any successful
+component under an `.incomplete/` location.
+
+Scheduled failures, including partially failed runs, trigger a best-effort
+plain-text email to each active system administrator's system-admin address.
+Delivery results are recorded in `backup_notifications` (FR-SAB-03).
+On-demand failures are shown in history and do not send email. Backup files
+contain unencrypted patient data; restrict access to backup storage.
+
 ## Hospital administrator management
 
 These routes require both the `hospital_admin` role and the

@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+
 type Environment = Record<string, string | undefined>;
 
 export function validateEnvironment(environment: Environment): Environment {
@@ -9,6 +11,21 @@ export function validateEnvironment(environment: Environment): Environment {
     environment.ADMIN_WEB_URL ?? 'http://localhost:3000/admin';
   const minioPublicEndpoint =
     environment.MINIO_PUBLIC_ENDPOINT ?? 'http://localhost:9000';
+  const backupDirectory = environment.BACKUP_DIR?.trim() || '/backups';
+  const backupCron = environment.BACKUP_CRON?.trim() || '0 2 * * *';
+  const configuredBackupEnabled = environment.BACKUP_ENABLED?.trim();
+  if (
+    configuredBackupEnabled &&
+    !['true', 'false'].includes(configuredBackupEnabled.toLowerCase())
+  ) {
+    throw new Error('BACKUP_ENABLED must be true or false');
+  }
+  if (!isAbsolute(backupDirectory)) {
+    throw new Error('BACKUP_DIR must be an absolute path');
+  }
+  const backupEnabled = configuredBackupEnabled
+    ? configuredBackupEnabled.toLowerCase() === 'true'
+    : environment.NODE_ENV === 'production';
   const required = [
     'DATABASE_URL',
     'FRONTEND_URL',
@@ -102,5 +119,8 @@ export function validateEnvironment(environment: Environment): Environment {
     MAIL_FROM: mailFrom,
     ADMIN_WEB_URL: adminWebUrl,
     MINIO_PUBLIC_ENDPOINT: minioPublicEndpoint,
+    BACKUP_DIR: backupDirectory,
+    BACKUP_CRON: backupCron,
+    BACKUP_ENABLED: String(backupEnabled),
   };
 }
