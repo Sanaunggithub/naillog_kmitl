@@ -6,6 +6,7 @@ import {
 } from "@/features/clinical-home/data/clinical-home";
 import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import ClinicalProfileMenu from "@/features/clinical-home/components/ClinicalProfileMenu";
 
 function BrandMark() {
   return (
@@ -68,12 +69,7 @@ export default function ClinicalHomePage() {
       <div className="mx-auto w-full max-w-[1120px] px-6 pb-8 pt-[30px] sm:px-8 sm:pt-9 lg:px-12 lg:pt-[40px]">
         <header className="flex items-center justify-between">
           <BrandMark />
-          <div
-            aria-label={`Signed in as ${CLINICAL_HOME_PROFILE.displayName}`}
-            className="flex size-[48px] items-center justify-center rounded-full bg-[#f45b0a] text-[16px] font-semibold text-white sm:size-[52px]"
-          >
-            {CLINICAL_HOME_PROFILE.initials}
-          </div>
+          <ClinicalProfileMenu />
         </header>
 
         <section className="mt-[34px] sm:mt-[38px]">
