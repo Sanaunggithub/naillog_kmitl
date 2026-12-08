@@ -26,6 +26,36 @@ export function validateEnvironment(environment: Environment): Environment {
   const backupEnabled = configuredBackupEnabled
     ? configuredBackupEnabled.toLowerCase() === 'true'
     : environment.NODE_ENV === 'production';
+  const reportMaxBytes = positiveInteger(
+    environment.REPORT_MAX_BYTES,
+    52_428_800,
+    'REPORT_MAX_BYTES',
+  );
+  const reportMaxConcurrency = positiveInteger(
+    environment.REPORT_MAX_CONCURRENCY,
+    2,
+    'REPORT_MAX_CONCURRENCY',
+  );
+  const reportImageMaxPixels = positiveInteger(
+    environment.REPORT_IMAGE_MAX_PX,
+    1_600,
+    'REPORT_IMAGE_MAX_PX',
+  );
+  const reportMaxPhotos = positiveInteger(
+    environment.REPORT_MAX_PHOTOS,
+    40,
+    'REPORT_MAX_PHOTOS',
+  );
+  const reportZipMaxFiles = positiveInteger(
+    environment.REPORT_ZIP_MAX_FILES,
+    200,
+    'REPORT_ZIP_MAX_FILES',
+  );
+  const reportZipMaxBytes = positiveInteger(
+    environment.REPORT_ZIP_MAX_BYTES,
+    1_073_741_824,
+    'REPORT_ZIP_MAX_BYTES',
+  );
   const required = [
     'DATABASE_URL',
     'FRONTEND_URL',
@@ -122,5 +152,27 @@ export function validateEnvironment(environment: Environment): Environment {
     BACKUP_DIR: backupDirectory,
     BACKUP_CRON: backupCron,
     BACKUP_ENABLED: String(backupEnabled),
+    REPORT_MAX_BYTES: String(reportMaxBytes),
+    REPORT_MAX_CONCURRENCY: String(reportMaxConcurrency),
+    REPORT_IMAGE_MAX_PX: String(reportImageMaxPixels),
+    REPORT_MAX_PHOTOS: String(reportMaxPhotos),
+    REPORT_ZIP_MAX_FILES: String(reportZipMaxFiles),
+    REPORT_ZIP_MAX_BYTES: String(reportZipMaxBytes),
   };
+}
+
+function positiveInteger(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return parsed;
 }

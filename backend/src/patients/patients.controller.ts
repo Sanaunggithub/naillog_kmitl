@@ -12,13 +12,14 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseInterceptors,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthContext } from '../auth/auth.types';
@@ -34,7 +35,18 @@ import { SetDiagnosisDto } from './dto/set-diagnosis.dto';
 import { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
 import { PatientProfileService } from './patient-profile.service';
+import {
+  PatientReportsService,
+  ReportCapacityException,
+} from './patient-reports.service';
+import type { GeneratedReport } from './patient-reports.service';
 import { PatientsService } from './patients.service';
+import { PatientReportQueryDto } from './dto/patient-report-query.dto';
+import {
+  PatientPhotoComparisonQueryDto,
+  PatientPhotoReportQueryDto,
+} from './dto/patient-photo-report-query.dto';
+import { PatientPhotosZipQueryDto } from './dto/patient-photos-zip-query.dto';
 import {
   ApiBody,
   ApiConsumes,
@@ -91,6 +103,7 @@ export class PatientsController {
     private readonly patients: PatientsService,
     private readonly consent: ConsentService,
     private readonly profile: PatientProfileService,
+    private readonly reports: PatientReportsService,
   ) {}
 
   @Post()
@@ -420,6 +433,189 @@ export class PatientsController {
     );
   }
 
+  @Get(':id/reports/consent')
+  @ApiOperation({ summary: 'Download the signed consent report as a PDF' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'pageSize', required: false, enum: ['a4', 'letter'] })
+  @ApiQuery({ name: 'lang', required: false, enum: ['th', 'en'] })
+  @ApiResponse({ status: 200, description: 'PDF consent report' })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 503, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async downloadConsentReport(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientReportQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    try {
+      const report = await this.reports.consentReport(
+        patientId,
+        context,
+        request,
+        query,
+      );
+      setPdfResponse(response, report, 'consent');
+      response.send(report.buffer);
+    } catch (error) {
+      setCapacityRetryHeader(error, response);
+      throw error;
+    }
+  }
+
+  @Get(':id/reports/summary')
+  @ApiOperation({ summary: 'Download the patient summary as a PDF' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'pageSize', required: false, enum: ['a4', 'letter'] })
+  @ApiQuery({ name: 'lang', required: false, enum: ['th', 'en'] })
+  @ApiResponse({ status: 200, description: 'PDF patient summary' })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 503, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async downloadPatientSummary(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientReportQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    try {
+      const report = await this.reports.patientSummary(
+        patientId,
+        context,
+        request,
+        query,
+      );
+      setPdfResponse(response, report, 'summary');
+      response.send(report.buffer);
+    } catch (error) {
+      setCapacityRetryHeader(error, response);
+      throw error;
+    }
+  }
+
+  @Get(':id/reports/photos')
+  @ApiOperation({ summary: 'Download a filtered patient photo report as PDF' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'logIds', required: false, type: String, isArray: true })
+  @ApiQuery({
+    name: 'areas',
+    required: false,
+    enum: ['left_hand', 'right_hand', 'left_foot', 'right_foot'],
+    isArray: true,
+  })
+  @ApiQuery({ name: 'digits', required: false, type: Number, isArray: true })
+  @ApiQuery({
+    name: 'modes',
+    required: false,
+    enum: ['clinical', 'dermoscope'],
+    isArray: true,
+  })
+  @ApiQuery({ name: 'photosPerPage', required: false, enum: [1, 2, 4, 6] })
+  @ApiQuery({ name: 'pageSize', required: false, enum: ['a4', 'letter'] })
+  @ApiQuery({ name: 'lang', required: false, enum: ['th', 'en'] })
+  @ApiResponse({ status: 200, description: 'PDF photo report' })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 422, type: ErrorResponse })
+  @ApiResponse({ status: 503, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async downloadPatientPhotoReport(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientPhotoReportQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    try {
+      const report = await this.reports.patientPhotoReport(
+        patientId,
+        context,
+        request,
+        query,
+      );
+      setPdfResponse(response, report, 'photos');
+      response.send(report.buffer);
+    } catch (error) {
+      setCapacityRetryHeader(error, response);
+      throw error;
+    }
+  }
+
+  @Get(':id/reports/comparison')
+  @ApiOperation({ summary: 'Download a patient photo comparison PDF' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'photoIds', required: true, type: String, isArray: true })
+  @ApiQuery({ name: 'pageSize', required: false, enum: ['a4', 'letter'] })
+  @ApiQuery({ name: 'lang', required: false, enum: ['th', 'en'] })
+  @ApiResponse({ status: 200, description: 'PDF comparison sheet' })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 503, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async downloadPatientPhotoComparison(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientPhotoComparisonQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    try {
+      const report = await this.reports.patientPhotoComparison(
+        patientId,
+        context,
+        request,
+        query,
+      );
+      setPdfResponse(response, report, 'comparison');
+      response.send(report.buffer);
+    } catch (error) {
+      setCapacityRetryHeader(error, response);
+      throw error;
+    }
+  }
+
+  @Get(':id/exports/photos.zip')
+  @ApiOperation({ summary: 'Download original patient photos as a ZIP' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'photoIds', required: false, type: String, isArray: true })
+  @ApiQuery({ name: 'logIds', required: false, type: String, isArray: true })
+  @ApiResponse({ status: 200, description: 'Streaming ZIP of original photos' })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 422, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async exportPatientPhotosZip(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientPhotosZipQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    const prepared = await this.reports.preparePatientPhotosZip(
+      patientId,
+      context,
+      request,
+      query,
+    );
+    setZipResponse(response, prepared.patientHn, prepared.generatedAt);
+    this.reports.streamPatientPhotosZip(prepared, response);
+  }
+
   @Post(':id/consent/document/print')
   @ApiOperation({ summary: 'Record a consent document print or export' })
   @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
@@ -668,4 +864,53 @@ export class PatientsController {
   ) {
     return this.patients.restore(context, request, patientId);
   }
+}
+
+function setPdfResponse(
+  response: Response,
+  report: GeneratedReport,
+  reportType: 'consent' | 'summary' | 'photos' | 'comparison',
+): void {
+  const safeHn = report.patientHn.replace(/[^A-Za-z0-9_-]/g, '_') || 'unknown';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(report.generatedAt);
+  const date = `${parts.find(({ type }) => type === 'year')?.value}${parts.find(({ type }) => type === 'month')?.value}${parts.find(({ type }) => type === 'day')?.value}`;
+  response.setHeader('Content-Type', 'application/pdf');
+  response.setHeader(
+    'Content-Disposition',
+    `attachment; filename="patient-${reportType}-${safeHn}-${date}.pdf"`,
+  );
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Content-Length', report.buffer.byteLength);
+}
+
+function setCapacityRetryHeader(error: unknown, response: Response): void {
+  if (error instanceof ReportCapacityException) {
+    response.setHeader('Retry-After', '1');
+  }
+}
+
+function setZipResponse(
+  response: Response,
+  patientHn: string,
+  generatedAt: Date,
+): void {
+  const safeHn = patientHn.replace(/[^A-Za-z0-9_-]/g, '_') || 'unknown';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(generatedAt);
+  const date = `${parts.find(({ type }) => type === 'year')?.value}${parts.find(({ type }) => type === 'month')?.value}${parts.find(({ type }) => type === 'day')?.value}`;
+  response.setHeader('Content-Type', 'application/zip');
+  response.setHeader(
+    'Content-Disposition',
+    `attachment; filename="patient-photos-${safeHn}-${date}.zip"`,
+  );
+  response.setHeader('Cache-Control', 'no-store');
 }

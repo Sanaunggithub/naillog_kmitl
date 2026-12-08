@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   GoneException,
   Injectable,
   NotFoundException,
@@ -106,6 +107,61 @@ export class AccountService {
       hospitals,
       currentHospital,
       currentRole: context.role,
+    };
+  }
+
+  async getUploadActivity(context: AuthContext) {
+    if (!context.hospitalId) throw new ForbiddenException();
+    const now = new Date();
+    const dateParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Bangkok',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const localPart = (type: Intl.DateTimeFormatPartTypes) =>
+      dateParts.find((part) => part.type === type)?.value ?? '';
+    const yearText = localPart('year');
+    const monthText = localPart('month');
+    const dayText = localPart('day');
+    const localDate = `${yearText}-${monthText}-${dayText}`;
+    const startUtc = new Date(
+      Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText), -7),
+    );
+    const endUtc = new Date(startUtc.getTime() + 24 * 60 * 60 * 1000);
+    const where = {
+      capturedBy: context.userId,
+      hospitalId: context.hospitalId,
+      status: 'active',
+      deletedAt: null,
+      createdAt: { gte: startUtc, lt: endUtc },
+    };
+    const [statusCounts, latest] = await Promise.all([
+      this.prisma.photo.groupBy({
+        by: ['uploadStatus'],
+        where,
+        _count: { _all: true },
+      }),
+      this.prisma.photo.findFirst({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { createdAt: true },
+      }),
+    ]);
+    const uploadStatusCounts = Object.fromEntries(
+      statusCounts.map(({ uploadStatus, _count }) => [
+        uploadStatus,
+        _count._all,
+      ]),
+    );
+    return {
+      localDate,
+      photosUploadedToday: statusCounts.reduce(
+        (total, { _count }) => total + _count._all,
+        0,
+      ),
+      lastUploadAt: latest?.createdAt ?? null,
+      uploadStatusCounts,
     };
   }
 

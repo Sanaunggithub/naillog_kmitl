@@ -9,6 +9,7 @@ import { TagsController } from './tags.controller';
 import { TagsService } from './tags.service';
 import { PatientHistoryController } from './patient-history.controller';
 import { PatientHistoryService } from './patient-history.service';
+import { PatientReportsService } from './patient-reports.service';
 
 @Module({
   imports: [AuditModule, ConsentModule, MediaModule],
@@ -18,6 +19,7 @@ import { PatientHistoryService } from './patient-history.service';
     PatientsService,
     TagsService,
     PatientHistoryService,
+    PatientReportsService,
   ],
   exports: [PatientsService],
 })
