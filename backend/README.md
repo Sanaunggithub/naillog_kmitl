@@ -153,6 +153,15 @@ write redacted transactional audit diffs (BR-09).
 | PUT | `/api/v1/me/preferences?hospitalId=<uuid>` | Update preferences for an active hospital membership |
 | POST | `/api/v1/me/hospitals/:hospitalId/email-change` | Request a confirmed change to a hospital email |
 | POST | `/api/v1/me/email-change/confirm` | Public confirmation endpoint for a 24-hour, single-use email-change link |
+| GET | `/api/v1/me/upload-activity` | Get the current user's uploaded-photo counts and latest upload for the current Bangkok-local date |
+
+Upload activity is scoped to the current user and current hospital and excludes
+soft-deleted photos. The local date and its UTC query interval use
+`Asia/Bangkok`, including the day boundary at 17:00 UTC. Counts by upload
+status reflect only values present in the database. Photos waiting to upload
+and failed uploads are tracked by the app's offline queue on the device; a
+failed upload never reaches the server and therefore cannot appear in this
+endpoint.
 
 Preferences support `en` or `th`, imaging mode `clinical` or `dermoscope`,
 gallery sort `newest_first` or `oldest_first`, and JSON notification settings.
@@ -554,21 +563,40 @@ hospital, patient, item, and request metadata in `audit_logs`.
 |---|---|---|
 | GET | `/api/v1/patients/:id/reports/consent` | Download the exact stored signed consent, signer/obtainer details, signature image, and current consent status as PDF |
 | GET | `/api/v1/patients/:id/reports/summary` | Download patient demographics, current diagnosis and consent status, profile photo, and non-deleted photo-log summary as PDF |
+| GET | `/api/v1/patients/:id/reports/photos` | Download non-deleted photos grouped by log, with captions and active notes |
+| GET | `/api/v1/patients/:id/reports/comparison` | Download a side-by-side sheet for 2–4 photos belonging to the patient |
+| GET | `/api/v1/patients/:id/exports/photos.zip` | Stream selected original photos and a CSV manifest in a ZIP |
 
-Both routes use the active hospital and user role from `@CurrentContext`; a
-system administrator is denied and another hospital's or soft-deleted
-patient's ID returns the same 404. `pageSize=a4|letter` and `lang=th|en` are
-optional. The default language is the user's saved preference for that
-hospital, or English when unset. Thai reports use Buddhist Era dates. All
-report timestamps are displayed in Asia/Bangkok.
+All report and export routes use the active hospital and user role from
+`@CurrentContext`; a system administrator is denied and another hospital's or
+soft-deleted patient's ID returns the same 404. `pageSize=a4|letter` and
+`lang=th|en` are optional. The default language is the user's saved preference
+for that hospital, or English when unset. Thai reports use Buddhist Era dates.
+All report timestamps are displayed in Asia/Bangkok.
+
+Photo reports accept comma-separated or repeated `logIds`, `areas`
+(`left_hand`, `right_hand`, `left_foot`, `right_foot`), `digits` (1–5), and
+`modes` (`clinical`, `dermoscope`) filters. `photosPerPage` accepts 1, 2, 4,
+or 6 (default 4). Comparison requires 2–4 distinct `photoIds` from the same
+patient. Both endpoints accept the same optional `pageSize` and `lang` values
+as the other reports. Photo captions and note timestamps use the report
+language and Bangkok time; photo report notes include the author and role.
+Stored photo rotations and crop rectangles are applied during rendering;
+original objects are never modified. Missing or undecodable images use a
+labelled placeholder. A photo selection over `REPORT_MAX_PHOTOS` returns 422
+with `REPORT_TOO_LARGE`; a selection with no matching photos returns 422 with
+`REPORT_EMPTY`.
 
 The report routes build a complete PDF buffer, write one server-side EXPORT
 audit entry, and only then return the attachment. The frontend must not call
 the POST consent-document print or patient-export endpoints for these
-downloads. Responses use `Cache-Control: no-store`; filenames contain only the
-patient HN and date. Personal patient tags and hidden-patient state are never
-included (BR-06). Reports use Sarabun New regular/bold TTF assets with the
-included SIPA font license; no browser or headless rendering is used.
+downloads. Photo report and comparison EXPORT entries include only the report
+kind, PDF format, and log/photo/note counts; they never include note text,
+patient names, or storage keys. Responses use `Cache-Control: no-store`;
+filenames contain only the patient HN and date. Personal patient tags and
+hidden-patient state are never included (BR-06). Reports use Sarabun New
+regular/bold TTF assets with the included SIPA font license; no browser or
+headless rendering is used.
 
 Images are read through the internal MinIO client and resized sequentially
 with Sharp. Missing or undecodable images are represented by a labelled
@@ -579,6 +607,18 @@ placeholder. Configure resource bounds with:
 | `REPORT_MAX_BYTES` | `52428800` | Maximum generated PDF size (50 MiB) |
 | `REPORT_MAX_CONCURRENCY` | `2` | Simultaneous report generations; excess requests return 503 with `Retry-After` |
 | `REPORT_IMAGE_MAX_PX` | `1600` | Maximum width or height for report images |
+| `REPORT_MAX_PHOTOS` | `40` | Maximum number of photos in one photo report |
+| `REPORT_ZIP_MAX_FILES` | `200` | Maximum number of original files in one ZIP export |
+| `REPORT_ZIP_MAX_BYTES` | `1073741824` | Maximum combined original object size in one ZIP export (1 GiB) |
+
+Photo ZIP exports accept optional comma-separated or repeated `photoIds` and
+`logIds`. When both are provided, they select the union of matching photos.
+The export rejects selections exceeding either ZIP limit before sending any
+bytes. Original objects are streamed through the internal storage client;
+archive filenames are ASCII-only and contain no patient name. The manifest
+includes the file, position, mode, Bangkok-local capture time, and capturing
+user. Each download writes one EXPORT audit entry before streaming starts,
+including only log, photo, and active-note counts.
 
 ## Photo capture, logs, and gallery
 

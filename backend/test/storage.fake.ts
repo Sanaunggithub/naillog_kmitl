@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 export class InMemoryStorageFake {
   readonly objects = new Map<string, Buffer>();
   private readonly buckets = new Set<string>();
@@ -19,6 +21,15 @@ export class InMemoryStorageFake {
   getObject(key: string): Promise<Buffer | null> {
     const object = this.objects.get(key);
     return Promise.resolve(object ? Buffer.from(object) : null);
+  }
+
+  getObjectStream(key: string): Promise<Readable | null> {
+    const object = this.objects.get(key);
+    return Promise.resolve(object ? Readable.from(Buffer.from(object)) : null);
+  }
+
+  getObjectSize(key: string): Promise<number | null> {
+    return Promise.resolve(this.objects.get(key)?.byteLength ?? null);
   }
 
   removeObject(key: string): Promise<void> {

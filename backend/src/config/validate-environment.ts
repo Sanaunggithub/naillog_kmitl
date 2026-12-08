@@ -41,6 +41,21 @@ export function validateEnvironment(environment: Environment): Environment {
     1_600,
     'REPORT_IMAGE_MAX_PX',
   );
+  const reportMaxPhotos = positiveInteger(
+    environment.REPORT_MAX_PHOTOS,
+    40,
+    'REPORT_MAX_PHOTOS',
+  );
+  const reportZipMaxFiles = positiveInteger(
+    environment.REPORT_ZIP_MAX_FILES,
+    200,
+    'REPORT_ZIP_MAX_FILES',
+  );
+  const reportZipMaxBytes = positiveInteger(
+    environment.REPORT_ZIP_MAX_BYTES,
+    1_073_741_824,
+    'REPORT_ZIP_MAX_BYTES',
+  );
   const required = [
     'DATABASE_URL',
     'FRONTEND_URL',
@@ -140,6 +155,9 @@ export function validateEnvironment(environment: Environment): Environment {
     REPORT_MAX_BYTES: String(reportMaxBytes),
     REPORT_MAX_CONCURRENCY: String(reportMaxConcurrency),
     REPORT_IMAGE_MAX_PX: String(reportImageMaxPixels),
+    REPORT_MAX_PHOTOS: String(reportMaxPhotos),
+    REPORT_ZIP_MAX_FILES: String(reportZipMaxFiles),
+    REPORT_ZIP_MAX_BYTES: String(reportZipMaxBytes),
   };
 }
 

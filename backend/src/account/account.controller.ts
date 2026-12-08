@@ -23,6 +23,7 @@ import {
 } from './dto/account.dto';
 import { AccountService } from './account.service';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Roles } from '../auth/decorators/roles.decorator';
 import {
   AccountResponse,
   EmailChangeConfirmedResponse,
@@ -40,6 +41,15 @@ export class AccountController {
   @ApiResponse({ status: 200, type: AccountResponse })
   getAccount(@CurrentContext() context: AuthContext) {
     return this.account.getAccount(context);
+  }
+
+  @Get('upload-activity')
+  @Roles('doctor', 'hospital_staff', 'hospital_admin')
+  @ApiOperation({ summary: "Get today's photo upload activity" })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 403 })
+  getUploadActivity(@CurrentContext() context: AuthContext) {
+    return this.account.getUploadActivity(context);
   }
 
   @Patch('account')

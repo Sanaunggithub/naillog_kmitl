@@ -63,13 +63,8 @@ export class StorageService {
   }
 
   async getObject(key: string): Promise<Buffer | null> {
-    let stream: Readable;
-    try {
-      stream = await this.client.getObject(this.bucket, key);
-    } catch (error) {
-      if (storageErrorCode(error) === 'NoSuchKey') return null;
-      throw error;
-    }
+    const stream = await this.getObjectStream(key);
+    if (!stream) return null;
 
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
@@ -79,6 +74,25 @@ export class StorageService {
       stream.once('error', (error: Error) => reject(error));
       stream.once('end', () => resolve(Buffer.concat(chunks)));
     });
+  }
+
+  async getObjectStream(key: string): Promise<Readable | null> {
+    try {
+      return await this.client.getObject(this.bucket, key);
+    } catch (error) {
+      if (isMissingStorageObject(error)) return null;
+      throw error;
+    }
+  }
+
+  async getObjectSize(key: string): Promise<number | null> {
+    try {
+      const stat = await this.client.statObject(this.bucket, key);
+      return stat.size;
+    } catch (error) {
+      if (isMissingStorageObject(error)) return null;
+      throw error;
+    }
   }
 
   async presignedGetUrl(key: string, expirySeconds = 300): Promise<string> {
@@ -109,4 +123,9 @@ function storageErrorCode(error: unknown): string | null {
     return error.code;
   }
   return null;
+}
+
+function isMissingStorageObject(error: unknown): boolean {
+  const code = storageErrorCode(error);
+  return code === 'NoSuchKey' || code === 'NotFound';
 }
