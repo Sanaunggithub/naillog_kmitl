@@ -13,6 +13,7 @@ export type ClinicalIconName =
   | "hand"
   | "home"
   | "hospital"
+  | "logout"
   | "mail"
   | "patient"
   | "person"
@@ -94,6 +95,9 @@ export function ClinicalIcon({
         <>
           <path d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M12 7v5M9.5 9.5h5" />
         </>
+      )}
+      {name === "logout" && (
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9" />
       )}
       {name === "hand" && (
         <path d="M8 11V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7c0 4-2.7 7-6.5 7h-1c-2.5 0-4.1-1.2-5.3-3.1L4.5 15a1.7 1.7 0 0 1 2.8-1.9L8 14" />
