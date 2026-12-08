@@ -548,6 +548,38 @@ its response shape. Signature image access is provided only through a
 five-minute presigned URL. PRINT and EXPORT actions record the actor, active
 hospital, patient, item, and request metadata in `audit_logs`.
 
+### Patient PDF reports
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/patients/:id/reports/consent` | Download the exact stored signed consent, signer/obtainer details, signature image, and current consent status as PDF |
+| GET | `/api/v1/patients/:id/reports/summary` | Download patient demographics, current diagnosis and consent status, profile photo, and non-deleted photo-log summary as PDF |
+
+Both routes use the active hospital and user role from `@CurrentContext`; a
+system administrator is denied and another hospital's or soft-deleted
+patient's ID returns the same 404. `pageSize=a4|letter` and `lang=th|en` are
+optional. The default language is the user's saved preference for that
+hospital, or English when unset. Thai reports use Buddhist Era dates. All
+report timestamps are displayed in Asia/Bangkok.
+
+The report routes build a complete PDF buffer, write one server-side EXPORT
+audit entry, and only then return the attachment. The frontend must not call
+the POST consent-document print or patient-export endpoints for these
+downloads. Responses use `Cache-Control: no-store`; filenames contain only the
+patient HN and date. Personal patient tags and hidden-patient state are never
+included (BR-06). Reports use Sarabun New regular/bold TTF assets with the
+included SIPA font license; no browser or headless rendering is used.
+
+Images are read through the internal MinIO client and resized sequentially
+with Sharp. Missing or undecodable images are represented by a labelled
+placeholder. Configure resource bounds with:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `REPORT_MAX_BYTES` | `52428800` | Maximum generated PDF size (50 MiB) |
+| `REPORT_MAX_CONCURRENCY` | `2` | Simultaneous report generations; excess requests return 503 with `Retry-After` |
+| `REPORT_IMAGE_MAX_PX` | `1600` | Maximum width or height for report images |
+
 ## Photo capture, logs, and gallery
 
 These endpoints use the current hospital from the authenticated context. Only

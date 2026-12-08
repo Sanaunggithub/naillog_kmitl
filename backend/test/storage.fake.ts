@@ -16,6 +16,11 @@ export class InMemoryStorageFake {
     this.objects.set(key, Buffer.from(contents));
   }
 
+  getObject(key: string): Promise<Buffer | null> {
+    const object = this.objects.get(key);
+    return Promise.resolve(object ? Buffer.from(object) : null);
+  }
+
   removeObject(key: string): Promise<void> {
     this.objects.delete(key);
     return Promise.resolve();

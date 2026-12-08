@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
+import type { Readable } from 'node:stream';
 
 @Injectable()
 export class StorageService {
@@ -61,6 +62,25 @@ export class StorageService {
     await this.client.removeObject(this.bucket, key);
   }
 
+  async getObject(key: string): Promise<Buffer | null> {
+    let stream: Readable;
+    try {
+      stream = await this.client.getObject(this.bucket, key);
+    } catch (error) {
+      if (storageErrorCode(error) === 'NoSuchKey') return null;
+      throw error;
+    }
+
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer | Uint8Array) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      stream.once('error', (error: Error) => reject(error));
+      stream.once('end', () => resolve(Buffer.concat(chunks)));
+    });
+  }
+
   async presignedGetUrl(key: string, expirySeconds = 300): Promise<string> {
     return this.presigningClient.presignedGetObject(
       this.bucket,
@@ -77,4 +97,16 @@ export class StorageService {
     })();
     await this.bucketReady;
   }
+}
+
+function storageErrorCode(error: unknown): string | null {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+  ) {
+    return error.code;
+  }
+  return null;
 }

@@ -12,13 +12,14 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseInterceptors,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthContext } from '../auth/auth.types';
@@ -34,7 +35,13 @@ import { SetDiagnosisDto } from './dto/set-diagnosis.dto';
 import { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
 import { PatientProfileService } from './patient-profile.service';
+import {
+  PatientReportsService,
+  ReportCapacityException,
+} from './patient-reports.service';
+import type { GeneratedReport } from './patient-reports.service';
 import { PatientsService } from './patients.service';
+import { PatientReportQueryDto } from './dto/patient-report-query.dto';
 import {
   ApiBody,
   ApiConsumes,
@@ -91,6 +98,7 @@ export class PatientsController {
     private readonly patients: PatientsService,
     private readonly consent: ConsentService,
     private readonly profile: PatientProfileService,
+    private readonly reports: PatientReportsService,
   ) {}
 
   @Post()
@@ -420,6 +428,74 @@ export class PatientsController {
     );
   }
 
+  @Get(':id/reports/consent')
+  @ApiOperation({ summary: 'Download the signed consent report as a PDF' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'pageSize', required: false, enum: ['a4', 'letter'] })
+  @ApiQuery({ name: 'lang', required: false, enum: ['th', 'en'] })
+  @ApiResponse({ status: 200, description: 'PDF consent report' })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 503, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async downloadConsentReport(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientReportQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    try {
+      const report = await this.reports.consentReport(
+        patientId,
+        context,
+        request,
+        query,
+      );
+      setPdfResponse(response, report, 'consent');
+      response.send(report.buffer);
+    } catch (error) {
+      setCapacityRetryHeader(error, response);
+      throw error;
+    }
+  }
+
+  @Get(':id/reports/summary')
+  @ApiOperation({ summary: 'Download the patient summary as a PDF' })
+  @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
+  @ApiQuery({ name: 'pageSize', required: false, enum: ['a4', 'letter'] })
+  @ApiQuery({ name: 'lang', required: false, enum: ['th', 'en'] })
+  @ApiResponse({ status: 200, description: 'PDF patient summary' })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 503, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  async downloadPatientSummary(
+    @CurrentContext() context: AuthContext,
+    @Param('id', ParseUUIDPipe) patientId: string,
+    @Query() query: PatientReportQueryDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    if (!context.hospitalId) throw new ForbiddenException();
+    try {
+      const report = await this.reports.patientSummary(
+        patientId,
+        context,
+        request,
+        query,
+      );
+      setPdfResponse(response, report, 'summary');
+      response.send(report.buffer);
+    } catch (error) {
+      setCapacityRetryHeader(error, response);
+      throw error;
+    }
+  }
+
   @Post(':id/consent/document/print')
   @ApiOperation({ summary: 'Record a consent document print or export' })
   @ApiParam({ name: 'id', format: 'uuid', example: '<uuid>' })
@@ -667,5 +743,33 @@ export class PatientsController {
     @Req() request: Request,
   ) {
     return this.patients.restore(context, request, patientId);
+  }
+}
+
+function setPdfResponse(
+  response: Response,
+  report: GeneratedReport,
+  reportType: 'consent' | 'summary',
+): void {
+  const safeHn = report.patientHn.replace(/[^A-Za-z0-9_-]/g, '_') || 'unknown';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(report.generatedAt);
+  const date = `${parts.find(({ type }) => type === 'year')?.value}${parts.find(({ type }) => type === 'month')?.value}${parts.find(({ type }) => type === 'day')?.value}`;
+  response.setHeader('Content-Type', 'application/pdf');
+  response.setHeader(
+    'Content-Disposition',
+    `attachment; filename="patient-${reportType}-${safeHn}-${date}.pdf"`,
+  );
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Content-Length', report.buffer.byteLength);
+}
+
+function setCapacityRetryHeader(error: unknown, response: Response): void {
+  if (error instanceof ReportCapacityException) {
+    response.setHeader('Retry-After', '1');
   }
 }

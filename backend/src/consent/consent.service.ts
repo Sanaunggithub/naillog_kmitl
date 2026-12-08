@@ -266,6 +266,10 @@ export class ConsentService {
     return this.getPatientConsent(patientId, hospitalId, { context, request });
   }
 
+  async getPatientConsentReportData(patientId: string, hospitalId: string) {
+    return this.findPatientConsentDetails(patientId, hospitalId);
+  }
+
   async recordConsentDocumentPrint(
     patientId: string,
     hospitalId: string,
@@ -414,7 +418,7 @@ export class ConsentService {
             obtainer: {
               select: { firstName: true, lastName: true, title: true },
             },
-            version: { select: { versionNumber: true } },
+            version: { select: { versionNumber: true, status: true } },
           },
         },
       },
