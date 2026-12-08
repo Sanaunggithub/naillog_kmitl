@@ -121,12 +121,7 @@ export default function ClinicalLoginPage() {
         return;
       }
 
-      const data = await res.json();
-      // Check this in the browser console. If it has a loginTicket and a
-      // list of hospitals, a "choose hospital" step is needed.
-      console.log(data);
-
-      router.push("/"); // change to your real post-login page
+      router.push("/doctor/home");
     } catch {
       setError("Can't reach the server. Try again.");
     } finally {
