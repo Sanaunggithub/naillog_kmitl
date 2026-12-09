@@ -39,16 +39,14 @@ function getErrorMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
   const baseUrl = API_BASE_URL.replace(/\/+$/, "");
   let response: Response;
 
   try {
     response = await fetch(`${baseUrl}/api/v1${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      ...options,
       credentials: "include",
-      body: JSON.stringify(body),
     });
   } catch {
     throw new ApiClientError(
@@ -81,4 +79,16 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   }
 
   return responseBody as T;
+}
+
+export async function apiGet<T>(path: string): Promise<T> {
+  return apiRequest<T>(path, { method: "GET" });
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  return apiRequest<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }

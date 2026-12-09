@@ -3,11 +3,6 @@ export const CLINICAL_HOME_PROFILE = {
   displayName: "Dr. Peerada Sermswan",
 };
 
-export const CLINICAL_HOME_HOSPITAL = {
-  name: "Bangkok Skin Hospital",
-  role: "Doctor",
-};
-
 type ClinicalHomeLink = {
   label: string;
   description: string;
