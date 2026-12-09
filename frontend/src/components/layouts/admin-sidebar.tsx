@@ -111,7 +111,7 @@ export function AdminSidebar({
   footerLinkHref,
 }: AdminSidebarProps) {
   return (
-    <aside className="flex min-h-screen w-[222px] shrink-0 flex-col bg-[#211a15] px-[14px] py-[18px] text-white max-md:min-h-0 max-md:w-full max-md:px-3 max-md:py-3">
+    <aside className="flex min-h-screen w-[212px] shrink-0 flex-col bg-[#211a15] px-[14px] py-[18px] text-white max-md:min-h-0 max-md:w-full max-md:px-3 max-md:py-3">
       <Link
         aria-label="Naillog Admin home"
         className="mb-[17px] inline-flex w-fit items-center gap-[10px] px-[5px] text-[16px] font-semibold tracking-[-0.03em] max-md:mb-3"
