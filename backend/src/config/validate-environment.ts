@@ -40,6 +40,13 @@ export function validateEnvironment(environment: Environment): Environment {
   const mailTransport = environment.MAIL_TRANSPORT ?? 'smtp';
   const smtpHost = environment.SMTP_HOST ?? 'localhost';
   const smtpPort = environment.SMTP_PORT ?? '1025';
+  const smtpSecure = environment.SMTP_SECURE ?? 'false';
+  const smtpRequireTls =
+    environment.SMTP_REQUIRE_TLS?.trim() || (production ? 'true' : 'false');
+  const allowUnauthenticatedSmtp =
+    environment.ALLOW_UNAUTHENTICATED_SMTP ?? 'false';
+  const smtpUser = environment.SMTP_USER?.trim();
+  const smtpPassword = environment.SMTP_PASSWORD;
   const mailFrom = environment.MAIL_FROM ?? 'Naillog <no-reply@naillog.local>';
   const adminWebUrl =
     environment.ADMIN_WEB_URL ?? 'http://localhost:3000/admin';
@@ -129,6 +136,18 @@ export function validateEnvironment(environment: Environment): Environment {
   if (!smtpHost.trim() || !mailFrom.trim()) {
     fail('SMTP_HOST and MAIL_FROM must not be empty');
   }
+  if (smtpUser && !smtpPassword) {
+    fail('SMTP_PASSWORD must be set when SMTP_USER is set');
+  }
+  if (!['true', 'false'].includes(smtpSecure.toLowerCase())) {
+    fail('SMTP_SECURE must be true or false');
+  }
+  if (!['true', 'false'].includes(smtpRequireTls.toLowerCase())) {
+    fail('SMTP_REQUIRE_TLS must be true or false');
+  }
+  if (!['true', 'false'].includes(allowUnauthenticatedSmtp.toLowerCase())) {
+    fail('ALLOW_UNAUTHENTICATED_SMTP must be true or false');
+  }
 
   const accessTtl = environment.JWT_ACCESS_TTL ?? '15m';
   if (!/^[1-9]\d*(s|m|h)$/.test(accessTtl)) {
@@ -178,6 +197,11 @@ export function validateEnvironment(environment: Environment): Environment {
     MAIL_TRANSPORT: mailTransport,
     SMTP_HOST: smtpHost,
     SMTP_PORT: smtpPort,
+    SMTP_USER: smtpUser,
+    SMTP_PASSWORD: smtpPassword,
+    SMTP_SECURE: smtpSecure.toLowerCase(),
+    SMTP_REQUIRE_TLS: smtpRequireTls.toLowerCase(),
+    ALLOW_UNAUTHENTICATED_SMTP: allowUnauthenticatedSmtp.toLowerCase(),
     MAIL_FROM: mailFrom,
     ADMIN_WEB_URL: adminWebUrl,
     MINIO_PUBLIC_ENDPOINT: minioPublicEndpoint,

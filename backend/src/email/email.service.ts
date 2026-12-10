@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import nodemailer, { type Transporter } from 'nodemailer';
+import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer';
 
 export interface InvitationEmail {
   email: string;
@@ -45,14 +45,32 @@ export class EmailService {
   constructor(config: ConfigService) {
     this.transport = config.getOrThrow<'smtp' | 'console'>('MAIL_TRANSPORT');
     this.mailFrom = config.getOrThrow<string>('MAIL_FROM');
-    this.transporter =
-      this.transport === 'smtp'
-        ? nodemailer.createTransport({
-            host: config.getOrThrow<string>('SMTP_HOST'),
-            port: Number(config.getOrThrow<string>('SMTP_PORT')),
-            secure: false,
-          })
-        : null;
+    const smtpUser = config.get<string>('SMTP_USER')?.trim() || undefined;
+    const smtpPassword = config.get<string>('SMTP_PASSWORD');
+    const smtpSecure = config.get<string>('SMTP_SECURE') === 'true';
+    const requireTls =
+      config.get<string>('SMTP_REQUIRE_TLS')?.trim() ||
+      (config.get<string>('NODE_ENV') === 'production' ? 'true' : 'false');
+
+    if (this.transport === 'console') {
+      this.transporter = null;
+      return;
+    }
+
+    const options = {
+      host: config.getOrThrow<string>('SMTP_HOST'),
+      port: Number(config.getOrThrow<string>('SMTP_PORT')),
+      secure: smtpSecure,
+      requireTLS: requireTls.toLowerCase() === 'true',
+      ...(smtpUser
+        ? { auth: { user: smtpUser, pass: smtpPassword ?? '' } }
+        : {}),
+    };
+    try {
+      this.transporter = nodemailer.createTransport(options);
+    } catch {
+      throw new Error('SMTP transport initialization failed');
+    }
   }
 
   async sendInvitation(input: InvitationEmail): Promise<void> {
@@ -87,7 +105,7 @@ export class EmailService {
 
     if (!this.transporter)
       throw new Error('SMTP transporter is not configured');
-    await this.transporter.sendMail({
+    await this.sendMail({
       from: this.mailFrom,
       to: input.email,
       subject,
@@ -112,7 +130,7 @@ export class EmailService {
 
     if (!this.transporter)
       throw new Error('SMTP transporter is not configured');
-    await this.transporter.sendMail({
+    await this.sendMail({
       from: this.mailFrom,
       to: input.email,
       subject: 'Naillog account temporarily locked',
@@ -139,7 +157,7 @@ export class EmailService {
 
     if (!this.transporter)
       throw new Error('SMTP transporter is not configured');
-    await this.transporter.sendMail({
+    await this.sendMail({
       from: this.mailFrom,
       to: input.email,
       subject: 'Confirm your Naillog email change',
@@ -170,7 +188,7 @@ export class EmailService {
 
     if (!this.transporter)
       throw new Error('SMTP transporter is not configured');
-    await this.transporter.sendMail({
+    await this.sendMail({
       from: this.mailFrom,
       to: input.email,
       subject: 'Reset your Naillog password',
@@ -192,12 +210,23 @@ export class EmailService {
 
     if (!this.transporter)
       throw new Error('SMTP transporter is not configured');
-    await this.transporter.sendMail({
+    await this.sendMail({
       from: this.mailFrom,
       to: input.email,
       subject: input.subject,
       text: input.body,
     });
+  }
+
+  private async sendMail(options: SendMailOptions): Promise<void> {
+    if (!this.transporter) {
+      throw new Error('SMTP transporter is not configured');
+    }
+    try {
+      await this.transporter.sendMail(options);
+    } catch {
+      throw new Error('SMTP email delivery failed');
+    }
   }
 }
 

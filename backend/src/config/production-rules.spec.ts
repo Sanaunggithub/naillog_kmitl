@@ -16,6 +16,8 @@ const validProductionEnvironment: Record<string, string> = {
   MINIO_PUBLIC_ENDPOINT: 'https://photos.example.org',
   MAIL_TRANSPORT: 'smtp',
   SMTP_HOST: 'smtp.example.org',
+  SMTP_USER: 'smtp-user',
+  SMTP_PASSWORD: 'smtp-password',
   SWAGGER_ENABLED: 'false',
   BACKUP_ENABLED: 'true',
 };
@@ -87,6 +89,30 @@ describe('production configuration rules', () => {
     ]);
     expect(() => validateEnvironment(validProductionEnvironment)).not.toThrow();
     warning.mockRestore();
+  });
+
+  it('requires named SMTP credentials unless unauthenticated SMTP is explicitly allowed', () => {
+    const result = productionRules({
+      ...validProductionEnvironment,
+      SMTP_USER: '',
+      SMTP_PASSWORD: '',
+    });
+    expect(result.errors).toContain(
+      'SMTP_USER is required for production SMTP unless ALLOW_UNAUTHENTICATED_SMTP=true',
+    );
+    expect(result.errors).toContain(
+      'SMTP_PASSWORD is required for production SMTP unless ALLOW_UNAUTHENTICATED_SMTP=true',
+    );
+    expect(result.errors.join('\n')).not.toContain('smtp-password');
+
+    expect(
+      productionRules({
+        ...validProductionEnvironment,
+        SMTP_USER: '',
+        SMTP_PASSWORD: '',
+        ALLOW_UNAUTHENTICATED_SMTP: 'true',
+      }).errors,
+    ).toEqual([]);
   });
 
   it('requires explicit production Swagger approval and validates configured encryption keys', () => {
