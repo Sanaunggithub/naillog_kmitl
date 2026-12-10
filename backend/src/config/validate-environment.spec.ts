@@ -38,9 +38,57 @@ describe('Email transport configuration', () => {
       MAIL_TRANSPORT: 'smtp',
       SMTP_HOST: 'localhost',
       SMTP_PORT: '1025',
+      SMTP_SECURE: 'false',
+      SMTP_REQUIRE_TLS: 'false',
       MAIL_FROM: 'Naillog <no-reply@naillog.local>',
       ADMIN_WEB_URL: 'http://localhost:3000/admin',
       MINIO_PUBLIC_ENDPOINT: 'http://localhost:9000',
+    });
+  });
+
+  it('requires an SMTP password when a username is configured', () => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        SMTP_USER: 'mailpit-user',
+      }),
+    ).toThrow('SMTP_PASSWORD must be set when SMTP_USER is set');
+  });
+
+  it('defaults STARTTLS to required in production and accepts explicit TLS settings', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        NODE_ENV: 'production',
+        COOKIE_SECURE: 'true',
+        DATABASE_URL: 'postgresql://app:production-password@db/naillog',
+        JWT_SECRET: 'jwt-secret-that-is-long-enough-and-not-a-placeholder',
+        NATIONAL_ID_HASH_KEY:
+          'identity-hash-key-that-is-long-enough-for-production',
+        MINIO_ACCESS_KEY: 'production-storage-access',
+        MINIO_SECRET_KEY: 'production-storage-secret',
+        FRONTEND_URL: 'https://app.example.org',
+        ADMIN_WEB_URL: 'https://admin.example.org',
+        MINIO_PUBLIC_ENDPOINT: 'https://files.example.org',
+        SMTP_HOST: 'smtp.example.org',
+        SMTP_USER: 'smtp-user',
+        SMTP_PASSWORD: 'smtp-password',
+        SMTP_REQUIRE_TLS: '',
+      }),
+    ).toMatchObject({
+      SMTP_SECURE: 'false',
+      SMTP_REQUIRE_TLS: 'true',
+    });
+
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        SMTP_SECURE: 'true',
+        SMTP_REQUIRE_TLS: 'false',
+      }),
+    ).toMatchObject({
+      SMTP_SECURE: 'true',
+      SMTP_REQUIRE_TLS: 'false',
     });
   });
 

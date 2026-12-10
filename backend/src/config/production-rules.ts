@@ -76,6 +76,18 @@ export function productionRules(environment: Environment): {
     errors.push('SMTP_HOST must not be mailpit or localhost');
   }
   if (
+    (environment.MAIL_TRANSPORT ?? 'smtp').toLowerCase() === 'smtp' &&
+    environment.ALLOW_UNAUTHENTICATED_SMTP?.toLowerCase() !== 'true'
+  ) {
+    for (const name of ['SMTP_USER', 'SMTP_PASSWORD']) {
+      if (!environment[name]?.trim()) {
+        errors.push(
+          `${name} is required for production SMTP unless ALLOW_UNAUTHENTICATED_SMTP=true`,
+        );
+      }
+    }
+  }
+  if (
     environment.SWAGGER_ENABLED === 'true' &&
     environment.ALLOW_SWAGGER_IN_PRODUCTION !== 'true'
   ) {

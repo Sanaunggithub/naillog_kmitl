@@ -38,6 +38,12 @@ reports all failed rules in one error without printing secret values. Configure
 the default database and MinIO credentials. `FRONTEND_URL`, `ADMIN_WEB_URL`,
 and `MINIO_PUBLIC_ENDPOINT` must use HTTPS and must not point to localhost.
 Production mail must use SMTP with a real `SMTP_HOST`, not Mailpit or localhost.
+Set `SMTP_USER` and `SMTP_PASSWORD` for authenticated relays. For a trusted
+internal relay only, unauthenticated SMTP can be allowed with
+`ALLOW_UNAUTHENTICATED_SMTP=true`; otherwise production requires both
+credentials. `SMTP_SECURE=true` enables implicit TLS (typically port 465);
+otherwise `SMTP_REQUIRE_TLS=true` requires STARTTLS and defaults to true in
+production. Never put SMTP credentials in logs or commit them.
 Swagger remains disabled unless both `SWAGGER_ENABLED=true` and
 `ALLOW_SWAGGER_IN_PRODUCTION=true` are set. Startup warns if backups are
 disabled and that backups are not encrypted; restrict backup storage and copy
@@ -48,6 +54,9 @@ proxies in front of the API (for example, `1` for one proxy); do not enable
 proxy trust unless the network path is controlled. Express then uses the
 forwarded client address for audit IPs and secure-cookie behavior. Helmet's
 default security headers are enabled, and `X-Powered-By` is disabled.
+
+See the [production deployment guide](../docs/deployment.md) for the Docker
+Compose production stack, HTTPS proxy, and operational procedures.
 
 The development seed is refused in production. To create the initial system
 administrator, run `npm run bootstrap:admin` once against the production
@@ -335,12 +344,20 @@ updated through role management. Invitation creation, resend, replacement
 revocation, and explicit revocation write their audit entry inside the same
 database transaction as the invitation change (BR-09).
 
-Email configuration uses `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, and
-`MAIL_TRANSPORT=smtp|console`. Compose connects the backend to Mailpit at
-`mailpit:1025`; its web inbox is at `http://localhost:8025`. Console transport
-is allowed only with `NODE_ENV=development`; it writes the acceptance link to
-the server log for local development. Production must use SMTP. The token is
-never logged in SMTP mode.
+Email configuration uses `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+`SMTP_PASSWORD`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `MAIL_FROM`, and
+`MAIL_TRANSPORT=smtp|console`. SMTP authentication is enabled only when
+`SMTP_USER` is set, and then `SMTP_PASSWORD` is required. `SMTP_SECURE=true`
+selects implicit TLS (usually port 465); otherwise `SMTP_REQUIRE_TLS=true`
+requires STARTTLS. STARTTLS defaults to true in production and false elsewhere.
+Compose connects the backend to Mailpit at `mailpit:1025`; its web inbox is at
+`http://localhost:8025`. Leave both credentials empty and keep TLS disabled for
+local Mailpit. Production requires credentials unless
+`ALLOW_UNAUTHENTICATED_SMTP=true` is explicitly set for a trusted internal
+relay. Console transport is allowed only with `NODE_ENV=development`; it writes
+the acceptance link to the server log for local development. SMTP credentials
+and transport configuration are never logged, and SMTP passwords are redacted
+from delivery error messages.
 
 Invitation links are handled by public, globally versioned routes:
 
