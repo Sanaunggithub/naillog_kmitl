@@ -28,8 +28,10 @@ ticket to a different browser.
 
 Use `GET /auth/me` for the current context. `POST /auth/switch-context` accepts
 `hospitalId`, `role`, or both; the backend revalidates the membership and
-interface. A system-admin session cannot switch. To open hospital administration
-from an eligible app session, POST `/auth/app/admin-handoff`, navigate to its
+interface. A system-admin response includes the account email in `user.email`;
+other interfaces do not expose that field. A system-admin session cannot switch.
+To open hospital administration from an eligible app session, POST
+`/auth/app/admin-handoff`, navigate to its
 `handoffUrl`, and exchange the single-use code using
 `POST /auth/hospital-admin/handoff-exchange`. The code expires after 60 seconds
 and is held in server process memory.

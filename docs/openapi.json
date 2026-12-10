@@ -652,6 +652,11 @@
       },
       "AuthUser": {
         "properties": {
+          "email": {
+            "description": "Included for system-administrator sessions.",
+            "nullable": true,
+            "type": "string"
+          },
           "firstName": {
             "example": "<first name>",
             "type": "string"

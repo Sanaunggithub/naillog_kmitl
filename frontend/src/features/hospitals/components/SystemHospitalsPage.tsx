@@ -78,9 +78,6 @@ export default function SystemHospitalsPage() {
       <AdminSidebar
         activeHref="/system-admin/hospitals"
         navItems={NAV_ITEMS}
-        profileEmail="thanawat@naillog.app"
-        profileInitials="TK"
-        profileName="Thanawat Klaisi"
         sectionLabel="System admin"
         workspaceName="Naillog platform"
       />
