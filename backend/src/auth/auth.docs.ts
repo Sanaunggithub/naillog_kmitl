@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AuthSuccessResponse {
   @ApiProperty({ example: true })
@@ -53,6 +53,12 @@ class AuthUser {
   @ApiProperty({ example: '<first name>' }) firstName: string;
   @ApiProperty({ example: '<last name>' }) lastName: string;
   @ApiProperty({ type: String, nullable: true }) title: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Included for system-administrator sessions.',
+  })
+  email?: string | null;
 }
 
 export class AuthMeResponse {

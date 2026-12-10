@@ -95,9 +95,6 @@ export default function SystemUsersPage() {
       <AdminSidebar
         activeHref="/system-admin/users"
         navItems={NAV_ITEMS}
-        profileEmail="thanawat@naillog.app"
-        profileInitials="TK"
-        profileName="Thanawat Klaisi"
         sectionLabel="System admin"
         workspaceName="Naillog platform"
       />

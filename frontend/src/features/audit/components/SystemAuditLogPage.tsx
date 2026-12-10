@@ -138,9 +138,6 @@ export default function SystemAuditLogPage() {
       <AdminSidebar
         activeHref="/system-admin/audit-log"
         navItems={NAV_ITEMS}
-        profileEmail="thanawat@naillog.app"
-        profileInitials="TK"
-        profileName="Thanawat Klaisi"
         sectionLabel="System admin"
         workspaceName="Naillog platform"
       />

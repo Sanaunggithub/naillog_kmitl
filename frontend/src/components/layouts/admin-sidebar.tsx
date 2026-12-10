@@ -1,4 +1,10 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { apiPost } from "@/lib/api-client";
+import { useSystemAdminAccount } from "@/features/auth/components/SystemAdminSessionProvider";
 
 export type AdminNavIcon =
   | "users"
@@ -22,9 +28,9 @@ type AdminSidebarProps = {
   workspaceAction?: string;
   navItems: AdminNavItem[];
   activeHref: string;
-  profileName: string;
-  profileEmail: string;
-  profileInitials: string;
+  profileName?: string;
+  profileEmail?: string;
+  profileInitials?: string;
   footerLinkLabel?: string;
   footerLinkHref?: string;
 };
@@ -104,12 +110,41 @@ export function AdminSidebar({
   workspaceAction,
   navItems,
   activeHref,
-  profileName,
-  profileEmail,
-  profileInitials,
+  profileName = "",
+  profileEmail = "",
+  profileInitials = "",
   footerLinkLabel,
   footerLinkHref,
 }: AdminSidebarProps) {
+  const router = useRouter();
+  const systemAdminAccount = useSystemAdminAccount();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const displayedName = systemAdminAccount?.displayName ?? profileName;
+  const displayedEmail = systemAdminAccount
+    ? systemAdminAccount.email
+    : profileEmail;
+  const displayedInitials = systemAdminAccount?.initials ?? profileInitials;
+
+  async function handleSignOut() {
+    if (!systemAdminAccount || isSigningOut) return;
+
+    setIsSigningOut(true);
+    setSignOutError(null);
+    try {
+      await apiPost<{ success: true }>("/auth/logout", {});
+      router.replace("/system-admin");
+      router.refresh();
+    } catch (error) {
+      setSignOutError(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign out. Please try again.",
+      );
+      setIsSigningOut(false);
+    }
+  }
+
   return (
     <aside className="flex min-h-screen w-[212px] shrink-0 flex-col bg-[#211a15] px-[14px] py-[18px] text-white max-md:min-h-0 max-md:w-full max-md:px-3 max-md:py-3">
       <Link
@@ -173,7 +208,7 @@ export function AdminSidebar({
         </ul>
       </nav>
 
-      <div className="mt-auto border-t border-[#3b332d] pt-[13px] max-md:hidden">
+      <div className="mt-auto border-t border-[#3b332d] pt-[13px] max-md:mt-3 max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:pt-3">
         {footerLinkLabel && footerLinkHref && (
           <Link
             className="inline-flex items-center gap-[8px] px-[6px] text-[11px] font-semibold text-[#f29a6d] hover:text-[#ffb28a]"
@@ -183,23 +218,43 @@ export function AdminSidebar({
             {footerLinkLabel}
           </Link>
         )}
-        <div className="mt-[9px] flex items-center gap-[9px] px-[5px]">
-          <span className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[#e76c28] text-[10px] font-semibold text-white">
-            {profileInitials}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-[11px] font-semibold">{profileName}</p>
-            <p className="truncate text-[10px] text-[#aaa19b]">
-              {profileEmail}
-            </p>
+        <div className="mt-[9px] flex items-center justify-between gap-3 max-md:mt-0 max-md:min-w-0 max-md:flex-1">
+          <div className="flex min-w-0 items-center gap-[9px] px-[5px]">
+            <span className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[#e76c28] text-[10px] font-semibold text-white">
+              {displayedInitials}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-semibold">
+                {displayedName}
+              </p>
+              <p className="truncate text-[10px] text-[#aaa19b]">
+                {displayedEmail ?? "Email unavailable"}
+              </p>
+            </div>
           </div>
+          {systemAdminAccount ? (
+            <button
+              className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d] disabled:cursor-wait disabled:opacity-60"
+              disabled={isSigningOut}
+              onClick={handleSignOut}
+              type="button"
+            >
+              {isSigningOut ? "Signing out..." : "Log out"}
+            </button>
+          ) : (
+            <Link
+              className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white"
+              href="/"
+            >
+              Log out
+            </Link>
+          )}
         </div>
-        <Link
-          className="mt-[9px] inline-block px-[5px] text-[10px] text-[#c5bdb7] hover:text-white"
-          href="/"
-        >
-          Log out
-        </Link>
+        {signOutError && (
+          <p className="mt-2 px-[5px] text-[11px] text-[#f3a18a]" role="alert">
+            {signOutError}
+          </p>
+        )}
       </div>
     </aside>
   );

@@ -3,11 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiPost } from "@/lib/api-client";
-import { CLINICAL_HOME_PROFILE } from "@/features/clinical-home/data/clinical-home";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import useClinicalIdentity, {
+  getClinicalDisplayName,
+  getClinicalInitials,
+} from "@/features/clinical-home/hooks/useClinicalIdentity";
 
 export default function ClinicalProfileMenu() {
   const router = useRouter();
+  const { snapshot } = useClinicalIdentity();
   const [isHovered, setIsHovered] = useState(false);
   const [isPinnedOpen, setIsPinnedOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -47,12 +51,18 @@ export default function ClinicalProfileMenu() {
       <button
         aria-expanded={isOpen}
         aria-haspopup="menu"
-        aria-label={`Signed in as ${CLINICAL_HOME_PROFILE.displayName}`}
+        aria-label={
+          snapshot.status === "ready"
+            ? `Signed in as ${getClinicalDisplayName(snapshot.identity.user)}`
+            : "Signed in"
+        }
         className="flex size-[48px] items-center justify-center rounded-full bg-[#f45b0a] text-[16px] font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:size-[52px]"
         onClick={() => setIsPinnedOpen((open) => !open)}
         type="button"
       >
-        {CLINICAL_HOME_PROFILE.initials}
+        {snapshot.status === "ready"
+          ? getClinicalInitials(snapshot.identity.user)
+          : "..."}
       </button>
 
       {isOpen && (

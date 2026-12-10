@@ -47,9 +47,6 @@ export default function SystemBackupsPage() {
       <AdminSidebar
         activeHref="/system-admin/backups"
         navItems={NAV_ITEMS}
-        profileEmail="thanawat@naillog.app"
-        profileInitials="TK"
-        profileName="Thanawat Klaisi"
         sectionLabel="System admin"
         workspaceName="Naillog platform"
       />
