@@ -6,6 +6,7 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { SwaggerModule } from '@nestjs/swagger';
 import { createOpenApiDocument } from './openapi/openapi';
+import { configureHttpSecurity } from './config/http-security';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -13,6 +14,7 @@ async function bootstrap() {
   });
   const config = app.get(ConfigService);
 
+  configureHttpSecurity(app, config.get<string>('TRUST_PROXY', 'false'));
   app.useBodyParser('json', { limit: '1mb' });
   app.useBodyParser('urlencoded', { extended: true, limit: '1mb' });
   app.setGlobalPrefix('api', { exclude: ['health'] });

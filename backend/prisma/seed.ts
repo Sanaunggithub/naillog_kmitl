@@ -364,6 +364,9 @@ async function ensureValidPatientConsent(
 }
 
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Development seed is forbidden in production');
+  }
   const passwordHash = await bcrypt.hash(DEVELOPMENT_PASSWORD, 12);
   const sysadmin = await ensureAccount(
     'sysadmin@naillog.test',

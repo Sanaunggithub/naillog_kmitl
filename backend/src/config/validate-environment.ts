@@ -1,8 +1,42 @@
 import { isAbsolute } from 'node:path';
+import { productionRules } from './production-rules';
 
 type Environment = Record<string, string | undefined>;
 
 export function validateEnvironment(environment: Environment): Environment {
+  const production = environment.NODE_ENV === 'production';
+  const result = productionRules({
+    ...environment,
+    ADMIN_WEB_URL: environment.ADMIN_WEB_URL ?? 'http://localhost:3000/admin',
+    MINIO_PUBLIC_ENDPOINT:
+      environment.MINIO_PUBLIC_ENDPOINT ?? 'http://localhost:9000',
+  });
+  const errors = [...result.errors];
+  for (const warning of result.warnings) console.warn(`WARNING: ${warning}`);
+  const fail = (message: string) => {
+    if (!production) throw new Error(message);
+    errors.push(message);
+  };
+  const integer = (
+    value: string | undefined,
+    fallback: number,
+    name: string,
+  ) => {
+    try {
+      return positiveInteger(value, fallback, name);
+    } catch {
+      fail(`${name} must be a positive integer`);
+      return fallback;
+    }
+  };
+  const trustProxy = environment.TRUST_PROXY ?? 'false';
+  if (
+    trustProxy !== 'false' &&
+    (!/^(0|[1-9]\d*)$/.test(trustProxy) ||
+      !Number.isSafeInteger(Number(trustProxy)))
+  ) {
+    fail('TRUST_PROXY must be false or a non-negative integer');
+  }
   const mailTransport = environment.MAIL_TRANSPORT ?? 'smtp';
   const smtpHost = environment.SMTP_HOST ?? 'localhost';
   const smtpPort = environment.SMTP_PORT ?? '1025';
@@ -18,40 +52,40 @@ export function validateEnvironment(environment: Environment): Environment {
     configuredBackupEnabled &&
     !['true', 'false'].includes(configuredBackupEnabled.toLowerCase())
   ) {
-    throw new Error('BACKUP_ENABLED must be true or false');
+    fail('BACKUP_ENABLED must be true or false');
   }
   if (!isAbsolute(backupDirectory)) {
-    throw new Error('BACKUP_DIR must be an absolute path');
+    fail('BACKUP_DIR must be an absolute path');
   }
   const backupEnabled = configuredBackupEnabled
     ? configuredBackupEnabled.toLowerCase() === 'true'
     : environment.NODE_ENV === 'production';
-  const reportMaxBytes = positiveInteger(
+  const reportMaxBytes = integer(
     environment.REPORT_MAX_BYTES,
     52_428_800,
     'REPORT_MAX_BYTES',
   );
-  const reportMaxConcurrency = positiveInteger(
+  const reportMaxConcurrency = integer(
     environment.REPORT_MAX_CONCURRENCY,
     2,
     'REPORT_MAX_CONCURRENCY',
   );
-  const reportImageMaxPixels = positiveInteger(
+  const reportImageMaxPixels = integer(
     environment.REPORT_IMAGE_MAX_PX,
     1_600,
     'REPORT_IMAGE_MAX_PX',
   );
-  const reportMaxPhotos = positiveInteger(
+  const reportMaxPhotos = integer(
     environment.REPORT_MAX_PHOTOS,
     40,
     'REPORT_MAX_PHOTOS',
   );
-  const reportZipMaxFiles = positiveInteger(
+  const reportZipMaxFiles = integer(
     environment.REPORT_ZIP_MAX_FILES,
     200,
     'REPORT_ZIP_MAX_FILES',
   );
-  const reportZipMaxBytes = positiveInteger(
+  const reportZipMaxBytes = integer(
     environment.REPORT_ZIP_MAX_BYTES,
     1_073_741_824,
     'REPORT_ZIP_MAX_BYTES',
@@ -69,50 +103,42 @@ export function validateEnvironment(environment: Environment): Environment {
   ];
   const missing = required.filter((name) => !environment[name]?.trim());
   if (missing.length) {
-    throw new Error(
-      `Missing required environment variables: ${missing.join(', ')}`,
-    );
+    fail(`Missing required environment variables: ${missing.join(', ')}`);
   }
 
   if ((environment.JWT_SECRET?.length ?? 0) < 32) {
-    throw new Error('JWT_SECRET must be at least 32 characters');
+    fail('JWT_SECRET must be at least 32 characters');
   }
   if ((environment.NATIONAL_ID_HASH_KEY?.length ?? 0) < 32) {
-    throw new Error('NATIONAL_ID_HASH_KEY must be at least 32 characters');
-  }
-  if (!['true', 'false'].includes(environment.COOKIE_SECURE!.toLowerCase())) {
-    throw new Error('COOKIE_SECURE must be true or false');
+    fail('NATIONAL_ID_HASH_KEY must be at least 32 characters');
   }
   if (
-    environment.NODE_ENV === 'production' &&
-    environment.COOKIE_SECURE!.toLowerCase() !== 'true'
+    !['true', 'false'].includes((environment.COOKIE_SECURE ?? '').toLowerCase())
   ) {
-    throw new Error('COOKIE_SECURE must be true in production');
+    fail('COOKIE_SECURE must be true or false');
   }
   if (!['smtp', 'console'].includes(mailTransport)) {
-    throw new Error('MAIL_TRANSPORT must be smtp or console');
+    fail('MAIL_TRANSPORT must be smtp or console');
   }
   if (mailTransport === 'console' && environment.NODE_ENV !== 'development') {
-    throw new Error('MAIL_TRANSPORT=console is only allowed in development');
+    fail('MAIL_TRANSPORT=console is only allowed in development');
   }
   if (!/^[1-9]\d*$/.test(smtpPort)) {
-    throw new Error('SMTP_PORT must be a positive integer');
+    fail('SMTP_PORT must be a positive integer');
   }
   if (!smtpHost.trim() || !mailFrom.trim()) {
-    throw new Error('SMTP_HOST and MAIL_FROM must not be empty');
+    fail('SMTP_HOST and MAIL_FROM must not be empty');
   }
 
   const accessTtl = environment.JWT_ACCESS_TTL ?? '15m';
   if (!/^[1-9]\d*(s|m|h)$/.test(accessTtl)) {
-    throw new Error(
-      'JWT_ACCESS_TTL must be a positive number followed by s, m, or h',
-    );
+    fail('JWT_ACCESS_TTL must be a positive number followed by s, m, or h');
   }
 
   try {
     new URL(environment.FRONTEND_URL!);
   } catch {
-    throw new Error('FRONTEND_URL must be an absolute URL');
+    fail('FRONTEND_URL must be an absolute URL');
   }
   try {
     const minioEndpoint = new URL(environment.MINIO_ENDPOINT!);
@@ -120,7 +146,7 @@ export function validateEnvironment(environment: Environment): Environment {
       throw new Error();
     }
   } catch {
-    throw new Error('MINIO_ENDPOINT must be an absolute HTTP(S) URL');
+    fail('MINIO_ENDPOINT must be an absolute HTTP(S) URL');
   }
   try {
     const publicMinioEndpoint = new URL(minioPublicEndpoint);
@@ -128,20 +154,26 @@ export function validateEnvironment(environment: Environment): Environment {
       throw new Error();
     }
   } catch {
-    throw new Error('MINIO_PUBLIC_ENDPOINT must be an absolute HTTP(S) URL');
+    fail('MINIO_PUBLIC_ENDPOINT must be an absolute HTTP(S) URL');
   }
   try {
     const adminUrl = new URL(adminWebUrl);
     if (!['http:', 'https:'].includes(adminUrl.protocol)) throw new Error();
   } catch {
-    throw new Error('ADMIN_WEB_URL must be an absolute HTTP(S) URL');
+    fail('ADMIN_WEB_URL must be an absolute HTTP(S) URL');
   }
   if ((environment.MINIO_BUCKET?.length ?? 0) < 3) {
-    throw new Error('MINIO_BUCKET must contain at least 3 characters');
+    fail('MINIO_BUCKET must contain at least 3 characters');
   }
 
+  if (errors.length) {
+    throw new Error(
+      `Invalid production configuration:\n- ${[...new Set(errors)].join('\n- ')}`,
+    );
+  }
   return {
     ...environment,
+    TRUST_PROXY: trustProxy,
     JWT_ACCESS_TTL: accessTtl,
     MAIL_TRANSPORT: mailTransport,
     SMTP_HOST: smtpHost,
