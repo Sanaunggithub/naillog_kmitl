@@ -1,10 +1,8 @@
 import Link from "next/link";
-import {
-  CLINICAL_HOME_HOSPITAL,
-  CLINICAL_HOME_LINKS,
-  CLINICAL_HOME_PROFILE,
-} from "@/features/clinical-home/data/clinical-home";
+import { CLINICAL_HOME_LINKS } from "@/features/clinical-home/data/clinical-home";
 import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
+import ClinicalHomeGreeting from "@/features/clinical-home/components/ClinicalHomeGreeting";
+import ClinicalHomeHospitalCard from "@/features/clinical-home/components/ClinicalHomeHospitalCard";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import ClinicalProfileMenu from "@/features/clinical-home/components/ClinicalProfileMenu";
 
@@ -72,35 +70,9 @@ export default function ClinicalHomePage() {
           <ClinicalProfileMenu />
         </header>
 
-        <section className="mt-[34px] sm:mt-[38px]">
-          <p className="text-[16px] leading-[1.4] text-[#716a65] sm:text-[17px]">
-            Welcome back,
-          </p>
-          <h1 className="mt-[3px] text-[28px] font-semibold leading-[1.2] tracking-[-0.025em] text-[#211b17] sm:text-[32px]">
-            {CLINICAL_HOME_PROFILE.displayName}
-          </h1>
-        </section>
+        <ClinicalHomeGreeting />
 
-        <Link
-          className="mt-[21px] flex min-h-[76px] items-center gap-[15px] rounded-[19px] border border-[#e5dfdb] bg-white px-[15px] py-[13px] transition hover:border-[#d1c8c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:mt-[24px] sm:min-h-[82px] sm:gap-[17px] sm:px-[18px]"
-          href="/choose-hospital"
-        >
-          <span className="flex size-[47px] shrink-0 items-center justify-center rounded-[15px] bg-[#fde9e1] text-[#e65000] sm:size-[50px]">
-            <ClinicalIcon className="size-[23px]" name="hospital" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[16px] font-semibold leading-[1.35] text-[#211b17] sm:text-[17px]">
-              {CLINICAL_HOME_HOSPITAL.name}
-            </span>
-            <span className="mt-[2px] block text-[13px] leading-[1.35] text-[#716a65] sm:text-[14px]">
-              Working as {CLINICAL_HOME_HOSPITAL.role}
-            </span>
-          </span>
-          <span className="flex shrink-0 items-center gap-[7px] text-[14px] font-semibold text-[#d94b00] sm:text-[15px]">
-            Switch
-            <ClinicalIcon className="size-[17px]" name="switch" />
-          </span>
-        </Link>
+        <ClinicalHomeHospitalCard />
 
         <Link
           className="mt-[27px] flex min-h-[116px] w-full items-center gap-[18px] rounded-[25px] bg-[#f45b0a] px-[20px] py-[19px] text-left text-white shadow-[0_12px_22px_rgba(181,66,0,0.15)] transition hover:bg-[#e95100] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#c75100] sm:mt-[30px] sm:min-h-[124px] sm:gap-[20px] sm:px-[24px] lg:min-h-[136px]"

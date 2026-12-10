@@ -78,7 +78,10 @@ export default async function DoctorLayout({
     throw new Error("Authentication service returned an invalid context.");
   }
 
-  if (authContext.interface !== "app" || authContext.role !== "doctor") {
+  if (
+    authContext.interface !== "app" ||
+    (authContext.role !== "doctor" && authContext.role !== "hospital_staff")
+  ) {
     return <AccessDenied />;
   }
 
