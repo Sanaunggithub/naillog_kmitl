@@ -10,6 +10,7 @@ export class ApiClientError extends Error {
     message: string,
     readonly kind: ApiErrorKind,
     readonly status?: number,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -67,6 +68,10 @@ async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
       getErrorMessage(responseBody, `Request failed (${response.status}).`),
       getErrorKind(response.status),
       response.status,
+      responseBody && typeof responseBody === "object" &&
+        "code" in responseBody && typeof responseBody.code === "string"
+        ? responseBody.code
+        : undefined,
     );
   }
 
