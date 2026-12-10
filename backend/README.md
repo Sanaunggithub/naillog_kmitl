@@ -29,6 +29,39 @@ Set `MINIO_REGION` if the bucket uses a non-default region; it defaults to
 `us-east-1` so presigned URLs can be generated without per-photo region lookup
 requests.
 
+## Production configuration and first administrator
+
+When `NODE_ENV=production`, startup validates the complete configuration and
+reports all failed rules in one error without printing secret values. Configure
+`COOKIE_SECURE=true`; use secrets of at least 32 characters for
+`JWT_SECRET`, `NATIONAL_ID_HASH_KEY`, and any `*_ENCRYPTION_KEY`; and replace
+the default database and MinIO credentials. `FRONTEND_URL`, `ADMIN_WEB_URL`,
+and `MINIO_PUBLIC_ENDPOINT` must use HTTPS and must not point to localhost.
+Production mail must use SMTP with a real `SMTP_HOST`, not Mailpit or localhost.
+Swagger remains disabled unless both `SWAGGER_ENABLED=true` and
+`ALLOW_SWAGGER_IN_PRODUCTION=true` are set. Startup warns if backups are
+disabled and that backups are not encrypted; restrict backup storage and copy
+backups to protected off-host storage.
+
+`TRUST_PROXY` defaults to `false`. Set it to the number of trusted reverse
+proxies in front of the API (for example, `1` for one proxy); do not enable
+proxy trust unless the network path is controlled. Express then uses the
+forwarded client address for audit IPs and secure-cookie behavior. Helmet's
+default security headers are enabled, and `X-Powered-By` is disabled.
+
+The development seed is refused in production. To create the initial system
+administrator, run `npm run bootstrap:admin` once against the production
+database, before any active system administrator exists. Set
+`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_FIRST_NAME`, and
+`BOOTSTRAP_ADMIN_LAST_NAME`; `BOOTSTRAP_ADMIN_PHONE` is optional. Set
+`BOOTSTRAP_ADMIN_PASSWORD` through a deployment secret, or omit it when
+running in a terminal to enter the password twice through a hidden prompt.
+The password must contain at least eight characters, letters, and numbers.
+The command creates the user, email, grant, and audit event atomically, refuses
+to run after an active system administrator exists, and prints only the email
+and `/system-admin` login address. Remove bootstrap environment secrets after
+the command completes.
+
 ## Run locally
 
 ```bash
@@ -368,8 +401,9 @@ aggregate counts only and do not read patient, photo, or consent records.
 ## OpenAPI documentation
 
 The Swagger UI is available at `/api/docs`, with JSON at `/api/docs-json`,
-when `NODE_ENV` is not `production` or `SWAGGER_ENABLED=true`. Set
-`SWAGGER_ENABLED=false` in production to keep these endpoints disabled.
+when `NODE_ENV` is not `production` or both
+`SWAGGER_ENABLED=true` and `ALLOW_SWAGGER_IN_PRODUCTION=true`. Keep it disabled
+in production unless there is an explicit operational need.
 Treat the documentation as sensitive because it describes privileged APIs.
 The authentication scheme uses the `naillog_access_token` cookie.
 Frontend developers can use the [API guide](../docs/api-guide.md) and the
