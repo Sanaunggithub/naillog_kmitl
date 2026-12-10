@@ -699,6 +699,28 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
       hospital: { id: hospitalA.id },
       role: 'doctor',
     });
+    expect(profileBody.user).not.toHaveProperty('email');
+  });
+
+  it('returns the active system-admin email in the authenticated profile', async () => {
+    const login = await request(app.getHttpServer())
+      .post(`${API}/system-admin/login`)
+      .send({ identifier: systemAdmin.email, password: PASSWORD })
+      .expect(200);
+    const profile = await request(app.getHttpServer())
+      .get(`${API}/me`)
+      .set('Cookie', cookie(login, 'naillog_access_token'))
+      .expect(200);
+
+    expect(body<Record<string, unknown>>(profile)).toMatchObject({
+      interface: 'system_admin_web',
+      role: 'system_admin',
+      user: {
+        firstName: 'System',
+        lastName: 'Administrator',
+        email: systemAdmin.email,
+      },
+    });
   });
 
   async function expectLoginFailure(path: string, identifier: string) {

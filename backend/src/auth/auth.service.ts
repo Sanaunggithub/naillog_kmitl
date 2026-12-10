@@ -1039,12 +1039,23 @@ export class AuthService {
   }
 
   async getMe(context: AuthContext) {
-    const [user, currentHospital] = await Promise.all([
+    const [user, currentHospital, systemAdminEmail] = await Promise.all([
       this.users.getProfile(context.userId),
       context.hospitalId
         ? this.prisma.hospital.findUnique({
             where: { id: context.hospitalId },
             select: { id: true, nameEn: true },
+          })
+        : Promise.resolve(null),
+      context.interface === 'system_admin_web'
+        ? this.prisma.userEmailAddress.findFirst({
+            where: {
+              userId: context.userId,
+              isUserActive: true,
+              systemAdminGrants: { some: { revokedAt: null } },
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { email: true },
           })
         : Promise.resolve(null),
     ]);
@@ -1054,6 +1065,9 @@ export class AuthService {
         firstName: user.firstName,
         lastName: user.lastName,
         title: user.title,
+        ...(context.interface === 'system_admin_web'
+          ? { email: systemAdminEmail?.email ?? null }
+          : {}),
       },
       interface: context.interface,
       hospital: currentHospital
