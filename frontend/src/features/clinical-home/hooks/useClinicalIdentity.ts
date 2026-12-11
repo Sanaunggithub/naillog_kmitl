@@ -66,7 +66,13 @@ function loadIdentity(force = false): Promise<void> {
   return identityRequest;
 }
 
-export function getClinicalDisplayName(user: AuthMeUser): string {
+export function refreshClinicalIdentity(): Promise<void> {
+  return loadIdentity(true);
+}
+
+export function getClinicalDisplayName(
+  user: Pick<AuthMeUser, "firstName" | "lastName" | "title">,
+): string {
   const name = [user.firstName.trim(), user.lastName.trim()]
     .filter(Boolean)
     .join(" ");
@@ -74,7 +80,9 @@ export function getClinicalDisplayName(user: AuthMeUser): string {
   return [title, name].filter(Boolean).join(" ");
 }
 
-export function getClinicalInitials(user: AuthMeUser): string {
+export function getClinicalInitials(
+  user: Pick<AuthMeUser, "firstName" | "lastName">,
+): string {
   const firstNameInitial = Array.from(user.firstName.trim())[0] ?? "";
   const lastNameInitial = Array.from(user.lastName.trim())[0] ?? "";
   return `${firstNameInitial}${lastNameInitial}`.toLocaleUpperCase() || "?";
@@ -111,9 +119,7 @@ export default function useClinicalIdentity() {
     }
   }, [router, snapshot.status]);
 
-  const retry = useCallback(() => {
-    void loadIdentity(true);
-  }, []);
+  const retry = useCallback(() => refreshClinicalIdentity(), []);
 
   return { snapshot, retry };
 }

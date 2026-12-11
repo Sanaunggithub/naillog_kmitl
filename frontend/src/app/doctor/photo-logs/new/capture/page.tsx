@@ -1,10 +1,6 @@
 import { notFound } from "next/navigation";
-import PhotoLogCapturePage from "@/features/photo-logs/components/PhotoLogCapturePage";
-import {
-  getPhotoLogArea,
-  getPhotoLogMode,
-} from "@/features/photo-logs/data/photo-log-creation";
-import { getClinicalPatient } from "@/features/patients/data/clinical-patients";
+import PhotoLogRoutePage from "@/features/photo-logs/components/PhotoLogRoutePage";
+import { getPhotoLogArea } from "@/features/photo-logs/data/photo-log-creation";
 
 type PhotoLogSearchParams = Promise<{
   area?: string | string[];
@@ -28,21 +24,24 @@ export default async function PhotoLogCaptureRoute({
   } = await searchParams;
   const area = typeof areaId === "string" ? getPhotoLogArea(areaId) : undefined;
   const digit = typeof rawDigit === "string" ? Number(rawDigit) : NaN;
-  const patient = getClinicalPatient(
-    typeof patientId === "string" ? patientId : undefined,
-  );
 
-  if (!area || !patient || !Number.isInteger(digit) || digit < 1 || digit > 5) {
+  if (
+    !area ||
+    typeof patientId !== "string" ||
+    !Number.isInteger(digit) ||
+    digit < 1 ||
+    digit > 5
+  ) {
     notFound();
   }
 
   return (
-    <PhotoLogCapturePage
-      area={area}
+    <PhotoLogRoutePage
+      areaId={area.id}
       digit={digit}
-      mode={getPhotoLogMode(typeof mode === "string" ? mode : undefined)}
-      patient={patient}
-      returnToProfile={returnTo === "profile"}
+      mode={typeof mode === "string" ? mode : undefined}
+      patientId={patientId}
+      returnTo={typeof returnTo === "string" ? returnTo : undefined}
     />
   );
 }

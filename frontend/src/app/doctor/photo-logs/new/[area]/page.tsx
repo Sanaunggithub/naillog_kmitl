@@ -1,10 +1,4 @@
-import { notFound } from "next/navigation";
-import PhotoLogDigitPickerPage from "@/features/photo-logs/components/PhotoLogDigitPickerPage";
-import {
-  getPhotoLogArea,
-  getPhotoLogMode,
-} from "@/features/photo-logs/data/photo-log-creation";
-import { getClinicalPatient } from "@/features/patients/data/clinical-patients";
+import PhotoLogRoutePage from "@/features/photo-logs/components/PhotoLogRoutePage";
 
 type PhotoLogRouteParams = Promise<{
   area: string;
@@ -27,19 +21,13 @@ export default async function PhotoLogDigitRoute({
     params,
     searchParams,
   ]);
-  const area = getPhotoLogArea(areaId);
-  const patient = getClinicalPatient(
-    typeof patientId === "string" ? patientId : undefined,
-  );
-
-  if (!area || !patient) notFound();
 
   return (
-    <PhotoLogDigitPickerPage
-      area={area}
-      mode={getPhotoLogMode(typeof mode === "string" ? mode : undefined)}
-      patient={patient}
-      returnToProfile={returnTo === "profile"}
+    <PhotoLogRoutePage
+      areaId={areaId}
+      mode={typeof mode === "string" ? mode : undefined}
+      patientId={typeof patientId === "string" ? patientId : undefined}
+      returnTo={typeof returnTo === "string" ? returnTo : undefined}
     />
   );
 }

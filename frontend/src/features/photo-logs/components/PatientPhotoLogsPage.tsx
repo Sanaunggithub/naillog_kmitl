@@ -4,10 +4,19 @@ import Link from "next/link";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { PatientPhotoLogHeader } from "@/features/photo-logs/components/PatientPhotoLogHeader";
-import {
-  getPhotosForLog,
-  type PatientPhotoLog,
-} from "@/features/photo-logs/data/patient-photo-logs";
+import type { PhotoLogAreaId } from "@/features/photo-logs/data/photo-log-creation";
+
+export interface PatientPhotoLogListItem {
+  id: string;
+  dateLabel: string;
+  day: string;
+  month: string;
+  time: string;
+  clinicalPhotoCount: number;
+  dermoscopePhotoCount: number;
+  areas: PhotoLogAreaId[];
+  note?: string;
+}
 
 function LogCard({
   index,
@@ -15,18 +24,9 @@ function LogCard({
   patient,
 }: {
   index: number;
-  log: PatientPhotoLog;
+  log: PatientPhotoLogListItem;
   patient: ClinicalPatient;
 }) {
-  const photos = getPhotosForLog(log.id);
-  const clinicalCount = photos.filter(
-    (photo) => photo.mode === "clinical",
-  ).length;
-  const dermoscopeCount = photos.filter(
-    (photo) => photo.mode === "dermoscope",
-  ).length;
-  const areas = [...new Set(photos.map((photo) => photo.areaId))];
-
   return (
     <Link
       aria-label={`View photo log ${log.dateLabel}`}
@@ -65,13 +65,14 @@ function LogCard({
             )}
           </div>
           <p className="mt-[3px] text-[13px] leading-[1.4] text-[#716a65] sm:text-[15px]">
-            {log.time} · {clinicalCount} clinical · {dermoscopeCount} dermoscope
+            {log.time} · {log.clinicalPhotoCount} clinical ·{" "}
+            {log.dermoscopePhotoCount} dermoscope
           </p>
           <ul
             aria-label="Capture areas"
             className="mt-[8px] flex flex-wrap gap-[6px]"
           >
-            {areas.map((areaId) => (
+            {log.areas.map((areaId) => (
               <li
                 className="rounded-full border border-[#e5dfdb] bg-[#faf8f5] px-[10px] py-[4px] text-[11px] font-semibold text-[#625b56] sm:text-[12px]"
                 key={areaId}
@@ -83,9 +84,12 @@ function LogCard({
               </li>
             ))}
           </ul>
-          <p className="mt-[9px] overflow-hidden text-[13px] leading-[1.5] text-[#716a65] sm:text-[15px]">
-            {log.note}
-          </p>
+          {/* FR-LOG-02: the list API has no note text; avoid an audited detail request per row. */}
+          {log.note ? (
+            <p className="mt-[9px] overflow-hidden text-[13px] leading-[1.5] text-[#716a65] sm:text-[15px]">
+              {log.note}
+            </p>
+          ) : null}
         </div>
         <ClinicalIcon
           className="mt-[26px] size-[19px] text-[#8b827c] sm:mt-[29px] sm:size-[21px]"
@@ -99,15 +103,22 @@ function LogCard({
 export default function PatientPhotoLogsPage({
   patient,
   logs,
+  totalLogs,
+  totalPhotos,
+  hasMore,
+  loadingMore,
+  loadMoreError,
+  onLoadMore,
 }: {
   patient: ClinicalPatient;
-  logs: PatientPhotoLog[];
+  logs: PatientPhotoLogListItem[];
+  totalLogs: number;
+  totalPhotos: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreError: boolean;
+  onLoadMore: () => void;
 }) {
-  const totalPhotos = logs.reduce(
-    (sum, log) => sum + getPhotosForLog(log.id).length,
-    0,
-  );
-
   return (
     <main className="min-h-screen bg-[#faf8f5]">
       <div className="mx-auto w-full max-w-[1080px] px-5 pb-10 pt-[22px] sm:px-8 sm:pt-[30px] lg:px-12 lg:pt-[38px]">
@@ -132,7 +143,7 @@ export default function PatientPhotoLogsPage({
             ALL LOGS
           </h2>
           <p className="text-[13px] text-[#827a74] sm:text-[15px]">
-            {logs.length} logs · {totalPhotos} photos
+            {totalLogs} logs · {totalPhotos} photos
           </p>
         </div>
 
@@ -152,6 +163,28 @@ export default function PatientPhotoLogsPage({
             No photo logs are available for this patient.
           </p>
         )}
+        {hasMore ? (
+          <div className="mt-[14px] flex items-center justify-center gap-[10px]">
+            <button
+              className="inline-flex h-[40px] shrink-0 items-center gap-[7px] rounded-full border border-[#e5dfdb] bg-white px-[14px] text-[13px] font-semibold text-[#625b56] transition hover:border-[#d1c8c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] disabled:cursor-not-allowed disabled:opacity-60 sm:px-[15px] sm:text-[14px]"
+              disabled={loadingMore}
+              onClick={onLoadMore}
+              type="button"
+            >
+              {loadingMore ? "Loading..." : "Load more"}
+            </button>
+            {loadMoreError ? (
+              <button
+                className="text-[13px] font-semibold text-[#d94b00] underline underline-offset-2"
+                disabled={loadingMore}
+                onClick={onLoadMore}
+                type="button"
+              >
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </main>
   );

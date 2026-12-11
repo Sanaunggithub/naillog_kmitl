@@ -11,13 +11,33 @@ import {
   PHOTO_LOG_AREAS,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
-import {
-  getPhotosForLog,
-  type PatientPhotoLog,
-  type PatientPhotoLogNote,
-} from "@/features/photo-logs/data/patient-photo-logs";
 
-function NoteCard({ note }: { note: PatientPhotoLogNote }) {
+export type PatientPhotoLogNoteView = {
+  id: string;
+  author: string;
+  initials: string;
+  role: string;
+  time: string;
+  text: string;
+};
+
+export type PatientPhotoLogDetailView = {
+  id: string;
+  patientId: string;
+  dateLabel: string;
+  time: string;
+  clinician: string;
+  clinicalPhotoCount: number;
+  dermoscopePhotoCount: number;
+  notes: PatientPhotoLogNoteView[];
+};
+
+export type PatientPhotoLogPhotoView = {
+  areaId: (typeof PHOTO_LOG_AREAS)[number]["id"];
+  mode: PhotoLogMode;
+};
+
+function NoteCard({ note }: { note: PatientPhotoLogNoteView }) {
   return (
     <article className="rounded-[18px] border border-[#e5dfdb] bg-white p-[14px] sm:p-[17px]">
       <header className="flex items-start gap-[10px]">
@@ -99,27 +119,24 @@ export default function PatientPhotoLogDetailPage({
   patient,
   log,
   initialMode,
+  photos,
 }: {
   patient: ClinicalPatient;
-  log: PatientPhotoLog;
+  log: PatientPhotoLogDetailView;
   initialMode: PhotoLogMode;
+  photos: PatientPhotoLogPhotoView[];
 }) {
   const [mode, setMode] = useState<PhotoLogMode>(initialMode);
   const [notes, setNotes] = useState(log.notes);
   const [showAddNote, setShowAddNote] = useState(false);
   const [noteText, setNoteText] = useState("");
-  const photos = getPhotosForLog(log.id);
-  const clinicalCount = photos.filter(
-    (photo) => photo.mode === "clinical",
-  ).length;
-  const dermoscopeCount = photos.filter(
-    (photo) => photo.mode === "dermoscope",
-  ).length;
+  const clinicalCount = log.clinicalPhotoCount;
+  const dermoscopeCount = log.dermoscopePhotoCount;
 
   function saveNote() {
     const text = noteText.trim();
     if (!text) return;
-    const note: PatientPhotoLogNote = {
+    const note: PatientPhotoLogNoteView = {
       id: `local-note-${Date.now()}`,
       author: "You",
       initials: "Y",

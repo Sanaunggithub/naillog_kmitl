@@ -36,15 +36,21 @@ function FieldLabel({
 }
 
 export default function AddClinicalPatientPage() {
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { draft, updateDraft } = usePatientCreation();
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!photoUrl) return;
-    return () => URL.revokeObjectURL(photoUrl);
-  }, [photoUrl]);
+    if (!draft.profilePhoto) {
+      setPhotoUrl(null);
+      return;
+    }
+
+    const url = URL.createObjectURL(draft.profilePhoto);
+    setPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [draft.profilePhoto]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,7 +114,9 @@ export default function AddClinicalPatientPage() {
                 className="hidden"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
-                  if (file) setPhotoUrl(URL.createObjectURL(file));
+                  if (file) {
+                    updateDraft({ profilePhoto: file });
+                  }
                 }}
                 ref={photoInputRef}
                 tabIndex={-1}

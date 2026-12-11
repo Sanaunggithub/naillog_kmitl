@@ -11,6 +11,7 @@ export type PatientDraft = {
   nationality: string;
   phone: string;
   email: string;
+  profilePhoto: File | null;
 };
 
 type PatientCreationContextValue = {
@@ -27,6 +28,7 @@ const INITIAL_DRAFT: PatientDraft = {
   nationality: "Thai",
   phone: "",
   email: "",
+  profilePhoto: null,
 };
 
 const PatientCreationContext =

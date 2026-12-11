@@ -14,18 +14,36 @@ import type {
 } from "@/features/photo-logs/data/photo-log-creation";
 
 export type PhotoCropRatio = "free" | "square" | "3:4" | "4:3";
+export type PhotoRotation = 0 | 90 | 180 | 270;
+
+export type PhotoCropRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type PhotoCropSettings = {
+  version: 1;
+  rotation: PhotoRotation;
+  crop: PhotoCropRect | null;
+  aspectRatio: PhotoCropRatio;
+};
 
 export type PhotoLogSessionPhoto = {
   id: string;
+  file: File;
   src: string;
   fileName: string;
   areaId: PhotoLogAreaId;
   digit: number;
   mode: PhotoLogMode;
   origin: "Camera" | "Gallery";
-  cropRatio: PhotoCropRatio;
-  rotation: number;
-  cropApplied: boolean;
+  takenAt: string;
+  idempotencyKey: string;
+  cropSettings: PhotoCropSettings;
+  uploaded: boolean;
+  uploadUncertain: boolean;
 };
 
 type PhotoLogSessionValue = {
@@ -36,16 +54,38 @@ type PhotoLogSessionValue = {
     digit: number,
     mode: PhotoLogMode,
     origin: "Camera" | "Gallery",
+    takenAt?: string,
   ) => number;
   removePhoto: (photoId: string) => void;
+  markPhotoUploaded: (photoId: string) => void;
+  markPhotoUploadUncertain: (photoId: string) => void;
   updatePhoto: (
     photoId: string,
-    file: File,
-    changes: Pick<PhotoLogSessionPhoto, "cropRatio" | "rotation">,
+    cropSettings: PhotoCropSettings,
   ) => void;
+  getUploadSessionId: () => string;
+  completeUploadSession: () => void;
 };
 
 const PhotoLogSessionContext = createContext<PhotoLogSessionValue | null>(null);
+
+function getGalleryTakenAt(file: File) {
+  const addedAt = Date.now();
+  const lastModified = file.lastModified;
+
+  // Missing, zero, invalid, or future lastModified values fall back to when added.
+  // lastModified can reflect copy/edit time; EXIF DateTimeOriginal is a future improvement.
+  if (
+    typeof lastModified !== "number" ||
+    !Number.isFinite(lastModified) ||
+    lastModified <= 0 ||
+    lastModified > addedAt
+  ) {
+    return new Date(addedAt).toISOString();
+  }
+
+  return new Date(lastModified).toISOString();
+}
 
 export function PhotoLogSessionProvider({
   children,
@@ -55,6 +95,7 @@ export function PhotoLogSessionProvider({
   const [photos, setPhotos] = useState<PhotoLogSessionPhoto[]>([]);
   const objectUrls = useRef(new Set<string>());
   const nextId = useRef(0);
+  const uploadSessionId = useRef<string | null>(null);
 
   useEffect(
     () => () => {
@@ -70,23 +111,33 @@ export function PhotoLogSessionProvider({
     digit: number,
     mode: PhotoLogMode,
     origin: "Camera" | "Gallery",
+    takenAt?: string,
   ) {
     const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-    const newPhotos = imageFiles.map((file) => {
+
+    const newPhotos: PhotoLogSessionPhoto[] = imageFiles.map((file) => {
       const src = URL.createObjectURL(file);
       objectUrls.current.add(src);
 
       return {
         id: `photo-${Date.now()}-${nextId.current++}`,
+        file,
         src,
         fileName: file.name,
         areaId,
         digit,
         mode,
         origin,
-        cropRatio: "free" as const,
-        rotation: 0,
-        cropApplied: false,
+        takenAt: takenAt ?? getGalleryTakenAt(file),
+        idempotencyKey: crypto.randomUUID(),
+        cropSettings: {
+          version: 1,
+          rotation: 0,
+          crop: null,
+          aspectRatio: "free",
+        },
+        uploaded: false,
+        uploadUncertain: false,
       };
     });
 
@@ -99,49 +150,82 @@ export function PhotoLogSessionProvider({
 
   function removePhoto(photoId: string) {
     const photoToRemove = photos.find((photo) => photo.id === photoId);
-    if (photoToRemove) {
+    if (photoToRemove && !photoToRemove.uploaded && !photoToRemove.uploadUncertain) {
       URL.revokeObjectURL(photoToRemove.src);
       objectUrls.current.delete(photoToRemove.src);
     }
 
     setPhotos((currentPhotos) => {
-      return currentPhotos.filter((photo) => photo.id !== photoId);
+      return currentPhotos.filter(
+        (photo) =>
+          photo.id !== photoId || photo.uploaded || photo.uploadUncertain,
+      );
     });
+  }
+
+  function markPhotoUploaded(photoId: string) {
+    setPhotos((currentPhotos) =>
+      currentPhotos.map((photo) =>
+        photo.id === photoId
+          ? { ...photo, uploaded: true, uploadUncertain: false }
+          : photo,
+      ),
+    );
+  }
+
+  function markPhotoUploadUncertain(photoId: string) {
+    setPhotos((currentPhotos) =>
+      currentPhotos.map((photo) =>
+        photo.id === photoId ? { ...photo, uploadUncertain: true } : photo,
+      ),
+    );
   }
 
   function updatePhoto(
     photoId: string,
-    file: File,
-    changes: Pick<PhotoLogSessionPhoto, "cropRatio" | "rotation">,
+    cropSettings: PhotoCropSettings,
   ) {
-    const photoToUpdate = photos.find((photo) => photo.id === photoId);
-    if (!photoToUpdate) {
+    const photo = photos.find((current) => current.id === photoId);
+    if (!photo) {
       throw new Error("The photo is no longer available in this session.");
     }
-
-    const src = URL.createObjectURL(file);
-    objectUrls.current.add(src);
-    URL.revokeObjectURL(photoToUpdate.src);
-    objectUrls.current.delete(photoToUpdate.src);
+    if (photo.uploaded || photo.uploadUncertain) {
+      throw new Error("Photos with a confirmed or uncertain upload cannot be edited.");
+    }
 
     setPhotos((currentPhotos) =>
       currentPhotos.map((photo) =>
         photo.id === photoId
           ? {
               ...photo,
-              ...changes,
-              cropApplied: true,
-              fileName: file.name,
-              src,
+              cropSettings,
             }
           : photo,
       ),
     );
   }
 
+  function getUploadSessionId() {
+    uploadSessionId.current ??= crypto.randomUUID();
+    return uploadSessionId.current;
+  }
+
+  function completeUploadSession() {
+    uploadSessionId.current = null;
+  }
+
   return (
     <PhotoLogSessionContext.Provider
-      value={{ photos, addPhotos, removePhoto, updatePhoto }}
+      value={{
+        photos,
+        addPhotos,
+        removePhoto,
+        markPhotoUploaded,
+        markPhotoUploadUncertain,
+        updatePhoto,
+        getUploadSessionId,
+        completeUploadSession,
+      }}
     >
       {children}
     </PhotoLogSessionContext.Provider>

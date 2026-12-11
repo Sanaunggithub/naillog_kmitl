@@ -1,18 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import useClinicalIdentity from "@/features/clinical-home/hooks/useClinicalIdentity";
+import { ApiClientError } from "@/lib/api-client";
 import {
-  CLINICAL_PATIENT_TAG_PRESENTATION,
-  CLINICAL_PATIENTS,
-  CLINICAL_PATIENT_TAG_FILTERS,
-  type ClinicalPatient,
-  type ClinicalPatientTagId,
-} from "@/features/patients/data/clinical-patients";
+  getPatientTags,
+  getPatients,
+  type PatientListItem,
+  type PatientTag,
+} from "@/features/patients/api/patients";
+import { PATIENT_TAG_PRESENTATION } from "@/features/patients/data/patient-tag-presentation";
 
-function PatientCard({ patient }: { patient: ClinicalPatient }) {
+const PAGE_SIZE = 20;
+
+function getPatientInitials(name: string) {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
+  return initials || "?";
+}
+
+function formatLastVisit(lastVisit: string | null) {
+  if (!lastVisit) return "—";
+  const date = new Date(lastVisit);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Bangkok",
+  }).format(date);
+}
+
+function PatientCard({ patient }: { patient: PatientListItem }) {
   const visibleTags = patient.tags.slice(0, 2);
   const hiddenTagCount = patient.tags.length - visibleTags.length;
 
@@ -23,68 +52,223 @@ function PatientCard({ patient }: { patient: ClinicalPatient }) {
       href={`/doctor/patients/${patient.id}`}
     >
       <article className="flex min-h-[96px] items-center gap-[14px] rounded-[17px] border border-[#e5dfdb] bg-white px-[13px] py-[13px] transition hover:border-[#d1c8c2] sm:min-h-[100px] sm:gap-[16px] sm:px-[16px]">
-      <span className="flex size-[46px] shrink-0 items-center justify-center rounded-full bg-[#fde9e1] text-[14px] font-semibold text-[#d94b00]">
-        {patient.initials}
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate text-[15px] font-semibold leading-[1.35] text-[#211b17] sm:text-[16px]">
-          {patient.name}
-        </h2>
-        <p className="mt-[2px] text-[13px] leading-[1.35] text-[#716a65] sm:text-[14px]">
-          {patient.hospitalNumber} · Last visit {patient.lastVisit}
-        </p>
-        {patient.tags.length > 0 && (
-          <ul aria-label={`${patient.name} tags`} className="mt-[7px] flex flex-wrap items-center gap-[5px]">
-            {visibleTags.map((tagId) => (
-              <li
-                className={`inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] font-semibold leading-[1.2] ${CLINICAL_PATIENT_TAG_PRESENTATION[tagId].badge}`}
-                key={tagId}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`size-[9px] rounded-full ${CLINICAL_PATIENT_TAG_PRESENTATION[tagId].dot}`}
-                />
-                {CLINICAL_PATIENT_TAG_PRESENTATION[tagId].label}
-              </li>
-            ))}
-            {hiddenTagCount > 0 && (
-              <li className="text-[11px] font-medium text-[#716a65]">
-                +{hiddenTagCount}
-              </li>
-            )}
-          </ul>
-        )}
-      </div>
-      <ClinicalIcon
-        className="size-[20px] shrink-0 text-[#9b928c]"
-        name="chevron"
-      />
+        <span
+          className="flex size-[46px] shrink-0 items-center justify-center rounded-full bg-[#fde9e1] text-[14px] font-semibold text-[#d94b00]"
+          style={
+            patient.photoUrl
+              ? {
+                  backgroundImage: `url(${JSON.stringify(patient.photoUrl)})`,
+                  backgroundPosition: "center",
+                  backgroundSize: "cover",
+                  color: "transparent",
+                }
+              : undefined
+          }
+        >
+          {getPatientInitials(patient.name)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15px] font-semibold leading-[1.35] text-[#211b17] sm:text-[16px]">
+            {patient.name}
+          </h2>
+          <p className="mt-[2px] text-[13px] leading-[1.35] text-[#716a65] sm:text-[14px]">
+            {patient.patientHn} · Last visit {formatLastVisit(patient.lastVisit)}
+          </p>
+          {patient.tags.length > 0 && (
+            <ul
+              aria-label={`${patient.name} tags`}
+              className="mt-[7px] flex flex-wrap items-center gap-[5px]"
+            >
+              {visibleTags.map((tag) => (
+                <li
+                  className={`inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] font-semibold leading-[1.2] ${PATIENT_TAG_PRESENTATION[tag.color].badge}`}
+                  key={tag.id}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`size-[9px] rounded-full ${PATIENT_TAG_PRESENTATION[tag.color].dot}`}
+                  />
+                  {tag.name}
+                </li>
+              ))}
+              {hiddenTagCount > 0 && (
+                <li className="text-[11px] font-medium text-[#716a65]">
+                  +{hiddenTagCount}
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+        <ClinicalIcon
+          className="size-[20px] shrink-0 text-[#9b928c]"
+          name="chevron"
+        />
       </article>
     </Link>
   );
 }
 
 export default function ClinicalPatientsPage() {
+  const router = useRouter();
+  const { snapshot: identitySnapshot } = useClinicalIdentity();
   const [query, setQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<
-    "all" | ClinicalPatientTagId
-  >("all");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState("all");
+  const [patients, setPatients] = useState<PatientListItem[]>([]);
+  const [tags, setTags] = useState<PatientTag[]>([]);
+  const [listStatus, setListStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [tagsStatus, setTagsStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [listError, setListError] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [listRetry, setListRetry] = useState(0);
+  const [tagsRetry, setTagsRetry] = useState(0);
+  const listRequestId = useRef(0);
+  const loadMoreInProgress = useRef(false);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  const patients = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
 
-    return CLINICAL_PATIENTS.filter((patient) => {
-      const matchesQuery =
-        normalizedQuery.length === 0 ||
-        `${patient.name} ${patient.hospitalNumber}`
-          .toLowerCase()
-          .includes(normalizedQuery);
-      const matchesFilter =
-        activeFilter === "all" || patient.tags.includes(activeFilter);
+  useEffect(() => {
+    let active = true;
+    setTagsStatus("loading");
 
-      return matchesQuery && matchesFilter;
-    });
-  }, [activeFilter, query]);
+    getPatientTags()
+      .then((result) => {
+        if (!active) return;
+        setTags(result);
+        setTagsStatus("ready");
+        setActiveFilter((current) =>
+          current !== "all" && !result.some((tag) => tag.id === current)
+            ? "all"
+            : current,
+        );
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiClientError && error.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setTagsStatus("error");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [router, tagsRetry]);
+
+  useEffect(() => {
+    let active = true;
+    const requestId = ++listRequestId.current;
+    loadMoreInProgress.current = false;
+    setPatients([]);
+    setNextCursor(null);
+    setListError(false);
+    setLoadMoreError(false);
+    setIsLoadingMore(false);
+    setListStatus("loading");
+
+    getPatients({
+      search: debouncedQuery || undefined,
+      limit: PAGE_SIZE,
+      tagIds: activeFilter === "all" ? undefined : [activeFilter],
+    })
+      .then((result) => {
+        if (!active || requestId !== listRequestId.current) return;
+        setPatients(result.items);
+        setNextCursor(result.nextCursor);
+        setListStatus("ready");
+      })
+      .catch((error: unknown) => {
+        if (!active || requestId !== listRequestId.current) return;
+        if (error instanceof ApiClientError && error.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setListError(true);
+        setListStatus("error");
+      });
+
+    return () => {
+      active = false;
+      if (listRequestId.current === requestId) listRequestId.current += 1;
+    };
+  }, [activeFilter, debouncedQuery, listRetry, router]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadMoreInProgress.current) return;
+    const requestId = listRequestId.current;
+    loadMoreInProgress.current = true;
+    setIsLoadingMore(true);
+    setLoadMoreError(false);
+
+    try {
+      const result = await getPatients({
+        search: debouncedQuery || undefined,
+        limit: PAGE_SIZE,
+        cursor: nextCursor,
+        tagIds: activeFilter === "all" ? undefined : [activeFilter],
+      });
+      if (requestId !== listRequestId.current) return;
+      setPatients((current) => [...current, ...result.items]);
+      setNextCursor(result.nextCursor);
+    } catch (error: unknown) {
+      if (requestId !== listRequestId.current) return;
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setLoadMoreError(true);
+    } finally {
+      if (requestId === listRequestId.current) {
+        loadMoreInProgress.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  }, [activeFilter, debouncedQuery, nextCursor, router]);
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (
+      !sentinel ||
+      !nextCursor ||
+      listStatus !== "ready" ||
+      isLoadingMore ||
+      loadMoreError ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMore();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [isLoadingMore, loadMore, loadMoreError, listStatus, nextCursor]);
+
+  const hospitalName =
+    identitySnapshot.status === "ready"
+      ? identitySnapshot.identity.hospital?.name ?? "No current hospital"
+      : identitySnapshot.status === "error"
+        ? "Unable to load hospital"
+        : "Loading hospital...";
 
   return (
     <main className="min-h-screen bg-[#faf8f5] pb-[106px] sm:pb-[112px]">
@@ -95,7 +279,7 @@ export default function ClinicalPatientsPage() {
               Patients
             </h1>
             <p className="mt-[5px] max-w-[420px] text-[13px] leading-[1.45] text-[#716a65] sm:text-[15px]">
-              Bangkok Skin Hospital · search by name or HN
+              {hospitalName} · search by name or HN
             </p>
           </div>
           <Link
@@ -138,46 +322,101 @@ export default function ClinicalPatientsPage() {
           >
             <ClinicalIcon className="size-[17px]" name="filter" />
           </button>
-          {CLINICAL_PATIENT_TAG_FILTERS.map((filter) => {
-            const isActive = activeFilter === filter.id;
-            const tagStyle =
-              filter.id === "all" ? undefined :               CLINICAL_PATIENT_TAG_PRESENTATION[filter.id];
-
-            return (
-              <button
-                aria-pressed={isActive}
-                className={`inline-flex h-[40px] shrink-0 items-center gap-[7px] rounded-full border px-[14px] text-[13px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:px-[15px] sm:text-[14px] ${
-                  isActive
-                    ? "border-[#211b17] bg-[#211b17] text-white"
-                    : "border-[#e5dfdb] bg-white text-[#625b56] hover:border-[#d1c8c2]"
-                }`}
-                key={filter.id}
-                onClick={() => setActiveFilter(filter.id)}
-                type="button"
-              >
-                {tagStyle && (
+          <button
+            aria-pressed={activeFilter === "all"}
+            className={`inline-flex h-[40px] shrink-0 items-center gap-[7px] rounded-full border px-[14px] text-[13px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:px-[15px] sm:text-[14px] ${
+              activeFilter === "all"
+                ? "border-[#211b17] bg-[#211b17] text-white"
+                : "border-[#e5dfdb] bg-white text-[#625b56] hover:border-[#d1c8c2]"
+            }`}
+            onClick={() => setActiveFilter("all")}
+            type="button"
+          >
+            All
+          </button>
+          {tagsStatus === "ready" &&
+            tags.map((tag) => {
+              const isActive = activeFilter === tag.id;
+              const tagStyle = PATIENT_TAG_PRESENTATION[tag.color];
+              return (
+                <button
+                  aria-pressed={isActive}
+                  className={`inline-flex h-[40px] shrink-0 items-center gap-[7px] rounded-full border px-[14px] text-[13px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:px-[15px] sm:text-[14px] ${
+                    isActive
+                      ? "border-[#211b17] bg-[#211b17] text-white"
+                      : "border-[#e5dfdb] bg-white text-[#625b56] hover:border-[#d1c8c2]"
+                  }`}
+                  key={tag.id}
+                  onClick={() => setActiveFilter(tag.id)}
+                  type="button"
+                >
                   <span
                     aria-hidden="true"
                     className={`size-[10px] rounded-full ${tagStyle.dot}`}
                   />
-                )}
-                {filter.label}
-              </button>
-            );
-          })}
+                  {tag.tagName}
+                </button>
+              );
+            })}
+          {tagsStatus === "ready" && tags.length === 0 && (
+            <span>No tags yet</span>
+          )}
+          {tagsStatus === "error" && (
+            <button
+              className="inline-flex h-[40px] shrink-0 items-center gap-[7px] rounded-full border border-[#e5dfdb] bg-white px-[14px] text-[13px] font-semibold text-[#625b56] transition hover:border-[#d1c8c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:px-[15px] sm:text-[14px]"
+              onClick={() => setTagsRetry((current) => current + 1)}
+              type="button"
+            >
+              Could not load tags. Retry
+            </button>
+          )}
         </div>
 
         <section
           aria-label="Patient records"
           className="mt-[17px] space-y-[9px] sm:mt-[19px] sm:space-y-[10px]"
         >
-          {patients.length > 0 ? (
+          {listStatus === "loading" ? (
+            <p className="rounded-[17px] border border-[#e5dfdb] bg-white px-5 py-7 text-center text-[14px] text-[#716a65]">
+              Loading patients...
+            </p>
+          ) : listError ? (
+            <p className="rounded-[17px] border border-[#e5dfdb] bg-white px-5 py-7 text-center text-[14px] text-[#716a65]">
+              Could not load patients.{" "}
+              <button
+                onClick={() => setListRetry((current) => current + 1)}
+                type="button"
+              >
+                Retry
+              </button>
+            </p>
+          ) : patients.length > 0 ? (
             patients.map((patient) => (
               <PatientCard key={patient.id} patient={patient} />
             ))
           ) : (
             <p className="rounded-[17px] border border-[#e5dfdb] bg-white px-5 py-7 text-center text-[14px] text-[#716a65]">
-              No patients match your search and filters.
+              {debouncedQuery
+                ? "No patients match your search and filters."
+                : activeFilter !== "all"
+                  ? "No patients match this tag."
+                  : "No patients yet. Use Add to create one."}
+            </p>
+          )}
+          {listStatus === "ready" && patients.length > 0 && nextCursor && (
+            <div ref={loadMoreRef} aria-hidden="true" />
+          )}
+          {listStatus === "ready" && isLoadingMore && (
+            <p className="rounded-[17px] border border-[#e5dfdb] bg-white px-5 py-7 text-center text-[14px] text-[#716a65]">
+              Loading more patients...
+            </p>
+          )}
+          {listStatus === "ready" && loadMoreError && (
+            <p className="rounded-[17px] border border-[#e5dfdb] bg-white px-5 py-7 text-center text-[14px] text-[#716a65]">
+              Could not load more patients.{" "}
+              <button onClick={() => void loadMore()} type="button">
+                Retry
+              </button>
             </p>
           )}
         </section>

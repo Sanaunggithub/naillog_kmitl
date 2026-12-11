@@ -1,19 +1,40 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import {
+  getPatient,
+  uploadPatientPhoto,
+  updatePatient,
+  type PatientDetail,
+  type PatientUpdateInput,
+} from "@/features/patients/api/patients";
 import {
   CLINICAL_PATIENT_TAG_PRESENTATION,
   CLINICAL_PATIENT_TAG_FILTERS,
   type ClinicalPatient,
   type ClinicalPatientTagId,
 } from "@/features/patients/data/clinical-patients";
+import { PATIENT_TAG_PRESENTATION } from "@/features/patients/data/patient-tag-presentation";
+import type { PatientListTag } from "@/features/patients/api/patients";
 import type { ClinicalPatientProfile } from "@/features/patients/data/clinical-patient-profiles";
+import { ApiClientError } from "@/lib/api-client";
 
-type ProfileFieldKey = keyof Omit<ClinicalPatientProfile, "ageLabel" | "diagnosis">;
+type ProfileFieldKey =
+  | keyof Omit<ClinicalPatientProfile, "ageLabel" | "diagnosis">
+  | "hospitalNumber"
+  | "firstName"
+  | "lastName";
 
-const PROFILE_FIELDS: { key: ProfileFieldKey | "hospitalNumber" | "firstName" | "lastName"; label: string }[] = [
+const PROFILE_FIELDS: { key: ProfileFieldKey; label: string }[] = [
   { key: "hospitalNumber", label: "Patient ID (HN)" },
   { key: "firstName", label: "First name" },
   { key: "lastName", label: "Last name" },
@@ -26,25 +47,95 @@ const PROFILE_FIELDS: { key: ProfileFieldKey | "hospitalNumber" | "firstName" | 
 
 function getFieldValue(
   key: (typeof PROFILE_FIELDS)[number]["key"],
-  patient: ClinicalPatient,
   profile: ClinicalPatientProfile,
+  patientRecord: PatientDetail,
 ) {
-  if (key === "hospitalNumber") return patient.hospitalNumber;
-  if (key === "firstName") return patient.name.trim().split(/\s+/)[0] ?? "";
-  if (key === "lastName") return patient.name.trim().split(/\s+/).slice(1).join(" ");
+  if (key === "hospitalNumber") return patientRecord.patientHn;
+  if (key === "firstName") return patientRecord.firstName;
+  if (key === "lastName") return patientRecord.lastName;
   return profile[key];
 }
 
+function getEditValue(
+  key: (typeof PROFILE_FIELDS)[number]["key"],
+  patientRecord: PatientDetail,
+) {
+  switch (key) {
+    case "hospitalNumber":
+      return patientRecord.patientHn;
+    case "firstName":
+      return patientRecord.firstName;
+    case "lastName":
+      return patientRecord.lastName;
+    case "gender":
+      return patientRecord.gender ?? "";
+    case "dateOfBirth":
+      return patientRecord.dateOfBirth?.slice(0, 10) ?? "";
+    case "nationality":
+      return patientRecord.nationality ?? "";
+    case "mobilePhone":
+      return patientRecord.mobilePhone ?? "";
+    case "emailAddress":
+      return patientRecord.email ?? "";
+  }
+}
+
+function getUpdateFields(
+  key: (typeof PROFILE_FIELDS)[number]["key"],
+  value: string,
+): Omit<PatientUpdateInput, "expectedUpdatedAt"> {
+  switch (key) {
+    case "hospitalNumber":
+      return { patientHn: value };
+    case "firstName":
+      return { firstName: value };
+    case "lastName":
+      return { lastName: value };
+    case "gender":
+      if (!value) return { gender: null };
+      if (value === "male" || value === "female" || value === "other") {
+        return { gender: value };
+      }
+      throw new Error("Choose a valid gender.");
+    case "dateOfBirth":
+      return { dateOfBirth: value || null };
+    case "nationality":
+      return { nationality: value || null };
+    case "mobilePhone":
+      return { mobilePhone: value || null };
+    case "emailAddress":
+      return { email: value || null };
+  }
+}
+
+function formatProfileDate(value: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Bangkok",
+  }).format(date);
+}
+
 function ProfileEditDialog({
+  fieldKey,
   label,
   value,
   onCancel,
   onSave,
+  saving,
+  error,
 }: {
+  fieldKey: ProfileFieldKey;
   label: string;
   value: string;
   onCancel: () => void;
   onSave: (nextValue: string) => void;
+  saving: boolean;
+  error: string;
 }) {
   const [nextValue, setNextValue] = useState(value);
 
@@ -75,30 +166,60 @@ function ProfileEditDialog({
         </h2>
         <label className="mt-5 block text-[13px] font-medium text-[#716a65]">
           {label}
-          <input
-            autoFocus
-            className="mt-2 h-[48px] w-full rounded-[12px] border border-[#e5dfdb] px-3 text-[15px] text-[#211b17] outline-none focus:border-[#d94b00] focus:ring-2 focus:ring-[#d94b00]/15"
-            onChange={(event) => setNextValue(event.target.value)}
-            value={nextValue}
-          />
+          {fieldKey === "gender" ? (
+            <select
+              autoFocus
+              className="mt-2 h-[48px] w-full rounded-[12px] border border-[#e5dfdb] bg-white px-3 text-[15px] text-[#211b17] outline-none focus:border-[#d94b00] focus:ring-2 focus:ring-[#d94b00]/15"
+              onChange={(event) => setNextValue(event.target.value)}
+              value={nextValue}
+            >
+              <option value="">Not specified</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+          ) : (
+            <input
+              autoFocus
+              className="mt-2 h-[48px] w-full rounded-[12px] border border-[#e5dfdb] px-3 text-[15px] text-[#211b17] outline-none focus:border-[#d94b00] focus:ring-2 focus:ring-[#d94b00]/15"
+              onChange={(event) => setNextValue(event.target.value)}
+              type={
+                fieldKey === "dateOfBirth"
+                  ? "date"
+                  : fieldKey === "emailAddress"
+                    ? "email"
+                    : fieldKey === "mobilePhone"
+                      ? "tel"
+                      : "text"
+              }
+              value={nextValue}
+            />
+          )}
         </label>
+        {error ? (
+          <p className="mt-3 text-[13px] text-[#b42318]" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="mt-5 flex justify-end gap-3">
           <button
             className="h-[44px] rounded-[12px] border border-[#e5dfdb] px-4 text-[14px] font-semibold text-[#625b56]"
             onClick={onCancel}
+            disabled={saving}
             type="button"
           >
             Cancel
           </button>
           <button
             className="h-[44px] rounded-[12px] bg-[#d94b00] px-5 text-[14px] font-semibold text-white"
+            disabled={saving}
             type="submit"
           >
-            Save
+            {saving ? "Saving..." : "Save"}
           </button>
         </div>
         <p className="mt-4 text-[12px] text-[#827a74]">
-          Changes are only stored in this preview.
+          Changes are saved to the patient record.
         </p>
       </form>
     </div>
@@ -107,16 +228,19 @@ function ProfileEditDialog({
 
 export default function PatientProfilePage({
   patient,
+  patientRecord: initialPatientRecord,
   profile: initialProfile,
   stats,
+  patientTags,
 }: {
   patient: ClinicalPatient;
+  patientRecord: PatientDetail;
   profile: ClinicalPatientProfile;
   stats: { logCount: number; photoCount: number; lastVisit: string };
+  patientTags?: PatientListTag[];
 }) {
-  const [profile, setProfile] = useState(initialProfile);
-  const [name, setName] = useState(patient.name);
-  const [hospitalNumber, setHospitalNumber] = useState(patient.hospitalNumber);
+  const router = useRouter();
+  const [patientRecord, setPatientRecord] = useState(initialPatientRecord);
   const [tags, setTags] = useState<ClinicalPatientTagId[]>(patient.tags);
   const [editTarget, setEditTarget] = useState<
     (typeof PROFILE_FIELDS)[number]["key"] | null
@@ -124,58 +248,124 @@ export default function PatientProfilePage({
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState("");
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [savingField, setSavingField] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const profileSectionRef = useRef<HTMLElement>(null);
+
+  const name = [patientRecord.firstName, patientRecord.lastName]
+    .filter(Boolean)
+    .join(" ");
+  const hospitalNumber = patientRecord.patientHn;
+  const profile: ClinicalPatientProfile = {
+    ...initialProfile,
+    gender: patientRecord.gender ?? "—",
+    dateOfBirth: formatProfileDate(patientRecord.dateOfBirth),
+    nationality: patientRecord.nationality ?? "—",
+    mobilePhone: patientRecord.mobilePhone ?? "—",
+    emailAddress: patientRecord.email ?? "—",
+  };
 
   useEffect(() => {
     if (!avatarUrl) return;
     return () => URL.revokeObjectURL(avatarUrl);
   }, [avatarUrl]);
 
-  const editablePatient = {
-    ...patient,
-    name,
-    hospitalNumber,
-  };
   const missingTags = CLINICAL_PATIENT_TAG_FILTERS.filter(
     (tag): tag is { id: ClinicalPatientTagId; label: string } =>
       tag.id !== "all" && !tags.includes(tag.id),
   );
   const editValue = editTarget
-    ? getFieldValue(editTarget, editablePatient, profile)
+    ? getEditValue(editTarget, patientRecord)
     : "";
 
-  function saveField(value: string) {
-    if (!editTarget) return;
+  async function saveField(value: string) {
+    if (!editTarget || savingField) return;
+    setSavingField(true);
+    setSaveError("");
 
-    if (editTarget === "hospitalNumber") {
-      setHospitalNumber(value);
-    } else if (editTarget === "firstName" || editTarget === "lastName") {
-      const currentParts = name.trim().split(/\s+/);
-      if (editTarget === "firstName") {
-        currentParts[0] = value;
-      } else {
-        currentParts.splice(1, currentParts.length, value);
+    try {
+      const updated = await updatePatient(patientRecord.id, {
+        expectedUpdatedAt: patientRecord.updatedAt,
+        ...getUpdateFields(editTarget, value),
+      });
+      setPatientRecord((current) => ({ ...current, ...updated }));
+      setStatusMessage("Patient information saved.");
+      setEditTarget(null);
+    } catch (error: unknown) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return;
       }
-      setName(currentParts.filter(Boolean).join(" "));
-    } else {
-      setProfile((current) => ({ ...current, [editTarget]: value }));
-    }
 
-    setStatusMessage("Changes saved in this preview.");
-    setEditTarget(null);
+      let message =
+        error instanceof Error
+          ? error.message
+          : "Could not save patient information. Try again.";
+      if (error instanceof ApiClientError && error.status === 409) {
+        try {
+          setPatientRecord(await getPatient(patientRecord.id));
+        } catch (refreshError: unknown) {
+          if (
+            refreshError instanceof ApiClientError &&
+            refreshError.status === 401
+          ) {
+            router.replace("/login");
+            return;
+          }
+          message +=
+            " The latest patient details could not be reloaded; refresh the page before trying again.";
+        }
+      }
+      setSaveError(message);
+    } finally {
+      setSavingField(false);
+    }
   }
 
-  function selectAvatar(event: ChangeEvent<HTMLInputElement>) {
+  async function selectAvatar(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
-    if (file) setAvatarUrl(URL.createObjectURL(file));
     event.currentTarget.value = "";
+    if (!file || avatarUploading) return;
+
+    setAvatarUrl(URL.createObjectURL(file));
+    setAvatarError("");
+    setAvatarUploading(true);
+    try {
+      const uploaded = await uploadPatientPhoto(patientRecord.id, file);
+      setPatientRecord((current) => ({
+        ...current,
+        photoUrl: uploaded.thumbnailUrl,
+      }));
+      setAvatarUrl(null);
+      setStatusMessage("Patient photo saved.");
+    } catch (error: unknown) {
+      setAvatarUrl(null);
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setAvatarError(
+        error instanceof Error
+          ? error.message
+          : "Could not save the patient photo. Try again.",
+      );
+    } finally {
+      setAvatarUploading(false);
+    }
   }
 
   function selectTag(tagId: ClinicalPatientTagId) {
     setTags((current) => [...current, tagId]);
     setShowTagPicker(false);
+  }
+
+  function openEditField(key: ProfileFieldKey) {
+    setSaveError("");
+    setEditTarget(key);
   }
 
   function goToProfileInfo() {
@@ -238,11 +428,11 @@ export default function PatientProfilePage({
           className="mt-[22px] flex items-center gap-[15px] sm:mt-[28px] sm:gap-[20px]"
         >
           <div className="relative size-[88px] shrink-0 sm:size-[106px]">
-            {avatarUrl ? (
+            {avatarUrl || patientRecord.photoUrl ? (
               <img
                 alt={`${name} profile`}
                 className="size-full rounded-full object-cover"
-                src={avatarUrl}
+                src={avatarUrl ?? patientRecord.photoUrl ?? ""}
               />
             ) : (
               <svg
@@ -260,13 +450,17 @@ export default function PatientProfilePage({
             <input
               accept="image/*"
               className="sr-only"
+              disabled={avatarUploading}
               onChange={selectAvatar}
               ref={avatarInputRef}
               type="file"
             />
             <button
-              aria-label="Change patient photo"
-              className="absolute bottom-0 right-[-3px] flex size-[36px] items-center justify-center rounded-full border-2 border-[#faf8f5] bg-white text-[#716a65] shadow-sm hover:bg-[#f4f0ed]"
+              aria-label={
+                avatarUploading ? "Saving patient photo" : "Change patient photo"
+              }
+              className="absolute bottom-0 right-[-3px] flex size-[36px] items-center justify-center rounded-full border-2 border-[#faf8f5] bg-white text-[#716a65] shadow-sm hover:bg-[#f4f0ed] disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={avatarUploading}
               onClick={() => avatarInputRef.current?.click()}
               type="button"
             >
@@ -291,6 +485,11 @@ export default function PatientProfilePage({
             </div>
           </div>
         </section>
+        {avatarError ? (
+          <p className="mt-2 text-[12px] text-[#b42318]" role="alert">
+            {avatarError}
+          </p>
+        ) : null}
 
         <section
           aria-label="Personal tags"
@@ -311,32 +510,50 @@ export default function PatientProfilePage({
             My tags · only you see these
           </h2>
           <ul className="mt-[8px] flex flex-wrap items-center gap-[7px]">
-            {tags.map((tagId) => {
-              const tag = CLINICAL_PATIENT_TAG_PRESENTATION[tagId];
-              return (
-                <li key={tagId}>
-                  <span
-                    className={`inline-flex items-center gap-[6px] rounded-full px-[10px] py-[6px] text-[12px] font-semibold ${tag.badge}`}
-                  >
-                    <span className={`size-[9px] rounded-full ${tag.dot}`} />
-                    {tag.label}
-                  </span>
-                </li>
-              );
-            })}
-            <li>
-              <button
-                aria-expanded={showTagPicker}
-                className="inline-flex h-[31px] items-center gap-[5px] rounded-full border border-dashed border-[#d9d3cf] px-[10px] text-[12px] font-semibold text-[#625b56] hover:border-[#c95708] hover:text-[#c95708]"
-                onClick={() => setShowTagPicker((current) => !current)}
-                type="button"
-              >
-                <ClinicalIcon className="size-[14px]" name="plus" />
-                Tag
-              </button>
-            </li>
+            {patientTags
+              ? patientTags.map((tag) => {
+                  const presentation = PATIENT_TAG_PRESENTATION[tag.color];
+                  return (
+                    <li key={tag.id}>
+                      <span
+                        className={`inline-flex items-center gap-[6px] rounded-full px-[10px] py-[6px] text-[12px] font-semibold ${presentation.badge}`}
+                      >
+                        <span
+                          className={`size-[9px] rounded-full ${presentation.dot}`}
+                        />
+                        {tag.name}
+                      </span>
+                    </li>
+                  );
+                })
+              : tags.map((tagId) => {
+                  const tag = CLINICAL_PATIENT_TAG_PRESENTATION[tagId];
+                  return (
+                    <li key={tagId}>
+                      <span
+                        className={`inline-flex items-center gap-[6px] rounded-full px-[10px] py-[6px] text-[12px] font-semibold ${tag.badge}`}
+                      >
+                        <span className={`size-[9px] rounded-full ${tag.dot}`} />
+                        {tag.label}
+                      </span>
+                    </li>
+                  );
+                })}
+            {!patientTags && (
+              <li>
+                <button
+                  aria-expanded={showTagPicker}
+                  className="inline-flex h-[31px] items-center gap-[5px] rounded-full border border-dashed border-[#d9d3cf] px-[10px] text-[12px] font-semibold text-[#625b56] hover:border-[#c95708] hover:text-[#c95708]"
+                  onClick={() => setShowTagPicker((current) => !current)}
+                  type="button"
+                >
+                  <ClinicalIcon className="size-[14px]" name="plus" />
+                  Tag
+                </button>
+              </li>
+            )}
           </ul>
-          {showTagPicker && (
+          {showTagPicker && !patientTags && (
             <div className="absolute left-[12px] top-full z-20 mt-2 w-[220px] rounded-[14px] border border-[#e5dfdb] bg-white p-2 shadow-lg">
               {missingTags.length ? (
                 missingTags.map((tag) => (
@@ -385,13 +602,34 @@ export default function PatientProfilePage({
         </section>
 
         <div className="mt-[14px] grid grid-cols-2 gap-[10px] sm:mt-[17px] sm:gap-[13px]">
-          <Link
-            className="inline-flex min-h-[54px] items-center justify-center gap-[8px] rounded-[16px] bg-[#d94b00] px-3 text-center text-[13px] font-semibold text-white shadow-[0_8px_16px_rgba(181,66,0,0.15)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:min-h-[60px] sm:rounded-[18px] sm:text-[15px]"
-            href={`/doctor/photo-logs/new?mode=clinical&patientId=${patient.id}&returnTo=profile`}
-          >
-            <ClinicalIcon className="size-[18px]" name="camera" />
-            Log new photos
-          </Link>
+          {patient.consentStatus === "valid" ? (
+            <Link
+              className="inline-flex min-h-[54px] items-center justify-center gap-[8px] rounded-[16px] bg-[#d94b00] px-3 text-center text-[13px] font-semibold text-white shadow-[0_8px_16px_rgba(181,66,0,0.15)] transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:min-h-[60px] sm:rounded-[18px] sm:text-[15px]"
+              href={`/doctor/photo-logs/new?patientId=${patient.id}`}
+            >
+              <ClinicalIcon className="size-[18px]" name="camera" />
+              Log new photos
+            </Link>
+          ) : (
+            <div>
+              <button
+                aria-describedby="photo-consent-required"
+                className="inline-flex min-h-[54px] w-full cursor-not-allowed items-center justify-center gap-[8px] rounded-[16px] bg-[#d94b00] px-3 text-center text-[13px] font-semibold text-white opacity-50 shadow-[0_8px_16px_rgba(181,66,0,0.15)] sm:min-h-[60px] sm:rounded-[18px] sm:text-[15px]"
+                disabled
+                title="Valid consent is required to log new photos."
+                type="button"
+              >
+                <ClinicalIcon className="size-[18px]" name="camera" />
+                Log new photos
+              </button>
+              <p
+                className="mt-2 text-center text-[12px] text-[#827a74]"
+                id="photo-consent-required"
+              >
+                Valid consent is required before capturing new photos.
+              </p>
+            </div>
+          )}
           <Link
             className="inline-flex min-h-[54px] items-center justify-center gap-[8px] rounded-[16px] bg-[#211b17] px-3 text-center text-[13px] font-semibold text-white transition hover:bg-[#39312b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:min-h-[60px] sm:rounded-[18px] sm:text-[15px]"
             href={`/doctor/patients/${patient.id}/logs`}
@@ -429,13 +667,13 @@ export default function PatientProfilePage({
                       {field.label}
                     </dt>
                     <dd className="mt-[3px] truncate text-[14px] font-medium text-[#211b17] sm:text-[15px]">
-                      {getFieldValue(field.key, editablePatient, profile) || "—"}
+                      {getFieldValue(field.key, profile, patientRecord) || "—"}
                     </dd>
                   </div>
                   <button
                     aria-label={`Edit ${field.label}`}
                     className="flex size-[32px] shrink-0 items-center justify-center rounded-full text-[#827a74] transition hover:bg-[#faf8f5] hover:text-[#d94b00] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#c95708]"
-                    onClick={() => setEditTarget(field.key)}
+                    onClick={() => openEditField(field.key)}
                     type="button"
                   >
                     <ClinicalIcon className="size-[16px]" name="edit" />
@@ -452,13 +690,19 @@ export default function PatientProfilePage({
 
       {editTarget && (
         <ProfileEditDialog
+          error={saveError}
+          fieldKey={editTarget}
           label={
             PROFILE_FIELDS.find((field) => field.key === editTarget)?.label ??
             "Patient information"
           }
-          onCancel={() => setEditTarget(null)}
+          onCancel={() => {
+            setSaveError("");
+            setEditTarget(null);
+          }}
           onSave={saveField}
           value={editValue}
+          saving={savingField}
         />
       )}
     </main>

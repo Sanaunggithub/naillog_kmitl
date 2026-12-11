@@ -1,41 +1,140 @@
-import { notFound } from "next/navigation";
+"use client";
+
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import PatientProfilePage from "@/features/patients/components/PatientProfilePage";
-import { getClinicalPatient } from "@/features/patients/data/clinical-patients";
-import { getClinicalPatientProfile } from "@/features/patients/data/clinical-patient-profiles";
-import {
-  getPatientPhotoLogs,
-  getPhotosForLog,
-} from "@/features/photo-logs/data/patient-photo-logs";
+import useClinicalIdentity from "@/features/clinical-home/hooks/useClinicalIdentity";
+import { ApiClientError } from "@/lib/api-client";
+import { getPatient, type PatientDetail } from "@/features/patients/api/patients";
+import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
+import type { ClinicalPatientProfile } from "@/features/patients/data/clinical-patient-profiles";
 
-export default async function PatientProfileRoute({
-  params,
-}: {
-  params: Promise<{ patientId: string }>;
-}) {
-  const { patientId } = await params;
-  const patient = getClinicalPatient(patientId);
-  if (!patient) notFound();
+function formatDate(value: string | null, locale = "en-US") {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
 
-  const logs = getPatientPhotoLogs(patient.id);
-  const lastLog = logs[0];
-  const lastVisit = lastLog
-    ? new Intl.DateTimeFormat("en-US", {
-        day: "numeric",
-        month: "short",
-      }).format(new Date(`${lastLog.date}T12:00:00`))
-    : patient.lastVisit.split(",")[0] ?? "—";
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Bangkok",
+  }).format(date);
+}
 
+function toProfileData(detail: PatientDetail) {
+  const name = [detail.firstName, detail.lastName].filter(Boolean).join(" ");
+  const patient: ClinicalPatient = {
+    id: detail.id,
+    name,
+    initials: `${Array.from(detail.firstName)[0] ?? ""}${Array.from(detail.lastName)[0] ?? ""}`.toLocaleUpperCase(),
+    hospitalNumber: detail.patientHn,
+    lastVisit: formatDate(detail.lastVisit),
+    tags: [],
+    photoUrl: detail.photoUrl,
+    consentStatus: detail.consentStatus,
+  };
+  const profile: ClinicalPatientProfile = {
+    gender: detail.gender ?? "—",
+    dateOfBirth: formatDate(detail.dateOfBirth, "en-GB"),
+    nationality: detail.nationality ?? "—",
+    mobilePhone: detail.mobilePhone ?? "—",
+    emailAddress: detail.email ?? "—",
+    diagnosis: detail.diagnosisLabel ?? "No diagnosis recorded",
+  };
+
+  return { patient, profile };
+}
+
+export default function PatientProfileRoute() {
+  const { patientId } = useParams<{ patientId: string }>();
+  const router = useRouter();
+  useClinicalIdentity();
+  const [detail, setDetail] = useState<PatientDetail | null>(null);
+  const [status, setStatus] = useState<
+    "loading" | "ready" | "not-found" | "error"
+  >("loading");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setStatus("loading");
+    setDetail(null);
+
+    getPatient(patientId)
+      .then((result) => {
+        if (!active) return;
+        setDetail(result);
+        setStatus("ready");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiClientError && error.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setStatus(
+          error instanceof ApiClientError && error.status === 404
+            ? "not-found"
+            : "error",
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [patientId, retry, router]);
+
+  if (status === "loading") {
+    return (
+      <main className="min-h-screen bg-[#faf8f5] px-6 py-10 text-center text-[14px] text-[#716a65]">
+        Loading patient...
+      </main>
+    );
+  }
+
+  if (status === "not-found") {
+    return (
+      <main className="min-h-screen bg-[#faf8f5] px-6 py-10 text-center text-[14px] text-[#716a65]">
+        Patient not found in the current hospital.
+      </main>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <main className="min-h-screen bg-[#faf8f5] px-6 py-10 text-center text-[14px] text-[#716a65]">
+        Could not load this patient.{" "}
+        <button onClick={() => setRetry((current) => current + 1)} type="button">
+          Retry
+        </button>
+      </main>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <main className="min-h-screen bg-[#faf8f5] px-6 py-10 text-center text-[14px] text-[#716a65]">
+        Could not load this patient.{" "}
+        <button onClick={() => setRetry((current) => current + 1)} type="button">
+          Retry
+        </button>
+      </main>
+    );
+  }
+
+  const { patient, profile } = toProfileData(detail);
   return (
     <PatientProfilePage
+      key={detail.id}
       patient={patient}
-      profile={getClinicalPatientProfile(patient.id)}
+      patientRecord={detail}
+      patientTags={detail.tags}
+      profile={profile}
       stats={{
-        logCount: logs.length,
-        photoCount: logs.reduce(
-          (total, log) => total + getPhotosForLog(log.id).length,
-          0,
-        ),
-        lastVisit,
+        logCount: detail.logCount,
+        photoCount: detail.photoCount,
+        lastVisit: formatDate(detail.lastVisit),
       }}
     />
   );
