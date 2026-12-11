@@ -6,12 +6,17 @@ export type SystemAuditLog = {
   id: string;
   occurredAt: string;
   userId: string | null;
+  /** Display name of the acting user (resolved by the backend). */
+  actorName: string | null;
   role: string | null;
   hospitalId: string | null;
+  hospitalName: string | null;
   sessionId: string | null;
   action: string;
   itemType: string;
   itemId: string | null;
+  /** Readable name for user, hospital and invitation targets; otherwise null. */
+  targetLabel: string | null;
   patientId: string | null;
   changes?: unknown;
   interface: string | null;

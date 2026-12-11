@@ -12,6 +12,13 @@ import {
   type SystemAuditFilters,
   type SystemAuditLog,
 } from "@/features/audit/api/system-audit";
+import {
+  ACTION_LABELS,
+  describeActor,
+  describeDetails,
+  describeTarget,
+  formatAuditTime,
+} from "@/features/audit/system-audit-describe";
 import { ApiClientError } from "@/lib/api-client";
 
 const NAV_ITEMS: AdminNavItem[] = [
@@ -71,61 +78,6 @@ function ExportIcon() {
   );
 }
 
-const roleLabels: Record<string, string> = {
-  system_admin: "System admin",
-  hospital_admin: "Hospital admin",
-  hospital_staff: "Hospital staff",
-  doctor: "Doctor",
-};
-
-const itemLabels: Record<string, string> = {
-  authentication: "Authentication",
-  session: "Session",
-  user: "User",
-  hospital: "Hospital",
-  invitation: "Invitation",
-  patient: "Clinical record",
-  photo_log: "Clinical record",
-  photo: "Clinical record",
-  note: "Clinical record",
-  consent: "Clinical record",
-  audit_log: "Audit log",
-  backup: "Backup",
-};
-
-const actionLabels: Record<string, string> = {
-  CREATED: "Created",
-  UPDATED: "Updated",
-  SOFT_DELETED: "Soft deleted",
-  RESTORED: "Restored",
-  ROLE_ADDED: "Role added",
-  ROLE_REMOVED: "Role removed",
-  INVITATION_SENT: "Invitation sent",
-  INVITATION_RESENT: "Invitation resent",
-  INVITATION_REVOKED: "Invitation revoked",
-  INVITATION_ACCEPTED: "Invitation accepted",
-  LOGIN: "Login",
-  LOGIN_FAILED: "Login failed",
-  LOGOUT: "Logout",
-  SWITCHED_HOSPITAL: "Switched hospital",
-  SWITCHED_ROLE: "Switched role",
-  PASSWORD_CHANGED: "Password changed",
-  PASSWORD_RESET_REQUESTED: "Password reset requested",
-  PASSWORD_RESET: "Password reset",
-  ADMIN_HANDOFF_ISSUED: "Admin handoff issued",
-  ADMIN_HANDOFF_EXCHANGED: "Admin handoff exchanged",
-  VIEW: "Viewed",
-  PRINT: "Printed",
-  EXPORT: "Exported",
-  BACKUP_STARTED: "Backup started",
-};
-
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Bangkok",
-});
-
 function getCategory(event: SystemAuditLog): AuditFilter {
   if (event.itemType === "invitation") return "Invitations";
   if (event.itemType === "hospital") return "Hospitals";
@@ -136,39 +88,17 @@ function getCategory(event: SystemAuditLog): AuditFilter {
   return "Records & access";
 }
 
-function isClinicalAuditEvent(event: SystemAuditLog): boolean {
-  return (
-    Boolean(event.patientId) ||
-    ["patient", "photo_log", "photo", "note", "consent"].includes(event.itemType)
-  );
-}
-
-function getItemLabel(event: SystemAuditLog): string {
-  if (isClinicalAuditEvent(event)) return "Clinical record activity";
-  const label = itemLabels[event.itemType] ?? event.itemType;
-  return event.itemId ? `${label} · ${event.itemId}` : label;
-}
-
-function getChangeLabel(event: SystemAuditLog): string {
-  if (isClinicalAuditEvent(event)) {
-    return "Record details are hidden from system admins.";
-  }
-  if (event.changes === undefined || event.changes === null) return "—";
-  if (typeof event.changes === "string") return event.changes;
-  return JSON.stringify(event.changes) ?? "—";
-}
-
 function actionBadgeColor(action: string) {
   if (["CREATED", "RESTORED", "INVITATION_ACCEPTED"].includes(action)) {
     return "bg-[#e3f4e4] text-[#278044]";
   }
-  if (["SOFT_DELETED", "ROLE_REMOVED", "INVITATION_REVOKED"].includes(action)) {
+  if (["SOFT_DELETED", "ROLE_REMOVED", "INVITATION_REVOKED", "LOGIN_FAILED"].includes(action)) {
     return "bg-[#ffe8e6] text-[#c4342b]";
   }
   if (["ROLE_ADDED", "INVITATION_SENT", "INVITATION_RESENT"].includes(action)) {
     return "bg-[#e5f0ff] text-[#3475c5]";
   }
-  if (action === "BACKUP_STARTED") return "bg-[#ffe8e6] text-[#c4342b]";
+  if (action === "BACKUP_STARTED") return "bg-[#f1ede9] text-[#625b56]";
   return "bg-[#fbebe2] text-[#c75100]";
 }
 
@@ -279,19 +209,16 @@ export default function SystemAuditLogPage() {
     const normalizedQuery = query.trim().toLowerCase();
 
     return auditLogs.filter((event) => {
-      const action = actionLabels[event.action] ?? event.action;
-      const item = getItemLabel(event);
-      const role = event.role ? roleLabels[event.role] ?? event.role : "";
-      const user = event.userId ?? "System";
+      const actor = describeActor(event);
       const matchesQuery =
         normalizedQuery.length === 0 ||
         [
-          dateFormatter.format(new Date(event.occurredAt)),
-          user,
-          role,
-          action,
-          item,
-          getChangeLabel(event),
+          formatAuditTime(event.occurredAt),
+          actor.name,
+          actor.context,
+          ACTION_LABELS[event.action] ?? event.action,
+          describeTarget(event),
+          describeDetails(event),
         ]
           .join(" ")
           .toLowerCase()
@@ -413,11 +340,11 @@ export default function SystemAuditLogPage() {
           <table className="w-full min-w-[900px] border-collapse text-left">
             <thead>
               <tr className="h-[35px] border-b border-[#e5dfdb] text-[9px] font-semibold uppercase tracking-[0.08em] text-[#756d67]">
-                <th className="w-[14%] px-[13px]">When</th>
-                <th className="w-[15%] px-[13px]">User</th>
-                <th className="w-[16%] px-[13px]">Action</th>
-                <th className="w-[24%] px-[13px]">Item</th>
-                <th className="w-[31%] px-[13px]">Change</th>
+                <th className="w-[13%] px-[13px]">Time</th>
+                <th className="w-[18%] px-[13px]">User</th>
+                <th className="w-[13%] px-[13px]">Action</th>
+                <th className="w-[20%] px-[13px]">Target</th>
+                <th className="w-[36%] px-[13px]">Details</th>
               </tr>
             </thead>
             <tbody>
@@ -428,40 +355,41 @@ export default function SystemAuditLogPage() {
                   </td>
                 </tr>
               )}
-              {events.map((event) => (
-                <tr
-                  className="min-h-[51px] border-b border-[#e5dfdb] last:border-b-0"
-                  key={event.id}
-                >
-                  <td className="px-[13px] py-[9px] text-[10px] text-[#827a74]">
-                    {dateFormatter.format(new Date(event.occurredAt))}
-                  </td>
-                  <td className="px-[13px] py-[9px]">
-                    <p
-                      className="text-[10px] font-semibold leading-[1.3] text-[#211b17]"
-                      title={event.userId ?? undefined}
-                    >
-                      {event.userId ? `User ${event.userId.slice(0, 8)}` : "System"}
-                    </p>
-                    <p className="mt-[2px] text-[9px] leading-[1.3] text-[#827a74]">
-                      {event.role ? roleLabels[event.role] ?? event.role : "No role"}
-                    </p>
-                  </td>
-                  <td className="px-[13px] py-[9px]">
-                    <span
-                      className={`inline-block rounded-full px-[8px] py-[3px] text-[9px] font-semibold ${actionBadgeColor(event.action)}`}
-                    >
-                      {actionLabels[event.action] ?? event.action}
-                    </span>
-                  </td>
-                  <td className="px-[13px] py-[9px] text-[10px] leading-[1.35] text-[#211b17]">
-                    {getItemLabel(event)}
-                  </td>
-                  <td className="max-w-[450px] break-words px-[13px] py-[9px] text-[10px] leading-[1.4] text-[#756d67]">
-                    {getChangeLabel(event)}
-                  </td>
-                </tr>
-              ))}
+              {events.map((event) => {
+                const actor = describeActor(event);
+
+                return (
+                  <tr
+                    className="min-h-[51px] border-b border-[#e5dfdb] last:border-b-0"
+                    key={event.id}
+                  >
+                    <td className="whitespace-nowrap px-[13px] py-[9px] text-[10px] text-[#827a74]">
+                      {formatAuditTime(event.occurredAt)}
+                    </td>
+                    <td className="px-[13px] py-[9px]">
+                      <p className="text-[10px] font-semibold leading-[1.3] text-[#211b17]">
+                        {actor.name}
+                      </p>
+                      <p className="mt-[2px] text-[9px] leading-[1.3] text-[#827a74]">
+                        {actor.context}
+                      </p>
+                    </td>
+                    <td className="px-[13px] py-[9px]">
+                      <span
+                        className={`inline-block whitespace-nowrap rounded-full px-[8px] py-[3px] text-[9px] font-semibold ${actionBadgeColor(event.action)}`}
+                      >
+                        {ACTION_LABELS[event.action] ?? event.action}
+                      </span>
+                    </td>
+                    <td className="px-[13px] py-[9px] text-[10px] leading-[1.35] text-[#211b17]">
+                      {describeTarget(event)}
+                    </td>
+                    <td className="max-w-[450px] break-words px-[13px] py-[9px] text-[10px] leading-[1.4] text-[#4f4843]">
+                      {describeDetails(event)}
+                    </td>
+                  </tr>
+                );
+              })}
               {listError && (
                 <tr>
                   <td className="h-[70px] px-4 text-center text-[12px] text-red-700" colSpan={5}>

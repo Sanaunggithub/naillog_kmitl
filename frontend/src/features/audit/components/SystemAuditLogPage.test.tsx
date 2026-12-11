@@ -21,14 +21,17 @@ const hospitalLog: SystemAuditLog = {
   id: "log-1",
   occurredAt: "2025-01-02T03:04:05.000Z",
   userId: "user-12345678",
+  actorName: "Somchai Admin",
   role: "system_admin",
   hospitalId: null,
+  hospitalName: null,
   sessionId: null,
   action: "CREATED",
   itemType: "hospital",
   itemId: "hospital-1",
+  targetLabel: "Riverside Hospital",
   patientId: null,
-  changes: { nameEn: "Riverside Hospital" },
+  changes: { new: { nameEn: "Riverside Hospital", address: "Bangkok" } },
   interface: null,
   device: null,
   ipAddress: null,
@@ -40,6 +43,7 @@ const clinicalLog: SystemAuditLog = {
   action: "UPDATED",
   itemType: "patient",
   itemId: "private-patient-id",
+  targetLabel: null,
   patientId: "private-patient-id",
   changes: { diagnosis: "private clinical detail" },
 };
@@ -68,9 +72,17 @@ describe("system audit log page", () => {
     render(<SystemAuditLogPage />);
 
     expect(await screen.findByText("Created")).toBeTruthy();
-    expect(screen.getByText("Hospital · hospital-1")).toBeTruthy();
-    expect(screen.getByText("Clinical record activity")).toBeTruthy();
-    expect(screen.getByText("Record details are hidden from system admins.")).toBeTruthy();
+    for (const heading of ["Time", "User", "Action", "Target", "Details"]) {
+      expect(screen.getByRole("columnheader", { name: heading })).toBeTruthy();
+    }
+    expect(screen.getAllByText("Somchai Admin")).toHaveLength(2);
+    expect(screen.queryByText(/User user-123/)).toBeNull();
+    expect(screen.getByText("Hospital · Riverside Hospital")).toBeTruthy();
+    expect(screen.getByText('Created hospital "Riverside Hospital".')).toBeTruthy();
+    expect(screen.getByText("Clinical record")).toBeTruthy();
+    expect(screen.getByText(/Record details are hidden from system admins\./)).toBeTruthy();
+    expect(screen.queryByText(/hospital-1/)).toBeNull();
+    expect(screen.queryByText(/\{/)).toBeNull();
     expect(screen.queryByText("private-patient-id")).toBeNull();
     expect(screen.queryByText(/private clinical detail/)).toBeNull();
     expect(mocks.list).toHaveBeenCalledWith(
@@ -87,7 +99,7 @@ describe("system audit log page", () => {
       })
       .mockResolvedValueOnce({ items: [hospitalLog], nextCursor: "cursor-1" });
     render(<SystemAuditLogPage />);
-    await screen.findByText("Hospital · hospital-1");
+    await screen.findByText("Hospital · Riverside Hospital");
 
     expect(mocks.list).toHaveBeenNthCalledWith(
       1,
@@ -125,7 +137,7 @@ describe("system audit log page", () => {
   it("exports the API CSV using the selected date range", async () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<SystemAuditLogPage />);
-    await screen.findByText("Hospital · hospital-1");
+    await screen.findByText("Hospital · Riverside Hospital");
     fireEvent.change(screen.getByRole("searchbox", { name: "Search audit log" }), {
       target: { value: "Created" },
     });
