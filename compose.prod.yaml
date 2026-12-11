@@ -36,6 +36,10 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: https://api.${DOMAIN:?Set DOMAIN in .env.production}
+        # No defaults: account creation stays disabled until approved values are set.
+        NEXT_PUBLIC_TERMS_VERSION: ${NEXT_PUBLIC_TERMS_VERSION:-}
+        NEXT_PUBLIC_TERMS_URL: ${NEXT_PUBLIC_TERMS_URL:-}
+        NEXT_PUBLIC_PRIVACY_URL: ${NEXT_PUBLIC_PRIVACY_URL:-}
     restart: unless-stopped
     environment:
       BACKEND_INTERNAL_URL: http://backend:3001
