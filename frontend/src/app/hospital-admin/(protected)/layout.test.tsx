@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HospitalAdminProtectedLayout from "./layout";
+import { HospitalAdminShell } from "@/components/layouts/hospital-admin-shell";
 
 const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
 const originalFetch = globalThis.fetch;
@@ -59,6 +61,34 @@ describe("Hospital admin route authorization", () => {
         cache: "no-store",
       }),
     );
+  });
+
+  it("shows the signed-in hospital admin and hospital in the sidebar", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          interface: "hospital_admin_web",
+          role: "hospital_admin",
+          user: { firstName: "Anong", lastName: "Suk", title: "Dr." },
+          hospital: { id: "h1", name: "Riverside Hospital" },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const layout = await HospitalAdminProtectedLayout({
+      children: (
+        <HospitalAdminShell activeHref="/hospital-admin/users">
+          <p>Users</p>
+        </HospitalAdminShell>
+      ),
+    });
+
+    render(layout);
+
+    expect(screen.getByText("Dr. Anong Suk")).toBeTruthy();
+    expect(screen.getByText("AS")).toBeTruthy();
+    expect(screen.getByText("Riverside Hospital")).toBeTruthy();
   });
 
   it("redirects unauthenticated users to the hospital-admin login", async () => {

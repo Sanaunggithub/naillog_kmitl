@@ -75,3 +75,30 @@ describe("System admin sidebar account", () => {
     });
   });
 });
+
+describe("Hospital admin sidebar account", () => {
+  it("revokes the session and returns to the hospital-admin login on logout", async () => {
+    mocks.apiPost.mockResolvedValue({ success: true });
+
+    render(
+      <AdminSidebar
+        activeHref="/hospital-admin/users"
+        navItems={[
+          { label: "Users", href: "/hospital-admin/users", icon: "users" },
+        ]}
+        profileInitials="AS"
+        profileName="Anong Suk"
+        sectionLabel="Hospital admin"
+        workspaceName="Riverside Hospital"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout", {});
+      expect(mocks.replace).toHaveBeenCalledWith("/hospital-admin");
+      expect(mocks.refresh).toHaveBeenCalled();
+    });
+  });
+});

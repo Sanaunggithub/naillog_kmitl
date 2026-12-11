@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiPost } from "@/lib/api-client";
+import { HospitalSwitcher } from "@/components/layouts/hospital-switcher";
 import { useSystemAdminAccount } from "@/features/auth/components/SystemAdminSessionProvider";
 
 export type AdminNavIcon =
@@ -127,13 +128,14 @@ export function AdminSidebar({
   const displayedInitials = systemAdminAccount?.initials ?? profileInitials;
 
   async function handleSignOut() {
-    if (!systemAdminAccount || isSigningOut) return;
+    if (isSigningOut) return;
 
     setIsSigningOut(true);
     setSignOutError(null);
     try {
       await apiPost<{ success: true }>("/auth/logout", {});
-      router.replace("/system-admin");
+      // Every admin sidebar outside the system-admin area belongs to the hospital-admin web.
+      router.replace(systemAdminAccount ? "/system-admin" : "/hospital-admin");
       router.refresh();
     } catch (error) {
       setSignOutError(
@@ -167,14 +169,7 @@ export function AdminSidebar({
         <p className="mt-[4px] truncate text-[12px] font-semibold">
           {workspaceName}
         </p>
-        {workspaceAction && (
-          <button
-            className="mt-[5px] text-[11px] font-semibold text-[#f29a6d] transition hover:text-[#ffb28a] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d]"
-            type="button"
-          >
-            {workspaceAction} <span aria-hidden="true">⌃</span>
-          </button>
-        )}
+        {workspaceAction && <HospitalSwitcher label={workspaceAction} />}
       </div>
 
       <nav aria-label={`${sectionLabel} navigation`}>
@@ -232,23 +227,14 @@ export function AdminSidebar({
               </p>
             </div>
           </div>
-          {systemAdminAccount ? (
-            <button
-              className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d] disabled:cursor-wait disabled:opacity-60"
-              disabled={isSigningOut}
-              onClick={handleSignOut}
-              type="button"
-            >
-              {isSigningOut ? "Signing out..." : "Log out"}
-            </button>
-          ) : (
-            <Link
-              className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white"
-              href="/"
-            >
-              Log out
-            </Link>
-          )}
+          <button
+            className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d] disabled:cursor-wait disabled:opacity-60"
+            disabled={isSigningOut}
+            onClick={handleSignOut}
+            type="button"
+          >
+            {isSigningOut ? "Signing out..." : "Log out"}
+          </button>
         </div>
         {signOutError && (
           <p className="mt-2 px-[5px] text-[11px] text-[#f3a18a]" role="alert">

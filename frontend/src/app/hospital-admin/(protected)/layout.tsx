@@ -2,6 +2,10 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import {
+  HospitalAdminSessionProvider,
+  type HospitalAdminAccount,
+} from "@/features/auth/components/HospitalAdminSessionProvider";
 
 const API_BASE_URL =
   process.env.BACKEND_INTERNAL_URL ??
@@ -11,6 +15,27 @@ const API_BASE_URL =
 interface AuthContextResponse {
   interface: string;
   role: string;
+  user?: {
+    firstName?: unknown;
+    lastName?: unknown;
+    title?: unknown;
+  } | null;
+  hospital?: { name?: unknown } | null;
+}
+
+function toAccount(context: AuthContextResponse): HospitalAdminAccount {
+  const firstName =
+    typeof context.user?.firstName === "string" ? context.user.firstName : "";
+  const lastName =
+    typeof context.user?.lastName === "string" ? context.user.lastName : "";
+  const title =
+    typeof context.user?.title === "string" ? context.user.title : "";
+  return {
+    displayName: [title, firstName, lastName].filter(Boolean).join(" "),
+    initials: `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase(),
+    hospitalName:
+      typeof context.hospital?.name === "string" ? context.hospital.name : null,
+  };
 }
 
 function isAuthContextResponse(value: unknown): value is AuthContextResponse {
@@ -85,5 +110,9 @@ export default async function HospitalAdminProtectedLayout({
     return <AccessDenied />;
   }
 
-  return children;
+  return (
+    <HospitalAdminSessionProvider account={toAccount(authContext)}>
+      {children}
+    </HospitalAdminSessionProvider>
+  );
 }

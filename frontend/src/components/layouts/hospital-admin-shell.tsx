@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { AdminSidebar, type AdminNavItem } from "@/components/layouts/admin-sidebar";
+import { useHospitalAdminAccount } from "@/features/auth/components/HospitalAdminSessionProvider";
 
 const NAV_ITEMS: AdminNavItem[] = [
   { label: "Users", href: "/hospital-admin/users", icon: "users" },
@@ -12,8 +13,11 @@ const NAV_ITEMS: AdminNavItem[] = [
 ];
 
 export function HospitalAdminShell({ activeHref, children }: { activeHref: string; children: ReactNode }) {
+  const account = useHospitalAdminAccount();
   return <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-    <AdminSidebar activeHref={activeHref} navItems={NAV_ITEMS} sectionLabel="Hospital admin" workspaceName="Current hospital" />
+    <AdminSidebar activeHref={activeHref} navItems={NAV_ITEMS} sectionLabel="Hospital admin"
+      workspaceAction="Switch hospital" workspaceName={account?.hospitalName ?? "Current hospital"}
+      profileName={account?.displayName} profileInitials={account?.initials} />
     <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[23px] max-md:px-4">{children}</main>
   </div>;
 }
