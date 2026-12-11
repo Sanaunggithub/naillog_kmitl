@@ -1,6 +1,6 @@
 import { apiGet, apiGetFile } from "@/lib/api-client";
 
-export const SYSTEM_AUDIT_PAGE_SIZE = 20;
+export const SYSTEM_AUDIT_PAGE_SIZE = 15;
 
 export type SystemAuditLog = {
   id: string;
