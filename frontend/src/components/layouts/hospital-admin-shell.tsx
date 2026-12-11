@@ -6,13 +6,7 @@ import { AdminSidebar } from "@/components/layouts/admin-sidebar";
 export function HospitalAdminShell({ children }: { children: ReactNode }) {
   return <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
     <AdminSidebar />
-    <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[23px] max-md:px-4">{children}</main>
-  </div>;
-}
-
-export function ListSkeleton() {
-  return <div aria-label="Loading" role="status" className="mt-5 space-y-3">
-    {[1, 2, 3].map((row) => <div key={row} className="h-12 animate-pulse rounded-lg bg-[#e5dfdb]" />)}
+    <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4">{children}</main>
   </div>;
 }
 

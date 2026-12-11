@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AdminSidebar } from "@/components/layouts/admin-sidebar";
+import { HospitalAdminShell } from "@/components/layouts/hospital-admin-shell";
+import { Badge, EmptyState, LoadMore, Notice, PageHeader, TableSkeleton, ui, type BadgeTone } from "@/components/admin-ui";
 import InviteUserModal from "@/features/staff/components/InviteUserModal";
 import {
   listInvitations,
@@ -19,6 +20,13 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   timeStyle: "short",
   timeZone: "Asia/Bangkok",
 });
+
+const ROLE_LABELS: Record<string, string> = {
+  hospital_admin: "Hospital admin", hospital_staff: "Hospital staff", doctor: "Doctor",
+};
+const STATUS_TONES: Record<string, BadgeTone> = {
+  pending: "amber", accepted: "green", expired: "neutral", revoked: "red",
+};
 
 export default function InvitationsPage({
   hospitalName,
@@ -107,41 +115,38 @@ export default function InvitationsPage({
   }
 
   return (
-    <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-      <AdminSidebar />
-      <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[23px] max-md:px-4">
-        <header className="flex items-start justify-between gap-5">
-          <div>
-            <h1 className="text-[22px] font-semibold text-[#211b17]">Invitations</h1>
-            <p className="mt-1 text-[12px] text-[#716a65]">{hospitalName} · Manage invitations to this hospital</p>
-          </div>
-          <button className="rounded-[11px] bg-[#c75100] px-4 py-3 text-[11px] font-semibold text-white disabled:opacity-50" disabled={busy || loading} onClick={() => { setActionError(null); setModalOpen(true); }} type="button">Invite user</button>
-        </header>
-        {success && <p role="status" className="mt-4 text-sm text-green-700">{success}</p>}
-        {!modalOpen && actionError && <p role="alert" className="mt-4 text-sm text-red-700">{actionError}</p>}
-        {listError && <div role="alert" className="mt-4 text-sm text-red-700">{listError} <button className="underline" disabled={loading || busy} onClick={() => void load()} type="button">Retry</button></div>}
-        {loading && <p role="status" className="mt-5 text-sm">Loading invitations...</p>}
-        {!loading && !listError && items.length === 0 && <p className="mt-5 text-sm text-[#716a65]">No invitations yet.</p>}
+    <>
+      <HospitalAdminShell>
+        <PageHeader
+          title="Invitations"
+          subtitle={`${hospitalName} · Manage invitations to this hospital`}
+          actions={<button className={ui.primaryButton} disabled={busy || loading} onClick={() => { setActionError(null); setModalOpen(true); }} type="button">Invite user</button>}
+        />
+        {success && <Notice role="status" tone="success">{success}</Notice>}
+        {!modalOpen && actionError && <Notice role="alert" tone="error">{actionError}</Notice>}
+        {listError && <Notice action={<button className={ui.linkButton} disabled={loading || busy} onClick={() => void load()} type="button">Retry</button>} role="alert" tone="error">{listError}</Notice>}
+        {loading && items.length === 0 && <TableSkeleton label="Loading invitations..." />}
+        {!loading && !listError && items.length === 0 && <div className="mt-[14px]"><EmptyState>No invitations yet.</EmptyState></div>}
         {items.length > 0 && (
-          <div className="mt-5 overflow-x-auto rounded-xl border border-[#e5dfdb] bg-white">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-[#f7f4f1] text-[#625b56]">
-                <tr>{["Email", "Roles", "Status", "Sender", "Sent date", "Expiry", "Actions"].map((heading) => <th className="whitespace-nowrap px-4 py-3" key={heading} scope="col">{heading}</th>)}</tr>
+          <div className={`${ui.tableWrap} mt-[16px]`}>
+            <table className={`${ui.table} min-w-[900px]`}>
+              <thead>
+                <tr className={ui.headRow}>{["Email", "Roles", "Status", "Sender", "Sent date", "Expiry", "Actions"].map((heading) => <th className={`${ui.th} ${heading === "Actions" ? "text-right" : ""}`} key={heading} scope="col">{heading}</th>)}</tr>
               </thead>
               <tbody>
                 {items.map((invitation) => (
-                  <tr className="border-t border-[#e5dfdb]" key={invitation.id}>
-                    <td className="px-4 py-3">{invitation.email}</td>
-                    <td className="px-4 py-3">{invitation.roles.join(", ")}</td>
-                    <td className="px-4 py-3">{invitation.status}</td>
-                    <td className="px-4 py-3">{invitation.sender.name}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{dateFormatter.format(new Date(invitation.createdAt))}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{dateFormatter.format(new Date(invitation.expiresAt))}</td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      {invitation.status === "pending" && <>
-                        <button className="mr-3 text-[#a94300] underline disabled:opacity-50" disabled={busy || loading} onClick={() => void act(invitation, "resend")} type="button">Resend</button>
-                        <button className="text-red-700 underline disabled:opacity-50" disabled={busy || loading} onClick={() => void act(invitation, "revoke")} type="button">Revoke</button>
-                      </>}
+                  <tr className={ui.row} key={invitation.id}>
+                    <td className={`${ui.td} font-semibold`}>{invitation.email}</td>
+                    <td className={ui.td}><div className="flex flex-wrap gap-[4px]">{invitation.roles.map((role) => <Badge key={role} tone={role === "hospital_admin" ? "orange" : role === "doctor" ? "blue" : "neutral"}>{ROLE_LABELS[role] ?? role}</Badge>)}</div></td>
+                    <td className={ui.td}><Badge tone={STATUS_TONES[invitation.status] ?? "neutral"}>{invitation.status}</Badge></td>
+                    <td className={ui.td}>{invitation.sender.name}</td>
+                    <td className={`${ui.tdMuted} whitespace-nowrap`}>{dateFormatter.format(new Date(invitation.createdAt))}</td>
+                    <td className={`${ui.tdMuted} whitespace-nowrap`}>{dateFormatter.format(new Date(invitation.expiresAt))}</td>
+                    <td className={`${ui.td} whitespace-nowrap text-right`}>
+                      {invitation.status === "pending" ? <div className="flex justify-end gap-[5px]">
+                        <button className={ui.rowButton} disabled={busy || loading} onClick={() => void act(invitation, "resend")} type="button">Resend</button>
+                        <button className={ui.rowDangerButton} disabled={busy || loading} onClick={() => void act(invitation, "revoke")} type="button">Revoke</button>
+                      </div> : <span className="text-[10px] text-[#827a74]">—</span>}
                     </td>
                   </tr>
                 ))}
@@ -149,9 +154,10 @@ export default function InvitationsPage({
             </table>
           </div>
         )}
-        {cursor && <button className="mt-4 rounded-lg border border-[#e5dfdb] px-4 py-2 text-sm disabled:opacity-50" disabled={loading || busy} onClick={() => void load(cursor)} type="button">Load more</button>}
-      </main>
+        {cursor && <LoadMore disabled={loading || busy} onClick={() => void load(cursor)} />}
+        <p className={ui.footnote}>Invitation links are single-use and expire after 7 days.</p>
+      </HospitalAdminShell>
       {modalOpen && <InviteUserModal open hospitalName={hospitalName} onClose={() => { setModalOpen(false); setActionError(null); }} onSubmit={(input) => void send(input)} submitting={busy} error={actionError} />}
-    </div>
+    </>
   );
 }

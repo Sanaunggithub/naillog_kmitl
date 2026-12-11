@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { bangkokDateTime, HospitalAdminShell, ListSkeleton } from "@/components/layouts/hospital-admin-shell";
+import { bangkokDateTime, HospitalAdminShell } from "@/components/layouts/hospital-admin-shell";
+import { Badge, EmptyState, LoadMore, Notice, PageHeader, SearchField, TableSkeleton, ui } from "@/components/admin-ui";
 import {
   addHospitalRole, getHospitalUser, listHospitalUsers, removeHospitalRole, updateHospitalUser,
   type HospitalRole, type HospitalUser, type HospitalUserDetail, type UserStatus, type UserUpdate,
@@ -12,8 +13,6 @@ import { ApiClientError } from "@/lib/api-client";
 const ROLES: Record<HospitalRole, string> = {
   hospital_admin: "Hospital admin", hospital_staff: "Hospital staff", doctor: "Doctor",
 };
-const inputClass = "rounded-lg border border-[#d9d3ce] bg-white px-3 py-2 text-sm";
-const buttonClass = "rounded-lg border border-[#d9d3ce] bg-white px-3 py-2 text-sm disabled:opacity-50";
 const modalLabelClass = "mb-[6px] block text-[11px] font-semibold text-[#625b56]";
 const modalInputClass = "h-[39px] w-full rounded-[9px] border border-[#e4dfdb] bg-white px-[12px] text-[12px] text-[#211b17] outline-none transition placeholder:text-[#aaa39d] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15 aria-[invalid=true]:border-[#d14b3f] aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-[#d14b3f]/15 disabled:bg-[#f7f4f1]";
 const modalSecondaryButtonClass = "h-[39px] rounded-[10px] border border-[#e4dfdb] bg-white px-[16px] text-[11px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] disabled:cursor-not-allowed disabled:opacity-60";
@@ -171,24 +170,33 @@ export default function HospitalUsersPage() {
   }
 
   return <HospitalAdminShell>
-    <header className="flex items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold">Users</h1><p className="mt-1 text-sm text-[#716a65]">Manage members of the current hospital.</p></div>
-      <button className="rounded-lg bg-[#c75100] px-4 py-2 text-sm text-white" onClick={() => router.push("/hospital-admin/invitations?invite=1")} type="button">Invite user</button>
-    </header>
-    <section aria-label="Filter users" className="mt-5 flex flex-wrap gap-3">
-      <label className="text-sm">Search users <input className={inputClass} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, email, ID or license" /></label>
-      <label className="text-sm">Role <select className={inputClass} value={role} onChange={(event) => setRole(event.target.value as HospitalRole | "")}><option value="">All roles</option>{Object.entries(ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <label className="text-sm">Status <select className={inputClass} value={status} onChange={(event) => setStatus(event.target.value as UserStatus | "")}><option value="">All statuses</option><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
+    <PageHeader title="Users" subtitle="Manage members of the current hospital."
+      actions={<button className={ui.primaryButton} onClick={() => router.push("/hospital-admin/invitations?invite=1")} type="button">Invite user</button>} />
+    <section aria-label="Filter users" className="mt-[16px] flex flex-wrap items-center gap-[10px]">
+      <SearchField label="Search users" onChange={setQuery} placeholder="Name, email, ID or license" value={query} />
+      <label className={ui.filterLabel}>Role <select className={ui.filterSelect} value={role} onChange={(event) => setRole(event.target.value as HospitalRole | "")}><option value="">All roles</option>{Object.entries(ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label className={ui.filterLabel}>Status <select className={ui.filterSelect} value={status} onChange={(event) => setStatus(event.target.value as UserStatus | "")}><option value="">All statuses</option><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
     </section>
-    {success && !detail && <p role="status" className="mt-4 text-green-700">{success}</p>}
-    {actionError && !detail && <p role="alert" className="mt-4 text-red-700">{actionError}</p>}
-    {listError && <div role="alert" className="mt-4 text-red-700">{listError} <button className="underline" onClick={() => void load()} type="button">Retry</button></div>}
-    {loading && <ListSkeleton />}
-    {!loading && !listError && items.length === 0 && <p className="mt-5 text-sm">No users match your filters.</p>}
-    {items.length > 0 && <div className="mt-5 overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm">
-      <thead><tr>{["Name", "Email at this hospital", "Roles here", "Status", "Last login", "Actions"].map((heading) => <th className="px-3 py-3" key={heading}>{heading}</th>)}</tr></thead>
-      <tbody>{items.map((user) => <tr key={user.id} className="border-t"><td className="px-3 py-3">{[user.title, user.firstName, user.lastName].filter(Boolean).join(" ")}</td><td className="px-3 py-3">{user.email}</td><td className="px-3 py-3">{user.roles.map((item) => ROLES[item]).join(", ")}</td><td className="px-3 py-3">{user.status}</td><td className="px-3 py-3">{user.lastLoginAt ? bangkokDateTime.format(new Date(user.lastLoginAt)) : "—"}</td><td className="px-3 py-3"><button className={buttonClass} disabled={busy || loading} onClick={() => void openUser(user.id)} type="button">Manage</button></td></tr>)}</tbody>
+    {success && !detail && <Notice role="status" tone="success">{success}</Notice>}
+    {actionError && !detail && <Notice role="alert" tone="error">{actionError}</Notice>}
+    {listError && <Notice action={<button className={ui.linkButton} onClick={() => void load()} type="button">Retry</button>} role="alert" tone="error">{listError}</Notice>}
+    {loading && items.length === 0 && <TableSkeleton label="Loading users" />}
+    {!loading && !listError && items.length === 0 && <div className="mt-[14px]"><EmptyState>No users match your filters.</EmptyState></div>}
+    {items.length > 0 && <div className={`${ui.tableWrap} mt-[14px]`}><table className={`${ui.table} min-w-[860px]`}>
+      <thead><tr className={ui.headRow}>{["Name", "Email at this hospital", "Roles here", "Status", "Last login", "Actions"].map((heading) => <th className={`${ui.th} ${heading === "Actions" ? "text-right" : ""}`} key={heading} scope="col">{heading}</th>)}</tr></thead>
+      <tbody>{items.map((user) => <tr className={ui.row} key={user.id}>
+        <td className={ui.td}><div className="flex items-center gap-[10px]">
+          <span aria-hidden="true" className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[#fbebe2] text-[10px] font-semibold text-[#c75100]">{`${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase()}</span>
+          <span className="font-semibold">{[user.title, user.firstName, user.lastName].filter(Boolean).join(" ")}</span>
+        </div></td>
+        <td className={ui.td}>{user.email}</td>
+        <td className={ui.td}><div className="flex flex-wrap gap-[4px]">{user.roles.map((item) => <Badge key={item} tone={item === "hospital_admin" ? "orange" : item === "doctor" ? "blue" : "neutral"}>{ROLES[item]}</Badge>)}</div></td>
+        <td className={ui.td}><Badge tone={user.status === "active" ? "green" : "neutral"}>{user.status}</Badge></td>
+        <td className={`${ui.tdMuted} whitespace-nowrap`}>{user.lastLoginAt ? bangkokDateTime.format(new Date(user.lastLoginAt)) : "—"}</td>
+        <td className={`${ui.td} text-right`}><button className={ui.rowButton} disabled={busy || loading} onClick={() => void openUser(user.id)} type="button">Manage</button></td>
+      </tr>)}</tbody>
     </table></div>}
-    {cursor && <button className={`${buttonClass} mt-4`} disabled={loading || busy} onClick={() => void load(cursor)} type="button">Load more</button>}
+    {cursor && <LoadMore disabled={loading || busy} onClick={() => void load(cursor)} />}
     {detail && <div aria-labelledby="user-title" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-[#211b17]/45 px-4 py-6" role="dialog">
       <button aria-label="Close user details" className="absolute inset-0 cursor-default" disabled={busy} onClick={closeDetail} tabIndex={-1} type="button" />
       <div className="relative z-10 flex max-h-[calc(100vh-48px)] w-[600px] max-w-full flex-col overflow-hidden rounded-[17px] bg-white shadow-[0_20px_45px_rgba(33,27,23,0.22)]">

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AdminSidebar } from "@/components/layouts/admin-sidebar";
+import { HospitalAdminShell } from "@/components/layouts/hospital-admin-shell";
+import { Badge, Modal, modalTitle, Notice, PageHeader, ui, type BadgeTone } from "@/components/admin-ui";
 import { ApiClientError } from "@/lib/api-client";
 import {
   createVersion, getHospital, getOutdatedPatients, getVersion, listVersions,
@@ -10,9 +11,11 @@ import {
   type ConsentVersion, type ConsentVersionListItem, type HospitalSettings, type OutdatedPatient,
 } from "../api/hospital-settings";
 
-const card = "mt-5 rounded-xl border border-[#e5dfdb] bg-white p-5";
-const button = "rounded-lg border border-[#e5dfdb] px-3 py-2 text-sm font-semibold disabled:opacity-50";
-const primary = "rounded-lg bg-[#c75100] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
+const card = `${ui.card} mt-[16px] p-[18px]`;
+const button = ui.rowButton;
+const primary = `${ui.primaryButton} h-[34px] rounded-[10px] px-[14px]`;
+const th = `${ui.th} h-[34px]`;
+const STATUS_TONES: Record<string, BadgeTone> = { published: "green", draft: "amber", superseded: "neutral" };
 const formatter = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" });
 const displayDate = (date: string | null) => date ? `${formatter.format(new Date(date))} ICT` : "—";
 const languageName = { th: "Thai", en: "English" } as const;
@@ -20,25 +23,29 @@ type Language = keyof typeof languageName;
 
 function Statement({ version }: { version: ConsentVersion }) {
   const [language, setLanguage] = useState<Language>("th");
-  return <div className="mt-3">
-    <div aria-label="Statement language" className="flex gap-2">
+  return <div className="mt-[12px]">
+    <div aria-label="Statement language" className="inline-flex rounded-[10px] border border-[#e4dfdb] bg-[#f7f4f1] p-[3px]" role="group">
       {(["th", "en"] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang}
-        className={`${button} ${language === lang ? "bg-[#211b17] text-white" : ""}`}
+        className={`h-[26px] rounded-[7px] px-[12px] text-[10px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c95708] ${language === lang ? "bg-white text-[#211b17] shadow-[0_1px_2px_rgba(33,27,23,0.12)]" : "text-[#756d67] hover:text-[#211b17]"}`}
         onClick={() => setLanguage(lang)}>{languageName[lang]}</button>)}
     </div>
-    <div lang={language} className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-[#f7f4f1] p-4 text-sm">
+    <div lang={language} className="mt-[10px] max-h-64 overflow-auto whitespace-pre-wrap rounded-[10px] border border-[#efe9e5] bg-[#fdfcfa] p-[14px] text-[12px] leading-[1.65] text-[#38322e]">
       {version.translations[language] || "No text for this language."}
     </div>
   </div>;
 }
 
-function Dialog({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <section role="dialog" aria-modal="true" aria-label={title} className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-xl bg-white p-6">
-      <div className="flex items-center justify-between gap-4"><h2 className="text-lg font-semibold">{title}</h2>
-        <button type="button" className={button} onClick={onClose}>Close</button></div>
-      {children}
-    </section>
+function Dialog({ title, children, onClose, busy }: { title: string; children: React.ReactNode; onClose: () => void; busy: boolean }) {
+  return <Modal busy={busy} label={title} onClose={onClose} width="w-[640px]">
+    <h2 className={modalTitle}>{title}</h2>
+    {children}
+  </Modal>;
+}
+
+function SectionHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
+  return <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><h2 className={ui.cardTitle}>{title}</h2>{subtitle && <p className={ui.cardSubtitle}>{subtitle}</p>}</div>
+    {actions && <div className="flex shrink-0 items-center gap-[6px]">{actions}</div>}
   </div>;
 }
 
@@ -169,90 +176,109 @@ export default function HospitalSettingsPage({ hospitalName }: {
     });
   }
 
-  return <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-    <AdminSidebar />
-    <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4">
-      <h1 className="text-[22px] font-semibold text-[#211b17]">Hospital settings</h1>
-      {hospital?.warningNoPublishedConsent && <p role="alert" className="mt-4 rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm">No consent statement is published. Patients cannot be added at this hospital until you publish one.</p>}
-      {success && <p role="status" className="mt-4 text-sm text-green-700">{success}</p>}
-      {error && <div role="alert" className="mt-4 text-sm text-red-700">{error} <button type="button" className="underline" onClick={() => void load()}>Retry</button></div>}
-      {!dialog && actionError && <p role="alert" className="mt-4 text-sm text-red-700">{actionError}</p>}
-      {loading && <div role="status" className="mt-5 space-y-3"><span className="sr-only">Loading hospital settings...</span>
-        {[1, 2, 3].map((n) => <div key={n} className="h-24 animate-pulse rounded-xl bg-[#e5dfdb]" />)}</div>}
+  return <>
+    <HospitalAdminShell>
+      <PageHeader title="Hospital settings" subtitle={`${hospitalName} · Hospital details and the patient consent statement`} />
+      {hospital?.warningNoPublishedConsent && <Notice role="alert" tone="warning">No consent statement is published. Patients cannot be added at this hospital until you publish one.</Notice>}
+      {success && <Notice role="status" tone="success">{success}</Notice>}
+      {error && <Notice action={<button type="button" className={ui.linkButton} onClick={() => void load()}>Retry</button>} role="alert" tone="error">{error}</Notice>}
+      {!dialog && actionError && <Notice role="alert" tone="error">{actionError}</Notice>}
+      {loading && <div role="status" className="mt-[16px] space-y-[12px]"><span className="sr-only">Loading hospital settings...</span>
+        {[1, 2, 3].map((n) => <div key={n} className="h-24 animate-pulse rounded-[13px] bg-[#f1ede9]" />)}</div>}
       {!loading && hospital && <>
-        <section className={card}><h2 className="text-lg font-semibold">Hospital details</h2>
-          <p className="mt-1 text-sm text-[#716a65]">Maintained by the platform administrator</p>
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-            <div><dt className="font-semibold">Name</dt><dd>{hospital.name}</dd></div>
-            <div><dt className="font-semibold">Address</dt><dd className="whitespace-pre-wrap">{hospital.address || "—"}</dd></div>
-            <div><dt className="font-semibold">Phone</dt><dd>{hospital.phone || "—"}</dd></div>
+        <section className={card}>
+          <SectionHeader title="Hospital details" subtitle="Maintained by the platform administrator" />
+          <dl className="mt-[14px] grid gap-[14px] sm:grid-cols-3">
+            {([["Name", hospital.name], ["Address", hospital.address], ["Phone", hospital.phone]] as const).map(([label, value]) => <div key={label} className="rounded-[10px] bg-[#fdfcfa] px-[12px] py-[10px]">
+              <dt className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[#827a74]">{label}</dt>
+              <dd className="mt-[4px] whitespace-pre-wrap text-[12px] font-semibold text-[#211b17]">{value || "—"}</dd>
+            </div>)}
           </dl>
         </section>
+
         <section className={card}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Consent statement</h2>
-            {drafts.length > 0
+          <SectionHeader title="Consent statement"
+            subtitle={published ? `Current published version ${published.version} · Effective ${displayDate(published.effectiveAt)}` : "No published version."}
+            actions={drafts.length > 0
               ? <button type="button" className={primary} disabled={busy} onClick={() => edit(drafts[0])}>Edit draft</button>
-              : <button type="button" className={primary} disabled={busy} onClick={create}>Create new version</button>}</div>
-          {published ? <><p className="mt-3 text-sm">Current published version {published.version} · Effective {displayDate(published.effectiveAt)}</p><Statement key={published.id} version={published} /></>
-            : <p className="mt-3 text-sm">No published version.</p>}
-          {drafts.length > 1 && <p className="mt-3 text-sm text-amber-800">There are multiple drafts. Review the version number before editing or publishing.</p>}
-          {dirty && <p id="preview-save-hint" className="mt-3 text-sm text-amber-800">Save the draft to preview it</p>}
-          {drafts.map((draft) => <div key={draft.id} className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4">
-            <span className="mr-auto text-sm font-semibold">Version {draft.version} · Draft</span>
+              : <button type="button" className={primary} disabled={busy} onClick={create}>Create new version</button>} />
+          {published && <Statement key={published.id} version={published} />}
+          {drafts.length > 1 && <Notice tone="warning">There are multiple drafts. Review the version number before editing or publishing.</Notice>}
+          {dirty && <p id="preview-save-hint" className="mt-[12px] text-[11px] font-semibold text-[#8a5a00]">Save the draft to preview it</p>}
+          {drafts.map((draft) => <div key={draft.id} className="mt-[14px] flex flex-wrap items-center gap-[6px] rounded-[10px] border border-[#f2dcaa] bg-[#fffaf0] px-[12px] py-[10px]">
+            <span className="mr-auto flex items-center gap-[8px] text-[12px] font-semibold text-[#211b17]">Version {draft.version} · Draft</span>
             <button type="button" className={button} disabled={busy} onClick={() => edit(draft)}>Edit</button>
             <button type="button" className={button} disabled={busy || dirty} aria-describedby={dirty ? "preview-save-hint" : undefined} onClick={() => preview(draft)}>Preview</button>
-            <button type="button" className={button} disabled={busy} onClick={() => openPublish(draft)}>Publish</button>
+            <button type="button" className={`${button} border-[#c75100] text-[#c75100] hover:bg-[#fbebe2]`} disabled={busy} onClick={() => openPublish(draft)}>Publish</button>
           </div>)}
         </section>
+
         {editing && <section className={card} aria-label="Edit draft">
-          <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Edit draft · Version {editing.version}</h2>
-            <button type="button" className={button} disabled={busy} onClick={leaveEditor}>Close editor</button></div>
-          {(["th", "en"] as const).map((lang) => <label key={lang} className="mt-4 block text-sm font-semibold">{languageName[lang]}
-            <textarea className="mt-2 block min-h-40 w-full rounded-lg border border-[#e5dfdb] p-3 font-normal" maxLength={20000}
-              value={text[lang]} onChange={(event) => setText((previous) => ({ ...previous, [lang]: event.target.value }))} />
-            <span className="mt-1 block font-normal text-[#716a65]">{text[lang].length} / 20,000 characters</span>
-          </label>)}
-          <button type="button" className={`${primary} mt-4`} disabled={busy || !dirty} onClick={save}>Save draft</button>
-          {dirty && <p className="mt-2 text-sm text-amber-800">You have unsaved changes.</p>}
+          <SectionHeader title={`Edit draft · Version ${editing.version}`}
+            actions={<button type="button" className={button} disabled={busy} onClick={leaveEditor}>Close editor</button>} />
+          <div className="mt-[14px] grid gap-[14px] lg:grid-cols-2">
+            {(["th", "en"] as const).map((lang) => <label key={lang} className="block text-[11px] font-semibold text-[#625b56]">{languageName[lang]}
+              <textarea className={`${ui.textarea} mt-[6px] block min-h-56 resize-y font-normal`} lang={lang} maxLength={20000}
+                value={text[lang]} onChange={(event) => setText((previous) => ({ ...previous, [lang]: event.target.value }))} />
+              <span className="mt-[5px] block text-right text-[10px] font-normal text-[#827a74]">{text[lang].length} / 20,000 characters</span>
+            </label>)}
+          </div>
+          <div className="mt-[12px] flex flex-wrap items-center justify-end gap-[10px]">
+            {dirty && <p className="mr-auto text-[11px] font-semibold text-[#8a5a00]">You have unsaved changes.</p>}
+            <button type="button" className={primary} disabled={busy || !dirty} onClick={save}>Save draft</button>
+          </div>
         </section>}
+
         {selected && <section className={card} aria-label="Selected version">
-          <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Version {selected.version} · {selected.status}</h2>
-            <button type="button" className={button} onClick={() => setSelected(null)}>Close version</button></div>
-          <p className="mt-2 text-sm">Effective {displayDate(selected.effectiveAt)}</p><Statement key={selected.id} version={selected} />
+          <SectionHeader title={`Version ${selected.version} · ${selected.status}`} subtitle={`Effective ${displayDate(selected.effectiveAt)}`}
+            actions={<button type="button" className={button} onClick={() => setSelected(null)}>Close version</button>} />
+          <Statement key={selected.id} version={selected} />
         </section>}
-        <section className={card}><h2 className="text-lg font-semibold">Version history</h2>
-          <p className="mt-1 text-sm text-[#716a65]">Counts include distinct patients who signed each version, including withdrawn consents.</p>
-          {versions.length === 0 ? <p className="mt-3 text-sm">No versions yet</p> : <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead><tr>{["Version", "Status", "Effective date", "Author", "Patients who signed"].map((item) => <th scope="col" className="p-3" key={item}>{item}</th>)}</tr></thead>
-            <tbody>{versions.map((version) => <tr key={version.id} className="cursor-pointer border-t border-[#e5dfdb]" onClick={() => { if (!busy) openVersion(version.id); }}>
-              <td className="p-3"><button type="button" className="text-[#a94300] underline" disabled={busy} onClick={(event) => { event.stopPropagation(); openVersion(version.id); }}>Version {version.version}</button></td>
-              <td className="p-3"><span className="rounded-full bg-[#f7f4f1] px-2 py-1 capitalize">{version.status}</span></td>
-              <td className="whitespace-nowrap p-3">{displayDate(version.effectiveAt)}</td><td className="p-3">Not available</td><td className="p-3">{version.signedPatientCount}</td>
+
+        <section className={card}>
+          <SectionHeader title="Version history" subtitle="Counts include distinct patients who signed each version, including withdrawn consents." />
+          {versions.length === 0 ? <p className="mt-[12px] text-[12px] text-[#827a74]">No versions yet</p> : <div className="mt-[12px] overflow-x-auto rounded-[10px] border border-[#efe9e5]"><table className={`${ui.table} min-w-[640px]`}>
+            <thead><tr className={ui.headRow}>{["Version", "Status", "Effective date", "Author", "Patients who signed"].map((item) => <th scope="col" className={th} key={item}>{item}</th>)}</tr></thead>
+            <tbody>{versions.map((version) => <tr key={version.id} className={`${ui.row} cursor-pointer`} onClick={() => { if (!busy) openVersion(version.id); }}>
+              <td className={ui.td}><button type="button" className={ui.linkButton} disabled={busy} onClick={(event) => { event.stopPropagation(); openVersion(version.id); }}>Version {version.version}</button></td>
+              <td className={ui.td}><Badge tone={STATUS_TONES[version.status] ?? "neutral"}>{version.status}</Badge></td>
+              <td className={`${ui.tdMuted} whitespace-nowrap`}>{displayDate(version.effectiveAt)}</td>
+              <td className={ui.tdMuted}>Not available</td>
+              <td className={ui.td}>{version.signedPatientCount}</td>
             </tr>)}</tbody></table></div>}
         </section>
-        <section className={card}><h2 className="text-lg font-semibold">Outdated consents</h2>
-          <p className="mt-1 text-sm text-[#716a65]">Active patients whose latest valid consent refers to an earlier published version.</p>
-          {!published ? <p className="mt-3 text-sm">Publish a statement to see outdated consents.</p> : outdated.length === 0 ? <p className="mt-3 text-sm">No patients with outdated consents.</p> :
-            <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>
-              {["Patient", "HN", "Signed version", "Signed date"].map((item) => <th className="p-3" scope="col" key={item}>{item}</th>)}</tr></thead>
-              <tbody>{outdated.map((patient) => <tr key={patient.id} className="border-t border-[#e5dfdb]">
-                <td className="p-3">{patient.firstName} {patient.lastName}</td><td className="p-3">{patient.patientHn}</td>
-                <td className="p-3">{patient.consentVersion}</td><td className="whitespace-nowrap p-3">{displayDate(patient.consentedAt)}</td>
+
+        <section className={card}>
+          <SectionHeader title="Outdated consents" subtitle="Active patients whose latest valid consent refers to an earlier published version." />
+          {!published ? <p className="mt-[12px] text-[12px] text-[#827a74]">Publish a statement to see outdated consents.</p>
+            : outdated.length === 0 ? <p className="mt-[12px] text-[12px] text-[#827a74]">No patients with outdated consents.</p>
+            : <div className="mt-[12px] overflow-x-auto rounded-[10px] border border-[#efe9e5]"><table className={`${ui.table} min-w-[560px]`}><thead><tr className={ui.headRow}>
+              {["Patient", "HN", "Signed version", "Signed date"].map((item) => <th className={th} scope="col" key={item}>{item}</th>)}</tr></thead>
+              <tbody>{outdated.map((patient) => <tr key={patient.id} className={ui.row}>
+                <td className={`${ui.td} font-semibold`}>{patient.firstName} {patient.lastName}</td>
+                <td className={`${ui.td} font-mono text-[10.5px] text-[#625b56]`}>{patient.patientHn}</td>
+                <td className={ui.td}>{patient.consentVersion}</td>
+                <td className={`${ui.tdMuted} whitespace-nowrap`}>{displayDate(patient.consentedAt)}</td>
               </tr>)}</tbody></table></div>}
         </section>
       </>}
-    </main>
-    {dialog && dialogVersion && <Dialog title={dialog === "preview" ? `Preview · Version ${dialogVersion.version}` : `Publish · Version ${dialogVersion.version}`} onClose={() => { if (!busy) { setDialog(null); setActionError(null); } }}>
+    </HospitalAdminShell>
+    {dialog && dialogVersion && <Dialog busy={busy} title={dialog === "preview" ? `Preview · Version ${dialogVersion.version}` : `Publish · Version ${dialogVersion.version}`} onClose={() => { if (!busy) { setDialog(null); setActionError(null); } }}>
       {dialog === "preview" ? <Statement version={dialogVersion} /> : <>
-        <p className="mt-3 text-sm">Review both saved translations before publishing.</p>
-        {(["th", "en"] as const).map((lang) => <div key={lang} className="mt-3"><h3 className="text-sm font-semibold">{languageName[lang]}</h3>
-          <div lang={lang} className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap rounded-lg bg-[#f7f4f1] p-3 text-sm">{dialogVersion.translations[lang] || "No text for this language."}</div></div>)}
-        {(!dialogVersion.translations.th?.trim() || !dialogVersion.translations.en?.trim()) && <p className="mt-3 text-sm text-red-700">Both Thai and English statements must be non-empty before publishing.</p>}
-        <p className="mt-4 text-sm font-semibold">Effective immediately</p>
-        <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> A published version cannot be edited.</label>
-        <button type="button" className={`${primary} mt-4`} disabled={busy || !confirmed || !dialogVersion.translations.th?.trim() || !dialogVersion.translations.en?.trim()} onClick={publish}>Confirm publish</button>
+        <p className="mt-[6px] text-[12px] text-[#625b56]">Review both saved translations before publishing.</p>
+        {(["th", "en"] as const).map((lang) => <div key={lang} className="mt-[12px]"><h3 className="text-[11px] font-semibold text-[#625b56]">{languageName[lang]}</h3>
+          <div lang={lang} className="mt-[6px] max-h-36 overflow-auto whitespace-pre-wrap rounded-[10px] border border-[#efe9e5] bg-[#fdfcfa] p-[12px] text-[12px] leading-[1.6] text-[#38322e]">{dialogVersion.translations[lang] || "No text for this language."}</div></div>)}
+        {(!dialogVersion.translations.th?.trim() || !dialogVersion.translations.en?.trim()) && <Notice tone="error">Both Thai and English statements must be non-empty before publishing.</Notice>}
+        <div className="mt-[16px] rounded-[10px] border border-[#f2dcaa] bg-[#fffaf0] px-[12px] py-[10px]">
+          <p className="text-[11px] font-semibold text-[#8a5a00]">Effective immediately</p>
+          <label className="mt-[6px] flex cursor-pointer items-center gap-[8px] text-[12px] text-[#38322e]"><input className="size-[15px] accent-[#c75100]" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> A published version cannot be edited.</label>
+        </div>
+        <div className="mt-[18px] flex justify-end gap-[8px]">
+          <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => { setDialog(null); setActionError(null); }}>Cancel</button>
+          <button type="button" className={ui.primaryButton} disabled={busy || !confirmed || !dialogVersion.translations.th?.trim() || !dialogVersion.translations.en?.trim()} onClick={publish}>Confirm publish</button>
+        </div>
       </>}
-      {actionError && <p role="alert" className="mt-4 text-sm text-red-700">{actionError}</p>}
+      {actionError && <Notice role="alert" tone="error">{actionError}</Notice>}
     </Dialog>}
-  </div>;
+  </>;
 }
