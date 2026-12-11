@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiClientError, apiGet } from "./api-client";
+import { ApiClientError, apiDelete, apiGet, apiPatch } from "./api-client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -11,6 +11,48 @@ describe("API client errors", () => {
     )));
     await expect(apiGet("/test")).rejects.toMatchObject({
       message: "Already a member", kind: "http", status: 409, code: "ALREADY_MEMBER",
+    });
+  });
+
+  describe("API client mutations", () => {
+    it("sends PATCH requests with JSON and included credentials", async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ id: "hospital-1" }), { status: 200 }),
+      );
+      vi.stubGlobal("fetch", fetch);
+
+      await apiPatch("/system-admin/hospitals/hospital-1", {
+        nameEn: "Updated Hospital",
+      });
+
+      expect(fetch).toHaveBeenCalledWith(
+        "http://localhost:3001/api/v1/system-admin/hospitals/hospital-1",
+        expect.objectContaining({
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nameEn: "Updated Hospital" }),
+        }),
+      );
+    });
+
+    it("sends DELETE requests with included credentials", async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ id: "hospital-1", status: "deleted" }), {
+          status: 200,
+        }),
+      );
+      vi.stubGlobal("fetch", fetch);
+
+      await apiDelete("/system-admin/hospitals/hospital-1");
+
+      expect(fetch).toHaveBeenCalledWith(
+        "http://localhost:3001/api/v1/system-admin/hospitals/hospital-1",
+        expect.objectContaining({
+          method: "DELETE",
+          credentials: "include",
+        }),
+      );
     });
   });
 
