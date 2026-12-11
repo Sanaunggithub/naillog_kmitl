@@ -1,5 +1,5 @@
-import InvitationLoginPage from "@/features/auth/components/InvitationLoginPage";
+import InvitationAccountPage from "@/features/auth/components/InvitationAccountPage";
 
 export default function InvitationLoginRoute() {
-  return <InvitationLoginPage />;
+  return <InvitationAccountPage />;
 }
