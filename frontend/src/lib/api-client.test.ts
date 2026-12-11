@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiClientError, apiDelete, apiGet, apiPatch } from "./api-client";
+import { ApiClientError, apiDelete, apiGet, apiGetFile, apiPatch } from "./api-client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -63,6 +63,25 @@ describe("API client errors", () => {
     const error = await apiGet("/test").catch((value: unknown) => value);
     expect(error).toBeInstanceOf(ApiClientError);
     expect(error).toMatchObject({ message: "First, Second", kind: "validation", status: 400, code: undefined });
+  });
+
+  it("downloads a file with included credentials and returns the attachment filename", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response("audit,csv", {
+        status: 200,
+        headers: { "content-disposition": 'attachment; filename="audit-logs.csv"' },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const result = await apiGetFile("/system-admin/audit-logs/export?from=2025-01-01");
+
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:3001/api/v1/system-admin/audit-logs/export?from=2025-01-01",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+    expect(result.filename).toBe("audit-logs.csv");
+    expect(await result.blob.text()).toBe("audit,csv");
   });
 
   it.each([401, 403])("keeps status %s when mapping authorization errors", async (status) => {
