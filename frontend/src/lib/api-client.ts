@@ -11,6 +11,7 @@ export class ApiClientError extends Error {
     readonly kind: ApiErrorKind,
     readonly status?: number,
     readonly code?: string,
+    readonly validationMessages: string[] = [],
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -72,6 +73,10 @@ async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
         "code" in responseBody && typeof responseBody.code === "string"
         ? responseBody.code
         : undefined,
+      responseBody && typeof responseBody === "object" &&
+        "message" in responseBody && Array.isArray(responseBody.message)
+        ? responseBody.message.filter((message): message is string => typeof message === "string")
+        : [],
     );
   }
 
@@ -114,8 +119,12 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
-export async function apiDelete<T>(path: string): Promise<T> {
-  return apiRequest<T>(path, { method: "DELETE" });
+export async function apiDelete<T>(path: string, body?: unknown): Promise<T> {
+  return apiRequest<T>(path, body === undefined ? { method: "DELETE" } : {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 export async function apiGetFile(

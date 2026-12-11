@@ -1,258 +1,122 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  AdminSidebar,
-  type AdminNavItem,
-} from "@/components/layouts/admin-sidebar";
-import { HOSPITAL_PATIENTS } from "@/features/patients/data/hospital-patients";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { bangkokDateTime, HospitalAdminShell, ListSkeleton } from "@/components/layouts/hospital-admin-shell";
+import { deletePatient, getPatientCounts, listHospitalPatients, restorePatient, type HospitalPatient, type PatientSort } from "@/features/patients/api/hospital-patients";
+import { ApiClientError } from "@/lib/api-client";
 
-const NAV_ITEMS: AdminNavItem[] = [
-  { label: "Users", href: "/hospital-admin/users", icon: "users" },
-  { label: "Invitations", href: "/hospital-admin/invitations", icon: "mail" },
-  { label: "Patients", href: "/hospital-admin/patients", icon: "patients" },
-  {
-    label: "Hospital settings",
-    href: "/hospital-admin/settings",
-    icon: "settings",
-  },
-  { label: "Audit log", href: "/hospital-admin/audit-log", icon: "audit" },
-];
+const inputClass = "rounded-lg border border-[#d9d3ce] bg-white px-3 py-2 text-sm";
+const buttonClass = "rounded-lg border border-[#d9d3ce] bg-white px-3 py-2 text-sm disabled:opacity-50";
 
-type PatientTab = "patients" | "recently-deleted";
-
-function SearchIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-[15px] shrink-0 text-[#746d67]"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeWidth="1.7"
-      viewBox="0 0 24 24"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-4-4" />
-    </svg>
-  );
+function PatientPhoto({ url, name }: { url: string; name: string }) {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setExpired(true), 4 * 60 * 1000);
+    return () => clearTimeout(timer);
+  }, []);
+  return expired ? null : <img alt={`${name} profile photo`} className="mr-2 inline-block size-9 rounded-full object-cover" src={url} referrerPolicy="no-referrer" />;
 }
-
-function AddPatientIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-[14px]"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.7"
-      viewBox="0 0 24 24"
-    >
-      <circle cx="9" cy="8" r="4" />
-      <path d="M3 21v-2a6 6 0 0 1 12 0v2M19 8v6M16 11h6" />
-    </svg>
-  );
-}
-
-const deletedCount = HOSPITAL_PATIENTS.filter(
-  (patient) => patient.status === "Deleted",
-).length;
 
 export default function HospitalPatientsPage() {
+  const router = useRouter();
   const [query, setQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<PatientTab>("patients");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<PatientSort>("lastVisit");
   const [showDeleted, setShowDeleted] = useState(false);
+  const [items, setItems] = useState<HospitalPatient[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ patient: HospitalPatient; logCount: number; photoCount: number } | null>(null);
+  const [reason, setReason] = useState("");
+  const requestId = useRef(0);
 
-  const patients = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const errorMessage = useCallback((error: unknown) => {
+    if (error instanceof ApiClientError) {
+      if (error.status === 401 || error.status === 403) { setItems([]); setCursor(null); setDeleting(null); }
+      if (error.status === 401) { router.replace("/hospital-admin"); return "Your session has expired. Redirecting to login."; }
+      if (error.status === 403) return "You do not have permission to manage patients.";
+      return error.message;
+    }
+    return "An unexpected error occurred. Please try again.";
+  }, [router]);
+  const load = useCallback(async (next?: string) => {
+    const id = ++requestId.current;
+    setLoading(true); setListError(null);
+    try {
+      const result = await listHospitalPatients({ search, sort, includeDeleted: showDeleted, cursor: next });
+      if (id !== requestId.current) return;
+      setItems((previous) => next ? [...previous, ...result.items] : result.items);
+      setCursor(result.nextCursor);
+    } catch (error) {
+      if (id === requestId.current) setListError(errorMessage(error));
+    } finally { if (id === requestId.current) setLoading(false); }
+  }, [search, sort, showDeleted, errorMessage]);
+  useEffect(() => { void load(); return () => { requestId.current++; }; }, [load]);
 
-    return HOSPITAL_PATIENTS.filter((patient) => {
-      const matchesQuery =
-        normalizedQuery.length === 0 ||
-        `${patient.hn} ${patient.name}`.toLowerCase().includes(normalizedQuery);
-      const matchesTab =
-        activeTab === "recently-deleted"
-          ? patient.status === "Deleted"
-          : showDeleted || patient.status === "Active";
-
-      return matchesQuery && matchesTab;
-    });
-  }, [activeTab, query, showDeleted]);
-
-  return (
-    <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-      <AdminSidebar
-        activeHref="/hospital-admin/patients"
-        footerLinkHref="/doctor"
-        footerLinkLabel="Open Naillog app as Doctor"
-        navItems={NAV_ITEMS}
-        profileEmail="peerada.s@bangkokskin.co.th"
-        profileInitials="PS"
-        profileName="Dr. Peerada Sermswan"
-        sectionLabel="Hospital admin"
-        workspaceAction="Switch hospital"
-        workspaceName="Bangkok Skin Hospital"
-      />
-
-      <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4 max-md:pt-5">
-        <header className="flex items-start justify-between gap-5">
-          <div>
-            <h1 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.025em] text-[#211b17]">
-              Patients &amp; records
-            </h1>
-            <p className="mt-[4px] text-[12px] text-[#716a65]">
-              Bangkok Skin Hospital · records are not shared with other hospitals
-            </p>
-          </div>
-          <button
-            className="inline-flex h-[38px] shrink-0 items-center gap-[8px] rounded-[10px] border border-[#e4dfdb] bg-white px-[15px] text-[11px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-            type="button"
-          >
-            <AddPatientIcon />
-            Add patient
-          </button>
-        </header>
-
-        <div className="mt-[14px] flex border-b border-[#e5dfdb]">
-          <button
-            aria-current={activeTab === "patients" ? "page" : undefined}
-            className={`relative px-[13px] pb-[10px] text-[11px] font-semibold transition ${
-              activeTab === "patients"
-                ? "text-[#211b17] after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[2px] after:bg-[#c75100]"
-                : "text-[#756d67] hover:text-[#211b17]"
-            }`}
-            onClick={() => setActiveTab("patients")}
-            type="button"
-          >
-            Patients
-          </button>
-          <button
-            aria-current={activeTab === "recently-deleted" ? "page" : undefined}
-            className={`relative px-[17px] pb-[10px] text-[11px] font-semibold transition ${
-              activeTab === "recently-deleted"
-                ? "text-[#211b17] after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[2px] after:bg-[#c75100]"
-                : "text-[#756d67] hover:text-[#211b17]"
-            }`}
-            onClick={() => setActiveTab("recently-deleted")}
-            type="button"
-          >
-            Recently deleted · {deletedCount}
-          </button>
-        </div>
-
-        <section
-          aria-label="Filter patients"
-          className="mt-[13px] flex flex-wrap items-center gap-[10px]"
-        >
-          <label className="flex h-[37px] w-[280px] max-w-full items-center gap-[9px] rounded-[10px] border border-[#e4dfdb] bg-white px-[12px] focus-within:border-[#c95708] focus-within:ring-2 focus-within:ring-[#c95708]/15">
-            <SearchIcon />
-            <span className="sr-only">Search by name or HN</span>
-            <input
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-[#211b17] outline-none placeholder:text-[#85807c]"
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Name or HN"
-              type="search"
-              value={query}
-            />
-          </label>
-
-          {activeTab === "patients" && (
-            <label className="flex cursor-pointer items-center gap-[8px] text-[11px] text-[#756d67]">
-              <input
-                checked={showDeleted}
-                className="peer sr-only"
-                onChange={(event) => setShowDeleted(event.target.checked)}
-                type="checkbox"
-              />
-              <span className="relative h-[20px] w-[34px] rounded-full border border-[#d9d3ce] bg-white transition peer-checked:border-[#c75100] peer-checked:bg-[#c75100] after:absolute after:left-[3px] after:top-[3px] after:size-[12px] after:rounded-full after:bg-[#bcb5af] after:transition peer-checked:after:translate-x-[14px] peer-checked:after:bg-white" />
-              Show deleted patients
-            </label>
-          )}
-        </section>
-
-        <div className="mt-[13px] overflow-x-auto rounded-[13px] border border-[#e5dfdb] bg-white">
-          <table className="w-full min-w-[790px] border-collapse text-left">
-            <thead>
-              <tr className="h-[35px] border-b border-[#e5dfdb] text-[9px] font-semibold uppercase tracking-[0.08em] text-[#756d67]">
-                <th className="w-[13%] px-[13px]">HN</th>
-                <th className="w-[18%] px-[13px]">Patient</th>
-                <th className="w-[7%] px-[13px]">Age</th>
-                <th className="w-[13%] px-[13px]">Last visit</th>
-                <th className="w-[8%] px-[13px]">Logs</th>
-                <th className="w-[10%] px-[13px]">Photos</th>
-                <th className="w-[12%] px-[13px]">Status</th>
-                <th className="w-[19%] px-[13px] text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {patients.map((patient) => (
-                <tr
-                  className="h-[51px] border-b border-[#e5dfdb] last:border-b-0"
-                  key={patient.hn}
-                >
-                  <td className="px-[13px] text-[11px] font-semibold text-[#211b17]">
-                    {patient.hn}
-                  </td>
-                  <td className="px-[13px] text-[11px] text-[#211b17]">
-                    {patient.name}
-                  </td>
-                  <td className="px-[13px] text-[11px] text-[#211b17]">
-                    {patient.age}
-                  </td>
-                  <td className="px-[13px] text-[11px] text-[#211b17]">
-                    {patient.lastVisit}
-                  </td>
-                  <td className="px-[13px] text-[11px] text-[#211b17]">
-                    {patient.logs}
-                  </td>
-                  <td className="px-[13px] text-[11px] text-[#211b17]">
-                    {patient.photos}
-                  </td>
-                  <td className="px-[13px]">
-                    <span
-                      className={`rounded-full px-[9px] py-[3px] text-[9px] font-semibold ${
-                        patient.status === "Active"
-                          ? "bg-[#e3f4e4] text-[#357342]"
-                          : "bg-[#f1ece8] text-[#756d67]"
-                      }`}
-                    >
-                      {patient.status}
-                    </span>
-                  </td>
-                  <td className="px-[13px]">
-                    <div className="flex justify-end gap-[5px]">
-                      <button
-                        className="h-[31px] rounded-[8px] border border-[#e4dfdb] bg-white px-[11px] text-[10px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-                        type="button"
-                      >
-                        View
-                      </button>
-                      <button
-                        className="h-[31px] rounded-[8px] border border-[#f1c9c2] bg-white px-[11px] text-[10px] font-semibold text-[#c84d3d] transition hover:bg-[#fff5f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c84d3d]"
-                        type="button"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {patients.length === 0 && (
-                <tr>
-                  <td
-                    className="h-[100px] px-4 text-center text-[12px] text-[#827a74]"
-                    colSpan={8}
-                  >
-                    No patients match your search.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </main>
-    </div>
-  );
+  async function prepareDelete(patient: HospitalPatient) {
+    setBusy(true); setActionError(null); setSuccess(null);
+    try {
+      const counts = await getPatientCounts(patient.id);
+      setReason(""); setDeleting({ patient, ...counts });
+    } catch (error) { setActionError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function confirmDelete() {
+    if (!deleting) return;
+    setBusy(true); setActionError(null);
+    try {
+      await deletePatient(deleting.patient.id, reason);
+      setDeleting(null); setSuccess("Patient deleted successfully."); await load();
+    } catch (error) { setActionError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function restore(patient: HospitalPatient) {
+    if (!window.confirm(`Restore ${patient.name}? This only works if the patient is deleted.`)) return;
+    setBusy(true); setActionError(null); setSuccess(null);
+    try {
+      await restorePatient(patient.id);
+      setSuccess("Patient restored successfully."); await load();
+    } catch (error) { setActionError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  return <HospitalAdminShell activeHref="/hospital-admin/patients">
+    <header><h1 className="text-2xl font-semibold">Patients &amp; records</h1><p className="mt-1 text-sm text-[#716a65]">Records are not shared with other hospitals.</p></header>
+    <section aria-label="Filter patients" className="mt-5 flex flex-wrap gap-3">
+      <label className="text-sm">Search by name or HN <input className={inputClass} type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <label className="text-sm">Sort <select className={inputClass} value={sort} onChange={(event) => setSort(event.target.value as PatientSort)}><option value="lastVisit">Last visit</option><option value="name">Name</option><option value="createdAt">Created at</option></select></label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showDeleted} onChange={(event) => setShowDeleted(event.target.checked)} />Show deleted</label>
+    </section>
+    {showDeleted && <p className="mt-3 text-sm text-[#716a65]">The list includes active and deleted patients, but the server does not identify which are deleted. Restore only works for deleted patients.</p>}
+    {success && <p role="status" className="mt-4 text-green-700">{success}</p>}
+    {actionError && !deleting && <p role="alert" className="mt-4 text-red-700">{actionError}</p>}
+    {listError && <div role="alert" className="mt-4 text-red-700">{listError} <button className="underline" onClick={() => void load()} type="button">Retry</button></div>}
+    {loading && <ListSkeleton />}
+    {!loading && !listError && items.length === 0 && <p className="mt-5 text-sm">No patients match your filters.</p>}
+    {items.length > 0 && <div className="mt-5 overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm">
+      <thead><tr>{["HN", "Patient", "Age", "Last visit", "Logs", "Photos", "Consent", "Actions"].map((heading) => <th className="px-3 py-3" key={heading}>{heading}</th>)}</tr></thead>
+      <tbody>{items.map((patient) => <tr key={patient.id} className="border-t">
+        <td className="px-3 py-3">{patient.patientHn}</td><td className="px-3 py-3">{patient.photoUrl && <PatientPhoto key={patient.photoUrl} url={patient.photoUrl} name={patient.name} />}{patient.name}</td>
+        <td className="px-3 py-3">—</td><td className="px-3 py-3">{patient.lastVisit ? bangkokDateTime.format(new Date(patient.lastVisit)) : "—"}</td><td className="px-3 py-3">—</td><td className="px-3 py-3">—</td>
+        <td className="px-3 py-3"><span className="rounded-full bg-[#f1ece8] px-2 py-1 text-xs">{patient.consentStatus}</span></td>
+        <td className="whitespace-nowrap px-3 py-3"><button className={buttonClass} disabled={loading || busy} onClick={() => void prepareDelete(patient)} type="button">Delete</button>{showDeleted && <button className={`${buttonClass} ml-2`} disabled={loading || busy} onClick={() => void restore(patient)} type="button">Restore</button>}</td>
+      </tr>)}</tbody>
+    </table></div>}
+    {cursor && <button className={`${buttonClass} mt-4`} disabled={loading || busy} onClick={() => void load(cursor)} type="button">Load more</button>}
+    {deleting && <section role="dialog" aria-modal="true" aria-labelledby="delete-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><div className="w-full max-w-lg rounded-xl bg-white p-6">
+      <h2 id="delete-title" className="text-xl font-semibold">Delete {deleting.patient.name}?</h2>
+      <p className="mt-3 text-sm">This patient has {deleting.logCount} logs and {deleting.photoCount} photos. The patient will be soft deleted.</p>
+      <label className="mt-4 grid gap-2 text-sm">Reason (optional)<textarea className={inputClass} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+      {actionError && <p role="alert" className="mt-3 text-red-700">{actionError}</p>}
+      <div className="mt-4 flex gap-2"><button className={buttonClass} disabled={busy} onClick={() => setDeleting(null)} type="button">Cancel</button><button className="rounded-lg bg-red-700 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={busy} onClick={() => void confirmDelete()} type="button">Confirm delete</button></div>
+    </div></section>}
+  </HospitalAdminShell>;
 }

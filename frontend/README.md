@@ -31,3 +31,20 @@ docker compose up -d frontend
 Set these shell variables to the approved values first. Runtime-only
 environment variables do not change a Next.js public value already baked into
 an image.
+
+## Hospital-admin users and patients
+
+The Users page manages current-hospital profiles and roles through the
+hospital-admin API. Invitations continue to open the existing Invitations
+workflow. Other hospitals are represented only by a count on the user detail.
+
+The Patients page lists current-hospital patients, supports search, sorting,
+soft deletion and restoration, and uses the patient detail endpoint to show
+the current log and photo counts before deletion. The list API does not include
+age, log/photo counts, or a deletion-status marker. Consequently those columns
+are empty, and when “Show deleted” is selected, active and deleted rows cannot
+be distinguished: restore is available for each row and the server rejects
+inapplicable requests. The list also excludes patients hidden by the current
+user by default. There is no patient creation form or hospital-admin patient
+detail screen on this page. Photo URLs are kept only in page memory and hidden
+before their five-minute expiry.
