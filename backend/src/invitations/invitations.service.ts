@@ -52,7 +52,9 @@ interface InvitationMailData {
   email: string;
   token: string;
   expiresAt: Date;
+  senderName: string;
   hospitalName: string | null;
+  roles: AuthRole[];
   message: string | null;
 }
 
@@ -703,7 +705,14 @@ export class InvitationsService {
           email: invitation.email,
           token,
           expiresAt,
+          senderName: `${invitation.sender.firstName} ${invitation.sender.lastName}`,
           hospitalName: invitation.hospital?.nameEn ?? null,
+          roles: invitation.roles.map(({ role }) => {
+            if (!isAuthRole(role)) {
+              throw new Error('Invitation has an unsupported role');
+            }
+            return role;
+          }),
           message: invitation.message,
         };
       },
@@ -841,7 +850,10 @@ export class InvitationsService {
             expiresAt,
             roles: { create: input.roles.map((role) => ({ role })) },
           },
-          select: { id: true },
+          select: {
+            id: true,
+            sender: { select: { firstName: true, lastName: true } },
+          },
         });
         await this.audit.record(
           this.auditEntry(
@@ -862,7 +874,9 @@ export class InvitationsService {
           email,
           token,
           expiresAt,
+          senderName: `${invitation.sender.firstName} ${invitation.sender.lastName}`,
           hospitalName: hospital?.nameEn ?? null,
+          roles: input.roles,
           message: input.message,
           invitationId: invitation.id,
         };
@@ -960,6 +974,7 @@ export class InvitationsService {
       include: {
         roles: { select: { role: true } },
         hospital: { select: { nameEn: true } },
+        sender: { select: { firstName: true, lastName: true } },
       },
     });
     if (!invitation) throw new NotFoundException();
@@ -989,7 +1004,9 @@ export class InvitationsService {
     await this.email.sendInvitation({
       email: data.email,
       invitationLink: `${frontendUrl.replace(/\/+$/, '')}/accept-invitation?token=${encodeURIComponent(data.token)}`,
+      senderName: data.senderName,
       hospitalName: data.hospitalName,
+      roles: data.roles,
       message: data.message,
       expiresAt: data.expiresAt,
     });
@@ -1089,6 +1106,15 @@ function isEmail(value: string): boolean {
 
 function isClinicalRole(role: AuthRole): boolean {
   return role === 'doctor' || role === 'hospital_staff';
+}
+
+function isAuthRole(role: string): role is AuthRole {
+  return (
+    role === 'system_admin' ||
+    role === 'hospital_admin' ||
+    role === 'hospital_staff' ||
+    role === 'doctor'
+  );
 }
 
 function isHospitalRole(

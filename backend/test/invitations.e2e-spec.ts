@@ -234,6 +234,18 @@ describe('Invitations (BR-15, FR-INV-09; real PostgreSQL)', () => {
       'system-admin/invitations',
       { email: systemEmail, roles: ['system_admin'] },
     );
+    const systemSender = await prisma.user.findUniqueOrThrow({
+      where: { id: systemAdminId },
+      select: { firstName: true, lastName: true },
+    });
+    const systemEmailSent = invitationsSent.find(
+      ({ email }) => email === systemEmail,
+    )!;
+    expect(systemEmailSent).toMatchObject({
+      senderName: `${systemSender.firstName} ${systemSender.lastName}`,
+      roles: ['system_admin'],
+      hospitalName: null,
+    });
 
     for (const [created, expectedHospitalId] of [
       [hospitalInvitation, hospitalA],
@@ -351,11 +363,25 @@ describe('Invitations (BR-15, FR-INV-09; real PostgreSQL)', () => {
     const { id, email } = await createInvitation(
       hospitalAdminAgent,
       'hospital-admin/invitations',
-      { email: newEmail(), roles: ['doctor'], message: 'Welcome' },
+      {
+        email: newEmail(),
+        roles: ['doctor', 'hospital_staff'],
+        message: 'Welcome',
+      },
     );
     const original = invitationsSent.findLast(
       (invitation) => invitation.email === email,
     )!;
+    const sender = await prisma.user.findUniqueOrThrow({
+      where: { id: hospitalAdminId },
+      select: { firstName: true, lastName: true },
+    });
+    expect(original).toMatchObject({
+      senderName: `${sender.firstName} ${sender.lastName}`,
+      hospitalName: 'Naillog Hospital A',
+      roles: expect.arrayContaining(['doctor', 'hospital_staff']) as string[],
+      message: 'Welcome',
+    });
     const oldToken = new URL(original.invitationLink).searchParams.get(
       'token',
     )!;
@@ -373,6 +399,9 @@ describe('Invitations (BR-15, FR-INV-09; real PostgreSQL)', () => {
     ).toBeNull();
     expect((response.body as { status: string }).status).toBe('pending');
     expect(resent.message).toBe('Welcome');
+    expect(resent.senderName).toBe(original.senderName);
+    expect(resent.hospitalName).toBe(original.hospitalName);
+    expect(resent.roles).toEqual(expect.arrayContaining(original.roles));
     expect(
       await prisma.auditLog.count({
         where: { itemId: id, action: AuditAction.INVITATION_SENT },
