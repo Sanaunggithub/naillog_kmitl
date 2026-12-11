@@ -682,4 +682,69 @@ describe('System admin management API (BR-03/05/09)', () => {
       }),
     ).toBe(1);
   });
+
+  it('adds actor, hospital and target display names without labelling patient records', async () => {
+    const audit = app.get(AuditService);
+    const hospital = await prisma.hospital.findUniqueOrThrow({
+      where: { id: hospitalId },
+      select: { nameEn: true },
+    });
+    const base = {
+      userId: systemAdmin.id,
+      roleAtTime: 'system_admin' as const,
+      sessionId: null,
+      interface: 'system_admin_web' as const,
+      device: null,
+      ipAddress: null,
+    };
+    const patientId = randomUUID();
+    await audit.record({
+      ...base,
+      hospitalId,
+      action: AuditAction.ROLE_ADDED,
+      itemType: AuditItemType.USER,
+      itemId: doctor.id,
+      changes: { role: 'hospital_admin', hospitalId },
+    });
+    await audit.record({
+      ...base,
+      hospitalId,
+      action: AuditAction.UPDATED,
+      itemType: AuditItemType.PATIENT,
+      itemId: patientId,
+      patientId,
+      changes: { name: 'PATIENT NAME MUST NOT LEAK' },
+    });
+
+    const response = await adminAgent
+      .get(`${API}/audit-logs`)
+      .query({ hospitalId, userId: systemAdmin.id, limit: 100 })
+      .expect(200);
+    const body = bodyAs<{
+      items: Array<{
+        action: string;
+        itemId: string | null;
+        actorName: string | null;
+        hospitalName: string | null;
+        targetLabel: string | null;
+      }>;
+    }>(response);
+
+    const roleEntry = body.items.find(
+      (item) =>
+        item.action === AuditAction.ROLE_ADDED && item.itemId === doctor.id,
+    );
+    expect(roleEntry).toMatchObject({
+      actorName: 'sys-admin Test',
+      hospitalName: hospital.nameEn,
+      targetLabel: 'doctor Test',
+    });
+    const patientEntry = body.items.find((item) => item.itemId === patientId);
+    expect(patientEntry).toMatchObject({
+      actorName: 'sys-admin Test',
+      hospitalName: hospital.nameEn,
+      targetLabel: null,
+    });
+    expect(JSON.stringify(body)).not.toContain('PATIENT NAME MUST NOT LEAK');
+  });
 });

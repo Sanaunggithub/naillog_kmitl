@@ -63,6 +63,41 @@ export class AdminAuditListResponse {
   nextCursor: string | null;
 }
 
+class SystemAdminAuditEntry extends AdminAuditEntry {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '<name>',
+    description: 'Display name of the acting user, or null if unknown.',
+  })
+  actorName: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '<hospital-name>',
+    description: 'English name of the hospital context, or null.',
+  })
+  hospitalName: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '<label>',
+    description:
+      'Readable label for user (name), hospital (name) and invitation (email) targets; null for other item types, including all patient-record items.',
+  })
+  targetLabel: string | null;
+}
+
+export class SystemAdminAuditListResponse {
+  @ApiProperty({ type: [SystemAdminAuditEntry] })
+  items: SystemAdminAuditEntry[];
+
+  @ApiProperty({ type: String, nullable: true, example: '123' })
+  nextCursor: string | null;
+}
+
 class AccessLogItem {
   @ApiProperty({ example: '123' })
   id: string;

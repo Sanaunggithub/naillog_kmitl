@@ -872,11 +872,19 @@ export class SystemAdminService {
     });
     const hasMore = rows.length > query.limit;
     const page = rows.slice(0, query.limit);
+    const labels = await this.auditDisplayLabels(page);
     return {
       items: page.map((entry) => ({
         id: entry.id.toString(),
         occurredAt: entry.occurredAt,
         userId: entry.userId,
+        actorName: entry.userId
+          ? (labels.users.get(entry.userId) ?? null)
+          : null,
+        hospitalName: entry.hospitalId
+          ? (labels.hospitals.get(entry.hospitalId) ?? null)
+          : null,
+        targetLabel: auditTargetLabel(entry, labels),
         role: entry.roleAtTime,
         hospitalId: entry.hospitalId,
         sessionId: entry.sessionId,
@@ -933,6 +941,60 @@ export class SystemAdminService {
         disposition: `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`,
       },
     );
+  }
+
+  /**
+   * Resolves display names for one page of audit rows in three batched
+   * queries. Only users, hospitals and invitation emails are resolved;
+   * patient-record targets are never labelled (BR-02).
+   */
+  private async auditDisplayLabels(
+    rows: Array<{
+      userId: string | null;
+      hospitalId: string | null;
+      itemType: string;
+      itemId: string | null;
+    }>,
+  ): Promise<AuditDisplayLabels> {
+    const userIds = new Set<string>();
+    const hospitalIds = new Set<string>();
+    const invitationIds = new Set<string>();
+    for (const row of rows) {
+      if (row.userId) userIds.add(row.userId);
+      if (row.hospitalId) hospitalIds.add(row.hospitalId);
+      if (!row.itemId || !UUID_PATTERN.test(row.itemId)) continue;
+      if (row.itemType === AuditItemType.USER) userIds.add(row.itemId);
+      if (row.itemType === AuditItemType.HOSPITAL) hospitalIds.add(row.itemId);
+      if (row.itemType === AuditItemType.INVITATION) {
+        invitationIds.add(row.itemId);
+      }
+    }
+    const [users, hospitals, invitations] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: [...userIds] } },
+        select: { id: true, title: true, firstName: true, lastName: true },
+      }),
+      this.prisma.hospital.findMany({
+        where: { id: { in: [...hospitalIds] } },
+        select: { id: true, nameEn: true },
+      }),
+      this.prisma.invitation.findMany({
+        where: { id: { in: [...invitationIds] } },
+        select: { id: true, email: true },
+      }),
+    ]);
+    return {
+      users: new Map(
+        users.map((user) => [
+          user.id,
+          [user.title, user.firstName, user.lastName]
+            .filter((part): part is string => Boolean(part?.trim()))
+            .join(' '),
+        ]),
+      ),
+      hospitals: new Map(hospitals.map((h) => [h.id, h.nameEn])),
+      invitations: new Map(invitations.map((i) => [i.id, i.email])),
+    };
   }
 
   private systemAuditLogWhere(
@@ -1255,4 +1317,30 @@ function hospitalNameConflict() {
 
 function conflict(code: string, message: string) {
   return new ConflictException({ code, message });
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface AuditDisplayLabels {
+  users: Map<string, string>;
+  hospitals: Map<string, string>;
+  invitations: Map<string, string>;
+}
+
+function auditTargetLabel(
+  entry: { itemType: string; itemId: string | null },
+  labels: AuditDisplayLabels,
+): string | null {
+  if (!entry.itemId) return null;
+  switch (entry.itemType) {
+    case AuditItemType.USER:
+      return labels.users.get(entry.itemId) ?? null;
+    case AuditItemType.HOSPITAL:
+      return labels.hospitals.get(entry.itemId) ?? null;
+    case AuditItemType.INVITATION:
+      return labels.invitations.get(entry.itemId) ?? null;
+    default:
+      return null;
+  }
 }
