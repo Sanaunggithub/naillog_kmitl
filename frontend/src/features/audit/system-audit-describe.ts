@@ -105,30 +105,30 @@ export function isClinicalAuditEvent(event: SystemAuditLog): boolean {
   return Boolean(event.patientId) || CLINICAL_ITEM_TYPES.has(event.itemType);
 }
 
-function roleLabel(role: unknown): string {
+export function roleLabel(role: unknown): string {
   return typeof role === "string" ? ROLE_LABELS[role] ?? humanize(role) : "Unknown role";
 }
 
-function interfaceLabel(value: string | null): string {
+export function interfaceLabel(value: string | null): string {
   return value ? INTERFACE_LABELS[value] ?? humanize(value) : "Naillog";
 }
 
-function humanize(value: string): string {
+export function humanize(value: string): string {
   const spaced = value.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-function record(value: unknown): Record<string, unknown> | null {
+export function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function text(value: unknown): string | null {
+export function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
-function rolesText(value: unknown): string | null {
+export function rolesText(value: unknown): string | null {
   const roles = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
   const labels = roles.map(roleLabel);
   if (labels.length === 0) return null;
@@ -138,6 +138,7 @@ function rolesText(value: unknown): string | null {
 
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "empty";
+  if (value === "[redacted]") return "(hidden)";
   if (typeof value === "string") {
     if (ISO_DATE_PATTERN.test(value)) return formatAuditTime(value);
     return `"${value}"`;
@@ -185,7 +186,7 @@ function fieldChanges(changes: unknown): FieldChange[] {
   });
 }
 
-function describeFieldChanges(changes: unknown): string | null {
+export function describeFieldChanges(changes: unknown): string | null {
   const parts = fieldChanges(changes)
     .filter(({ field, from, to }) => !isInternalField(field, to) && !isInternalField(field, from))
     .map(({ field, from, to }) => {
@@ -196,7 +197,7 @@ function describeFieldChanges(changes: unknown): string | null {
 }
 
 /** Last-resort summary of plain key/value changes, never raw JSON. */
-function describePlainChanges(changes: unknown): string | null {
+export function describePlainChanges(changes: unknown): string | null {
   const value = record(changes);
   if (!value) return typeof changes === "string" ? changes : null;
   const parts = Object.entries(value)

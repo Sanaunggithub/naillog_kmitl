@@ -137,3 +137,39 @@ export class HospitalAccessLogResponse {
   @ApiProperty({ type: String, nullable: true, example: '123' })
   nextCursor: string | null;
 }
+
+class HospitalAdminAuditEntry extends AdminAuditEntry {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '<name>',
+    description: 'Display name of the acting user, or null if unknown.',
+  })
+  actorName: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '<label>',
+    description:
+      'Readable label for user (name), invitation (email), patient (name and HN) and current-hospital targets; null otherwise. Invitation and patient labels are resolved only within the current hospital (BR-02).',
+  })
+  targetLabel: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '<name> · HN <hn>',
+    description:
+      'Name and HN of the related patient of the current hospital, or null.',
+  })
+  patientLabel: string | null;
+}
+
+export class HospitalAdminAuditListResponse {
+  @ApiProperty({ type: [HospitalAdminAuditEntry] })
+  items: HospitalAdminAuditEntry[];
+
+  @ApiProperty({ type: String, nullable: true, example: '123' })
+  nextCursor: string | null;
+}

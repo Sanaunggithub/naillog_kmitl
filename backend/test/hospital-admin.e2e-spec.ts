@@ -625,4 +625,121 @@ describe('Hospital admin API (BR-04/05/07/09/17)', () => {
       ),
     ).toBe(true);
   });
+  it('returns readable names scoped to the current hospital (BR-02/04/09)', async () => {
+    const patient = await prisma.patient.create({
+      data: {
+        hospitalId,
+        patientHn: `HL-${randomUUID().slice(0, 8)}`,
+        firstName: 'Label',
+        lastName: 'Patient',
+        createdBy: admin.id,
+        createdByRole: 'hospital_admin',
+      },
+      select: { id: true, patientHn: true },
+    });
+    patients.add(patient.id);
+    const foreignPatient = await prisma.patient.create({
+      data: {
+        hospitalId: otherHospitalId,
+        patientHn: `HL-${randomUUID().slice(0, 8)}`,
+        firstName: 'Foreign',
+        lastName: 'Patient',
+        createdBy: otherAdmin.id,
+        createdByRole: 'hospital_admin',
+      },
+      select: { id: true },
+    });
+    patients.add(foreignPatient.id);
+
+    const base = {
+      userId: admin.id,
+      roleAtTime: 'hospital_admin',
+      hospitalId,
+      interface: 'hospital_admin_web',
+    };
+    const [userRow, patientRow, noteRow, hospitalRow, foreignRow] =
+      await Promise.all([
+        prisma.auditLog.create({
+          data: {
+            ...base,
+            action: 'UPDATED',
+            itemType: 'user',
+            itemId: doctor.id,
+          },
+        }),
+        prisma.auditLog.create({
+          data: {
+            ...base,
+            action: 'UPDATED',
+            itemType: 'patient',
+            itemId: patient.id,
+            patientId: patient.id,
+          },
+        }),
+        prisma.auditLog.create({
+          data: {
+            ...base,
+            action: 'UPDATED',
+            itemType: 'note',
+            itemId: randomUUID(),
+            patientId: patient.id,
+          },
+        }),
+        prisma.auditLog.create({
+          data: {
+            ...base,
+            action: 'UPDATED',
+            itemType: 'hospital',
+            itemId: hospitalId,
+          },
+        }),
+        prisma.auditLog.create({
+          data: {
+            ...base,
+            action: 'UPDATED',
+            itemType: 'patient',
+            itemId: foreignPatient.id,
+            patientId: foreignPatient.id,
+          },
+        }),
+      ]);
+
+    const response = await adminAgent
+      .get(`${API}/hospital-admin/audit-logs?limit=100`)
+      .expect(200);
+    const items = bodyAs<{
+      items: Array<{
+        id: string;
+        actorName: string | null;
+        targetLabel: string | null;
+        patientLabel: string | null;
+      }>;
+    }>(response).items;
+    const find = (id: bigint) => {
+      const item = items.find((entry) => entry.id === id.toString());
+      if (!item) throw new Error(`audit row ${id.toString()} not returned`);
+      return item;
+    };
+    const patientLabel = `Label Patient · HN ${patient.patientHn}`;
+
+    expect(find(userRow.id)).toMatchObject({
+      actorName: 'ha-admin Test',
+      targetLabel: 'ha-doctor Test',
+      patientLabel: null,
+    });
+    expect(find(patientRow.id)).toMatchObject({
+      targetLabel: patientLabel,
+      patientLabel,
+    });
+    expect(find(noteRow.id)).toMatchObject({
+      targetLabel: null,
+      patientLabel,
+    });
+    expect(find(hospitalRow.id).targetLabel).toMatch(/^Hospital Admin A /);
+    expect(find(foreignRow.id)).toMatchObject({
+      targetLabel: null,
+      patientLabel: null,
+    });
+    expect(JSON.stringify(items)).not.toContain('Foreign');
+  });
 });

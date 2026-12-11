@@ -15,6 +15,12 @@ export interface AuditEntry {
   interface: string | null;
   device: string | null;
   ipAddress: string | null;
+  /** Display name of the acting user, resolved by the backend. */
+  actorName?: string | null;
+  /** Readable user, invitation, patient or hospital label for the item. */
+  targetLabel?: string | null;
+  /** "Name · HN …" of the related patient at this hospital. */
+  patientLabel?: string | null;
 }
 
 export interface AuditFilters {
@@ -23,6 +29,8 @@ export interface AuditFilters {
   cursor?: string;
   limit?: number;
 }
+
+export const HOSPITAL_AUDIT_PAGE_SIZE = 15;
 
 const BASE = "/hospital-admin/audit-logs";
 

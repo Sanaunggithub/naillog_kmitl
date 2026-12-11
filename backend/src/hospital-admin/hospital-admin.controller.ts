@@ -40,7 +40,7 @@ import {
 } from '@nestjs/swagger';
 import { ErrorResponse } from '../openapi/responses.docs';
 import {
-  AdminAuditListResponse,
+  HospitalAdminAuditListResponse,
   HospitalAccessLogResponse,
 } from '../audit/admin-audit.docs';
 import {
@@ -365,8 +365,12 @@ export class HospitalAdminController {
     maximum: 100,
     default: 20,
   })
-  @ApiOperation({ summary: 'List hospital audit logs' })
-  @ApiResponse({ status: 200, type: AdminAuditListResponse })
+  @ApiOperation({
+    summary: 'List hospital audit logs',
+    description:
+      'actorName, targetLabel and patientLabel are display names resolved at read time.',
+  })
+  @ApiResponse({ status: 200, type: HospitalAdminAuditListResponse })
   @ApiResponse({ status: 400, type: ErrorResponse })
   @ApiResponse({ status: 401, type: ErrorResponse })
   @ApiResponse({ status: 403, type: ErrorResponse })
