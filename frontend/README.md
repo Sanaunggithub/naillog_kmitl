@@ -48,3 +48,19 @@ inapplicable requests. The list also excludes patients hidden by the current
 user by default. There is no patient creation form or hospital-admin patient
 detail screen on this page. Photo URLs are kept only in page memory and hidden
 before their five-minute expiry.
+
+## Admin navigation and sessions
+
+The admin sidebars share navigation and a client session provider. The provider
+loads the current account once while navigating within an admin interface;
+server-side authorization checks remain separate. The logo links to the
+interface's login route. Logout attempts to revoke the session, clears
+in-memory identity state, and returns to that login route even if the request
+fails. If revocation fails, the server session and its HTTP-only cookies may
+still be valid; retry logout when connectivity is restored.
+
+The hospital switch control is disabled until an authenticated switcher is
+implemented. The existing `/choose-hospital` screen uses mock data. The
+role-gated clinical-app link retains its existing `/doctor` target, but that
+route has no page and hospital-admin sessions cannot currently enter the
+protected clinical interface directly.

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "@/lib/api-client";
 import HospitalAuditLogPage from "./HospitalAuditLogPage";
+vi.mock("@/components/layouts/admin-sidebar", () => ({ AdminSidebar: () => null }));
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), exportCsv: vi.fn(), router: { replace: vi.fn() } }));
 vi.mock("../api/hospital-audit", async (original) => ({
@@ -13,7 +14,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => mocks.router }));
 const entry = { id: "1", occurredAt: "2026-10-27T17:00:00Z", userId: "actor", role: "doctor",
   hospitalId: "h", sessionId: null, action: "UPDATED", itemType: "note", itemId: "note-1",
   patientId: "patient-1", changes: { text: { old: "before", new: "after" } }, interface: null, device: null, ipAddress: null };
-function show() { render(<HospitalAuditLogPage hospitalName="Hospital A" profileName="Admin A" profileInitials="AA" />); }
+function show() { render(<HospitalAuditLogPage hospitalName="Hospital A" />); }
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -66,7 +67,7 @@ describe("hospital audit page", () => {
   });
   it("redirects 401 and displays forbidden for 403", async () => {
     mocks.list.mockRejectedValueOnce(new ApiClientError("Unauthorized", "unauthorized", 401));
-    const { unmount } = render(<HospitalAuditLogPage hospitalName="Hospital A" profileName="Admin A" profileInitials="AA" />);
+    const { unmount } = render(<HospitalAuditLogPage hospitalName="Hospital A" />);
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith("/hospital-admin"));
     unmount();
     mocks.list.mockRejectedValueOnce(new ApiClientError("Forbidden", "unauthorized", 403));

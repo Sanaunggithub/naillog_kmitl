@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "@/lib/api-client";
 import SystemBackupsPage, { BACKUP_POLL_INTERVAL_MS } from "./SystemBackupsPage";
+vi.mock("@/components/layouts/admin-sidebar", () => ({ AdminSidebar: () => null }));
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),

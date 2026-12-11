@@ -131,7 +131,7 @@ export default function HospitalUsersPage() {
     </label>;
   }
 
-  return <HospitalAdminShell activeHref="/hospital-admin/users">
+  return <HospitalAdminShell>
     <header className="flex items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold">Users</h1><p className="mt-1 text-sm text-[#716a65]">Manage members of the current hospital.</p></div>
       <button className="rounded-lg bg-[#c75100] px-4 py-2 text-sm text-white" onClick={() => router.push("/hospital-admin/invitations?invite=1")} type="button">Invite user</button>
     </header>

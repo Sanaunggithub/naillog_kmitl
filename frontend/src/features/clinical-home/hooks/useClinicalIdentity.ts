@@ -19,6 +19,7 @@ type IdentitySnapshot =
 const initialSnapshot: IdentitySnapshot = { status: "loading" };
 let identitySnapshot: IdentitySnapshot = initialSnapshot;
 let identityRequest: Promise<void> | null = null;
+let identityGeneration = 0;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -35,6 +36,12 @@ function publish(snapshot: IdentitySnapshot) {
   listeners.forEach((listener) => listener());
 }
 
+export function clearClinicalIdentity() {
+  identityGeneration += 1;
+  identityRequest = null;
+  publish(initialSnapshot);
+}
+
 function loadIdentity(force = false): Promise<void> {
   if (identityRequest) return identityRequest;
   if (
@@ -47,20 +54,23 @@ function loadIdentity(force = false): Promise<void> {
   }
 
   publish({ status: "loading" });
+  const generation = identityGeneration;
   identityRequest = getMe()
     .then((identity) => {
-      publish({ status: "ready", identity });
+      if (generation === identityGeneration) publish({ status: "ready", identity });
     })
     .catch((error: unknown) => {
-      publish({
-        status:
-          error instanceof ApiClientError && error.status === 401
-            ? "unauthorized"
-            : "error",
-      });
+      if (generation === identityGeneration) {
+        publish({
+          status:
+            error instanceof ApiClientError && error.status === 401
+              ? "unauthorized"
+              : "error",
+        });
+      }
     })
     .finally(() => {
-      identityRequest = null;
+      if (generation === identityGeneration) identityRequest = null;
     });
 
   return identityRequest;

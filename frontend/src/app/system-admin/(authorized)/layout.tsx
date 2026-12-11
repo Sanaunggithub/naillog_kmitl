@@ -2,7 +2,6 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { SystemAdminSessionProvider } from "@/features/auth/components/SystemAdminSessionProvider";
 
 const API_BASE_URL =
   process.env.BACKEND_INTERNAL_URL ??
@@ -103,25 +102,5 @@ export default async function SystemAdminAuthorizationLayout({
     return <AccessDenied />;
   }
 
-  const displayName = [
-    authContext.user.title,
-    authContext.user.firstName,
-    authContext.user.lastName,
-  ]
-    .filter((part): part is string => Boolean(part))
-    .join(" ");
-  const initials =
-    `${authContext.user.firstName.charAt(0)}${authContext.user.lastName.charAt(0)}`.toUpperCase();
-
-  return (
-    <SystemAdminSessionProvider
-      account={{
-        displayName,
-        email: authContext.user.email,
-        initials,
-      }}
-    >
-      {children}
-    </SystemAdminSessionProvider>
-  );
+  return children;
 }

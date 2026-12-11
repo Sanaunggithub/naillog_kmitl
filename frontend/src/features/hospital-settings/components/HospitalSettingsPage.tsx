@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AdminSidebar, type AdminNavItem } from "@/components/layouts/admin-sidebar";
+import { AdminSidebar } from "@/components/layouts/admin-sidebar";
 import { ApiClientError } from "@/lib/api-client";
 import {
   createVersion, getHospital, getOutdatedPatients, getVersion, listVersions,
@@ -10,13 +10,6 @@ import {
   type ConsentVersion, type ConsentVersionListItem, type HospitalSettings, type OutdatedPatient,
 } from "../api/hospital-settings";
 
-const NAV_ITEMS: AdminNavItem[] = [
-  { label: "Users", href: "/hospital-admin/users", icon: "users" },
-  { label: "Invitations", href: "/hospital-admin/invitations", icon: "mail" },
-  { label: "Patients", href: "/hospital-admin/patients", icon: "patients" },
-  { label: "Hospital settings", href: "/hospital-admin/settings", icon: "settings" },
-  { label: "Audit log", href: "/hospital-admin/audit-log", icon: "audit" },
-];
 const card = "mt-5 rounded-xl border border-[#e5dfdb] bg-white p-5";
 const button = "rounded-lg border border-[#e5dfdb] px-3 py-2 text-sm font-semibold disabled:opacity-50";
 const primary = "rounded-lg bg-[#c75100] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -49,8 +42,8 @@ function Dialog({ title, children, onClose }: { title: string; children: React.R
   </div>;
 }
 
-export default function HospitalSettingsPage({ hospitalName, profileName, profileInitials }: {
-  hospitalName: string; profileName: string; profileInitials: string;
+export default function HospitalSettingsPage({ hospitalName }: {
+  hospitalName: string;
 }) {
   const router = useRouter();
   const [hospital, setHospital] = useState<HospitalSettings | null>(null);
@@ -177,9 +170,7 @@ export default function HospitalSettingsPage({ hospitalName, profileName, profil
   }
 
   return <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-    <AdminSidebar activeHref="/hospital-admin/settings" footerLinkHref="/doctor" footerLinkLabel="Open Naillog app as Doctor"
-      navItems={NAV_ITEMS} profileInitials={profileInitials} profileName={profileName} sectionLabel="Hospital admin"
-      workspaceAction="Switch hospital" workspaceName={hospitalName} />
+    <AdminSidebar />
     <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4">
       <h1 className="text-[22px] font-semibold text-[#211b17]">Hospital settings</h1>
       {hospital?.warningNoPublishedConsent && <p role="alert" className="mt-4 rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm">No consent statement is published. Patients cannot be added at this hospital until you publish one.</p>}
