@@ -80,7 +80,7 @@ describe("admin sidebar", () => {
     expect(screen.queryByText("Current hospital")).toBeNull();
   });
 
-  it("shows the unavailable switch only with multiple hospitals", async () => {
+  it("shows the hospital switcher only with multiple hospitals", async () => {
     vi.mocked(fetch).mockResolvedValue(response(hospitalSession));
     const view = show();
     await screen.findByText("Jane Doe");
@@ -92,7 +92,7 @@ describe("admin sidebar", () => {
     }));
     show();
     const button = await screen.findByRole("button", { name: /Switch hospital/ });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect((button as HTMLButtonElement).disabled).toBe(false);
   });
 
   it.each(["doctor", "hospital_staff"])("offers the existing app link only for current-hospital %s", async (role) => {

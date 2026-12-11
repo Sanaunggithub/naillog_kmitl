@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiPost } from "@/lib/api-client";
 import { useAdminSession } from "@/components/layouts/admin-session";
+import { HospitalSwitcher } from "@/components/layouts/hospital-switcher";
 import { HOSPITAL_ADMIN_NAV, SYSTEM_ADMIN_NAV, type AdminNavIcon } from "@/components/layouts/admin-nav";
 
 function NavigationIcon({ name }: { name: AdminNavIcon }) {
@@ -130,16 +131,8 @@ export function AdminSidebar() {
         ) : session?.hospital && (
           <p className="mt-[4px] truncate text-[12px] font-semibold">{session.hospital.name}</p>
         )}
-        {/* TODO: Connect a real authenticated hospital switcher; /choose-hospital currently uses mock data. */}
         {!isSystemAdmin && (session?.hospitals.length ?? 0) > 1 && (
-          <button
-            className="mt-[5px] text-[11px] font-semibold text-[#c8beb7]"
-            disabled
-            title="Hospital switching is not yet available"
-            type="button"
-          >
-            Switch hospital <span aria-hidden="true">⌃</span>
-          </button>
+          <HospitalSwitcher label="Switch hospital" />
         )}
       </div>
 
