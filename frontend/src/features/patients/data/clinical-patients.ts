@@ -43,6 +43,8 @@ export type ClinicalPatient = {
   hospitalNumber: string;
   lastVisit: string;
   tags: ClinicalPatientTagId[];
+  photoUrl?: string | null;
+  consentStatus?: string;
 };
 
 export const CLINICAL_PATIENT_TAG_FILTERS: {

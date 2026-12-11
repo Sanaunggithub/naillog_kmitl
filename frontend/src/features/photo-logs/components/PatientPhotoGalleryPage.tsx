@@ -12,113 +12,31 @@ import {
   type PhotoLogAreaId,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
-import {
-  getPatientPhotoLog,
-  getPatientPhotoLogs,
-  getPhotosForDigit,
-  type PatientLogPhoto,
-} from "@/features/photo-logs/data/patient-photo-logs";
-
-function NailPhotoArtwork({
-  mode,
-  variant,
-}: {
-  mode: PhotoLogMode;
-  variant: number;
-}) {
-  const isDermoscope = mode === "dermoscope";
-  const skinTone = ["#d9a382", "#d4a083", "#e0ae8d", "#cf9878"][
-    variant % 4
-  ];
-  const nailTone = ["#f1d0c9", "#e9c2b9", "#f4d8d1", "#e8c1ba"][
-    variant % 4
-  ];
-
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-full"
-      preserveAspectRatio="xMidYMid slice"
-      viewBox="0 0 500 360"
-    >
-      <defs>
-        <linearGradient id={`skin-${variant}`} x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stopColor={skinTone} />
-          <stop offset="1" stopColor="#bd886b" />
-        </linearGradient>
-        <linearGradient id={`nail-${variant}`} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor={nailTone} />
-          <stop offset="1" stopColor="#dfada4" />
-        </linearGradient>
-      </defs>
-      <rect
-        fill={isDermoscope ? "#171717" : "#a8bdc4"}
-        height="360"
-        width="500"
-      />
-      {isDermoscope ? (
-        <circle cx="250" cy="180" fill="#c99370" r="177" />
-      ) : (
-        <path
-          d="M92-28h316c34 58 47 128 47 232v174H45V204C45 95 59 27 92-28Z"
-          fill={`url(#skin-${variant})`}
-        />
-      )}
-      <path
-        d="M158 78c12-29 37-45 67-45h51c31 0 55 17 67 46 20 48 24 153 10 220-7 32-27 49-58 49h-91c-31 0-51-17-58-49-14-68-8-174 12-221Z"
-        fill={`url(#nail-${variant})`}
-        stroke="#a87569"
-        strokeWidth="9"
-      />
-      <path
-        d="M171 94c10-25 30-38 55-38h51c24 0 44 14 54 39 15 41 18 135 7 193-5 25-20 38-45 38h-83c-25 0-40-13-45-38-11-60-7-153 6-194Z"
-        fill="none"
-        stroke="#fff9f5"
-        strokeDasharray={isDermoscope ? "none" : "7 7"}
-        strokeOpacity=".64"
-        strokeWidth="3"
-      />
-      {isDermoscope && (
-        <>
-          <path
-            d="M211 93v214m39-221v230m39-223v215"
-            stroke="#bd8178"
-            strokeOpacity=".34"
-            strokeWidth="5"
-          />
-          <ellipse cx="227" cy="120" fill="#fff" opacity=".27" rx="8" ry="28" />
-        </>
-      )}
-    </svg>
-  );
-}
+import type {
+  PatientPhotoGalleryPhoto,
+  PatientPhotoGalleryLog,
+} from "@/features/photo-logs/data/patient-photo-gallery";
 
 function PhotoFrame({
   photo,
-  log,
   number,
   onPrevious,
   onNext,
-  onRemove,
+  onHide,
   splitPhoto,
+  areaLabel,
+  digitName,
 }: {
-  photo: PatientLogPhoto;
-  log: NonNullable<ReturnType<typeof getPatientPhotoLog>>;
+  photo: PatientPhotoGalleryPhoto;
   number: number;
   onPrevious: () => void;
   onNext: () => void;
-  onRemove: () => void;
-  splitPhoto?: {
-    photo: PatientLogPhoto;
-    log: NonNullable<ReturnType<typeof getPatientPhotoLog>>;
-  };
+  onHide: () => void;
+  splitPhoto?: PatientPhotoGalleryPhoto;
+  areaLabel: string;
+  digitName: string;
 }) {
-  const images = splitPhoto
-    ? [
-        { photo, log },
-        { photo: splitPhoto.photo, log: splitPhoto.log },
-      ]
-    : [{ photo, log }];
+  const images = splitPhoto ? [photo, splitPhoto] : [photo];
 
   return (
     <div
@@ -130,19 +48,20 @@ function PhotoFrame({
     >
       {images.map((image, index) => (
         <div
-          className="relative min-w-0 overflow-hidden"
-          key={image.photo.id}
+          className="relative min-w-0 overflow-hidden bg-[#a8bdc4]"
+          key={image.id}
         >
-          <NailPhotoArtwork
-            mode={image.photo.mode}
-            variant={image.photo.variant}
+          <img
+            alt={`${image.mode} nail photo for ${areaLabel}, ${digitName}, ${image.dateLabel}`}
+            className="size-full object-contain"
+            src={image.thumbnailUrl ?? image.originalUrl}
           />
           <span className="absolute bottom-[12px] left-[12px] flex flex-wrap gap-[6px] sm:bottom-[15px] sm:left-[15px]">
             <span className="rounded-full bg-[#211b17]/75 px-[11px] py-[6px] text-[11px] font-semibold text-white sm:text-[12px]">
-              {image.log.dateLabel.replace(/^[^,]+, /, "")} · {image.log.time}
+              {image.dateLabel.replace(/^[^,]+, /, "")} · {image.time}
             </span>
             <span className="rounded-full bg-[#211b17]/75 px-[11px] py-[6px] text-[11px] font-semibold text-white sm:text-[12px]">
-              {image.photo.mode === "clinical" ? "Clinical" : "Dermoscope"}
+              {image.mode === "clinical" ? "Clinical" : "Dermoscope"}
             </span>
           </span>
           {splitPhoto && (
@@ -154,9 +73,9 @@ function PhotoFrame({
       ))}
 
       <button
-        aria-label="Remove sample photo"
+        aria-label="Hide photo from this view"
         className="absolute left-[13px] top-[13px] z-10 flex size-[42px] items-center justify-center rounded-full bg-[#211b17]/65 text-white transition hover:bg-[#211b17]/85 sm:left-[16px] sm:top-[16px] sm:size-[48px]"
-        onClick={onRemove}
+        onClick={onHide}
         type="button"
       >
         <ClinicalIcon className="size-[19px]" name="trash" />
@@ -194,20 +113,22 @@ export default function PatientPhotoGalleryPage({
   areaId,
   digit,
   initialMode,
+  currentLog,
+  photos,
 }: {
   patient: ClinicalPatient;
   logId: string;
   areaId: PhotoLogAreaId;
   digit: number;
   initialMode: PhotoLogMode;
+  currentLog: PatientPhotoGalleryLog;
+  photos: PatientPhotoGalleryPhoto[];
 }) {
   const router = useRouter();
-  const currentLog = getPatientPhotoLog(patient.id, logId);
-  const allPhotos = getPhotosForDigit(patient.id, areaId, digit);
   const initialPhoto =
-    allPhotos.find(
+    photos.find(
       (photo) => photo.logId === logId && photo.mode === initialMode,
-    ) ?? allPhotos[0];
+    ) ?? photos[0];
   const [filter, setFilter] = useState<"all" | PhotoLogMode>("all");
   const [layout, setLayout] = useState<"single" | "split">("single");
   const [sortNewestFirst, setSortNewestFirst] = useState(true);
@@ -217,7 +138,7 @@ export default function PatientPhotoGalleryPage({
   const [removedPhotoIds, setRemovedPhotoIds] = useState<string[]>([]);
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
 
-  const availablePhotos = allPhotos.filter(
+  const availablePhotos = photos.filter(
     (photo) => !removedPhotoIds.includes(photo.id),
   );
   const orderedPhotos = sortNewestFirst
@@ -230,9 +151,6 @@ export default function PatientPhotoGalleryPage({
   const selectedPhoto =
     visiblePhotos.find((photo) => photo.id === selectedPhotoId) ??
     visiblePhotos[0];
-  const selectedLog = selectedPhoto
-    ? getPatientPhotoLog(patient.id, selectedPhoto.logId)
-    : undefined;
   const selectedIndex = selectedPhoto
     ? visiblePhotos.findIndex((photo) => photo.id === selectedPhoto.id)
     : -1;
@@ -240,9 +158,6 @@ export default function PatientPhotoGalleryPage({
     layout === "split" && selectedIndex >= 0
       ? visiblePhotos[(selectedIndex + 1) % visiblePhotos.length]
       : undefined;
-  const splitLog = splitEntry
-    ? getPatientPhotoLog(patient.id, splitEntry.logId)
-    : undefined;
   const area = getPhotoLogArea(areaId);
   const digitName = area ? getPhotoLogDigitName(area, digit) : "";
 
@@ -253,7 +168,7 @@ export default function PatientPhotoGalleryPage({
   }, [selectedPhoto, selectedPhotoId]);
 
   const groupedPhotos = visiblePhotos.reduce<
-    { logId: string; photos: PatientLogPhoto[] }[]
+    { logId: string; photos: PatientPhotoGalleryPhoto[] }[]
   >((groups, photo) => {
     const existing = groups.find((group) => group.logId === photo.logId);
     if (existing) existing.photos.push(photo);
@@ -392,19 +307,16 @@ export default function PatientPhotoGalleryPage({
 
         <div className="grid gap-[27px] lg:grid-cols-[minmax(0,1.12fr)_minmax(360px,0.88fr)] lg:gap-[30px]">
           <section aria-label="Photo viewer" className="min-w-0">
-            {selectedPhoto && selectedLog ? (
+            {selectedPhoto ? (
               <PhotoFrame
-                log={selectedLog}
                 number={selectedIndex + 1}
                 onNext={() => moveSelection(1)}
                 onPrevious={() => moveSelection(-1)}
-                onRemove={() => setShowRemoveDialog(true)}
+                onHide={() => setShowRemoveDialog(true)}
                 photo={selectedPhoto}
-                splitPhoto={
-                  splitEntry && splitLog
-                    ? { photo: splitEntry, log: splitLog }
-                    : undefined
-                }
+                splitPhoto={splitEntry}
+                areaLabel={area.label}
+                digitName={digitName}
               />
             ) : (
               <div className="flex aspect-[4/3] items-center justify-center rounded-[22px] border border-[#e5dfdb] bg-white text-center text-[14px] text-[#827a74]">
@@ -457,8 +369,7 @@ export default function PatientPhotoGalleryPage({
             {groupedPhotos.length ? (
               <div className="mt-[16px] space-y-[18px]">
                 {groupedPhotos.map((group) => {
-                  const log = getPatientPhotoLog(patient.id, group.logId);
-                  if (!log) return null;
+                  const log = group.photos[0];
                   return (
                     <section aria-label={log.dateLabel} key={group.logId}>
                       <h4 className="mb-[8px] flex flex-wrap items-baseline gap-[8px] text-[14px] font-semibold text-[#211b17] sm:text-[15px]">
@@ -484,9 +395,10 @@ export default function PatientPhotoGalleryPage({
                               onClick={() => setSelectedPhotoId(photo.id)}
                               type="button"
                             >
-                              <NailPhotoArtwork
-                                mode={photo.mode}
-                                variant={photo.variant}
+                              <img
+                                alt={`${photo.mode} nail photo from ${log.dateLabel}`}
+                                className="size-full object-cover"
+                                src={photo.thumbnailUrl ?? photo.originalUrl}
                               />
                               <span className="absolute bottom-[5px] left-[5px] flex size-[21px] items-center justify-center rounded-full bg-[#211b17]/70 text-[10px] font-bold text-white">
                                 {photo.mode === "clinical" ? "C" : "D"}
@@ -507,27 +419,27 @@ export default function PatientPhotoGalleryPage({
           </section>
         </div>
         <p className="mt-[24px] text-center text-[11px] leading-[1.4] text-[#918982]">
-          Sample gallery preview. No patient photo is stored or changed.
+          Photos are shown read-only. No patient record is changed.
         </p>
       </div>
 
       {showRemoveDialog && selectedPhoto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-5 py-6">
           <section
-            aria-labelledby="remove-sample-photo-title"
+            aria-labelledby="hide-photo-title"
             aria-modal="true"
             className="w-full max-w-[420px] rounded-[21px] bg-white p-[20px] text-[#211b17] shadow-2xl sm:p-[24px]"
             role="dialog"
           >
             <h2
               className="text-[18px] font-semibold"
-              id="remove-sample-photo-title"
+              id="hide-photo-title"
             >
-              Remove this sample photo?
+              Hide this photo from the gallery?
             </h2>
             <p className="mt-[7px] text-[13px] leading-[1.5] text-[#716a65]">
-              This only hides the sample photo until the page reloads. No
-              patient record is changed.
+              This only hides the photo until the page reloads. No patient
+              record is changed.
             </p>
             <div className="mt-[17px] grid grid-cols-2 gap-[9px]">
               <button
@@ -542,7 +454,7 @@ export default function PatientPhotoGalleryPage({
                 onClick={confirmRemove}
                 type="button"
               >
-                Remove
+                Hide
               </button>
             </div>
           </section>

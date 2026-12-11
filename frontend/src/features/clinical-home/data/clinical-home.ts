@@ -1,8 +1,3 @@
-export const CLINICAL_HOME_PROFILE = {
-  initials: "PS",
-  displayName: "Dr. Peerada Sermswan",
-};
-
 type ClinicalHomeLink = {
   label: string;
   description: string;

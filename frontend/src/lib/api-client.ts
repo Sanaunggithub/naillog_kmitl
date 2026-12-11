@@ -111,6 +111,16 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+export async function apiPostMultipart<T>(
+  path: string,
+  body: FormData,
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: "POST",
+    body,
+  });
+}
+
 export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   return apiRequest<T>(path, {
     method: "PUT",

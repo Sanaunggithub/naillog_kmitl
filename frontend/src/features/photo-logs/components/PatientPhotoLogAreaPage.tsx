@@ -11,10 +11,10 @@ import {
   type PhotoLogArea,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
-import {
-  getPhotosForLog,
-  type PatientPhotoLog,
-} from "@/features/photo-logs/data/patient-photo-logs";
+import type {
+  PatientPhotoGalleryLog,
+  PatientPhotoGalleryPhoto,
+} from "@/features/photo-logs/data/patient-photo-gallery";
 
 const FINGER_HEIGHTS: Record<number, number> = {
   1: 148,
@@ -180,17 +180,18 @@ export default function PatientPhotoLogAreaPage({
   log,
   area,
   mode,
+  photos,
 }: {
   patient: ClinicalPatient;
-  log: PatientPhotoLog;
+  log: PatientPhotoGalleryLog;
   area: PhotoLogArea;
   mode: PhotoLogMode;
+  photos: PatientPhotoGalleryPhoto[];
 }) {
   const router = useRouter();
   const [selectedDigit, setSelectedDigit] = useState<number | null>(null);
-  const logPhotos = getPhotosForLog(log.id);
   const counts = Array.from({ length: 5 }, (_, index) =>
-    logPhotos.filter(
+    photos.filter(
       (photo) =>
         photo.areaId === area.id &&
         photo.digit === index + 1 &&

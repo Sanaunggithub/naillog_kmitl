@@ -1,0 +1,217 @@
+import {
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPostMultipart,
+} from "@/lib/api-client";
+
+export type PatientTagColor =
+  | "orange"
+  | "red"
+  | "yellow"
+  | "green"
+  | "teal"
+  | "blue"
+  | "purple"
+  | "grey";
+
+export interface PatientTag {
+  id: string;
+  tagName: string;
+  color: PatientTagColor;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PatientListTag {
+  id: string;
+  name: string;
+  color: PatientTagColor;
+}
+
+export interface PatientListItem {
+  id: string;
+  name: string;
+  patientHn: string;
+  lastVisit: string | null;
+  consentStatus: string;
+  hidden: boolean;
+  photoUrl: string | null;
+  tags: PatientListTag[];
+}
+
+export interface PatientDetail {
+  id: string;
+  patientHn: string;
+  firstName: string;
+  lastName: string;
+  gender: string | null;
+  dateOfBirth: string | null;
+  nationality: string | null;
+  mobilePhone: string | null;
+  email: string | null;
+  createdAt: string;
+  updatedAt: string;
+  consentStatus: string;
+  _count: { photoLogs: number };
+  diagnosisLabel: string | null;
+  lastVisit: string | null;
+  logCount: number;
+  photoCount: number;
+  hidden: boolean;
+  tags: PatientListTag[];
+  photoUrl: string | null;
+}
+
+export interface PatientUpdateInput {
+  expectedUpdatedAt: string;
+  patientHn?: string;
+  firstName?: string;
+  lastName?: string;
+  gender?: "male" | "female" | "other" | null;
+  dateOfBirth?: string | null;
+  nationality?: string | null;
+  mobilePhone?: string | null;
+  email?: string | null;
+}
+
+export interface PatientConsentInput {
+  language: "th" | "en";
+  signatureImage: string;
+  signerName: string;
+  signerRole: "patient" | "legal_representative";
+  relationship?: string;
+}
+
+export interface CreatePatientInput {
+  patientHn: string;
+  firstName: string;
+  lastName: string;
+  gender?: "male" | "female" | "other";
+  dateOfBirth?: string;
+  nationality?: string;
+  mobilePhone?: string;
+  email?: string;
+  consent: PatientConsentInput;
+  confirmDuplicate?: boolean;
+}
+
+export type CreatePatientResponse = Pick<
+  PatientDetail,
+  | "id"
+  | "patientHn"
+  | "firstName"
+  | "lastName"
+  | "gender"
+  | "dateOfBirth"
+  | "nationality"
+  | "mobilePhone"
+  | "email"
+  | "createdAt"
+  | "updatedAt"
+  | "consentStatus"
+>;
+
+export type PatientUpdateResponse = Pick<
+  PatientDetail,
+  | "id"
+  | "patientHn"
+  | "firstName"
+  | "lastName"
+  | "gender"
+  | "dateOfBirth"
+  | "nationality"
+  | "mobilePhone"
+  | "email"
+  | "updatedAt"
+  | "consentStatus"
+>;
+
+export interface PatientPhotoUploadResponse {
+  id: string;
+  uploadedAt: string;
+  isCurrent: boolean;
+  contentType: string | null;
+  fileSizeBytes: string | null;
+  widthPixels: number | null;
+  heightPixels: number | null;
+  thumbnailUrl: string | null;
+}
+
+export interface PatientListResponse {
+  items: PatientListItem[];
+  nextCursor: string | null;
+}
+
+export interface GetPatientsParams {
+  search?: string;
+  sort?: "lastVisit" | "name" | "createdAt";
+  cursor?: string;
+  limit?: number;
+  includeDeleted?: boolean;
+  tagIds?: string[];
+  addedByMe?: boolean;
+  showHidden?: boolean;
+}
+
+export async function getPatients(
+  params: GetPatientsParams = {},
+): Promise<PatientListResponse> {
+  const query = new URLSearchParams();
+
+  if (params.search !== undefined) query.set("search", params.search);
+  if (params.sort !== undefined) query.set("sort", params.sort);
+  if (params.cursor !== undefined) query.set("cursor", params.cursor);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.includeDeleted !== undefined) {
+    query.set("includeDeleted", String(params.includeDeleted));
+  }
+  params.tagIds?.forEach((tagId) => query.append("tagIds", tagId));
+  if (params.addedByMe !== undefined) {
+    query.set("addedByMe", String(params.addedByMe));
+  }
+  if (params.showHidden !== undefined) {
+    query.set("showHidden", String(params.showHidden));
+  }
+
+  const queryString = query.toString();
+  return apiGet<PatientListResponse>(
+    `/patients${queryString ? `?${queryString}` : ""}`,
+  );
+}
+
+export async function getPatientTags(): Promise<PatientTag[]> {
+  return apiGet<PatientTag[]>("/tags");
+}
+
+export async function getPatient(id: string): Promise<PatientDetail> {
+  return apiGet<PatientDetail>(`/patients/${encodeURIComponent(id)}`);
+}
+
+export async function createPatient(
+  input: CreatePatientInput,
+): Promise<CreatePatientResponse> {
+  return apiPost<CreatePatientResponse>("/patients", input);
+}
+
+export async function updatePatient(
+  id: string,
+  input: PatientUpdateInput,
+): Promise<PatientUpdateResponse> {
+  return apiPatch<PatientUpdateResponse>(
+    `/patients/${encodeURIComponent(id)}`,
+    input,
+  );
+}
+
+export async function uploadPatientPhoto(
+  id: string,
+  file: File,
+): Promise<PatientPhotoUploadResponse> {
+  const body = new FormData();
+  body.set("file", file);
+  return apiPostMultipart<PatientPhotoUploadResponse>(
+    `/patients/${encodeURIComponent(id)}/photo`,
+    body,
+  );
+}

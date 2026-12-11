@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import { ApiClientError } from "@/lib/api-client";
 import PhotoLogPhotoEditor from "@/features/photo-logs/components/PhotoLogPhotoEditor";
+import { uploadPatientPhoto } from "@/features/photo-logs/api/photo-uploads";
 import {
   usePhotoLogSession,
-  type PhotoCropRatio,
+  type PhotoCropSettings,
   type PhotoLogSessionPhoto,
 } from "@/features/photo-logs/components/PhotoLogSessionProvider";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
@@ -47,13 +49,72 @@ function SessionPhotoThumbnail({
   onView: () => void;
   onRemove: () => void;
 }) {
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(
+    null,
+  );
+  const crop = photo.cropSettings.crop ?? {
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+  };
+  const isQuarterTurn =
+    photo.cropSettings.rotation === 90 || photo.cropSettings.rotation === 270;
+  const orientedWidth = imageSize
+    ? isQuarterTurn
+      ? imageSize.height
+      : imageSize.width
+    : 0;
+  const orientedHeight = imageSize
+    ? isQuarterTurn
+      ? imageSize.width
+      : imageSize.height
+    : 0;
+  const previewScale =
+    imageSize && crop.width > 0 && crop.height > 0
+      ? Math.max(
+          1 / (orientedWidth * crop.width),
+          1 / (orientedHeight * crop.height),
+        )
+      : 0;
+  const imageStyle =
+    imageSize && previewScale > 0
+      ? {
+          left: `${
+            50 -
+            (crop.x + crop.width / 2 - 0.5) * orientedWidth * previewScale * 100
+          }%`,
+          top: `${
+            50 -
+            (crop.y + crop.height / 2 - 0.5) * orientedHeight * previewScale * 100
+          }%`,
+          width: `${imageSize.width * previewScale * 100}%`,
+          height: "auto",
+          imageOrientation: "from-image" as const,
+          transform: `translate(-50%, -50%) rotate(${photo.cropSettings.rotation}deg)`,
+        }
+      : {
+          imageOrientation: "from-image" as const,
+          transform: `rotate(${photo.cropSettings.rotation}deg)`,
+        };
+
   return (
     <div className="relative size-[82px] shrink-0 overflow-hidden rounded-[12px] border border-[#d9d3cf] bg-[#dbe2e4] sm:size-[94px]">
       <img
         alt={`${photo.areaId.replace("-", " ")} digit ${photo.digit} photo`}
-        className="size-full object-cover"
+        className={
+          imageSize && previewScale > 0
+            ? "absolute select-none"
+            : "size-full object-cover"
+        }
+        onLoad={(event) => {
+          setImageSize({
+            width: event.currentTarget.naturalWidth,
+            height: event.currentTarget.naturalHeight,
+          });
+        }}
         src={photo.src}
-        style={{ transform: `rotate(${photo.rotation}deg)` }}
+        style={imageStyle}
       />
       <span className="absolute left-[5px] top-[5px] flex size-[19px] items-center justify-center rounded-full bg-[#211b17]/75 text-[10px] font-semibold text-white">
         {index}
@@ -61,7 +122,8 @@ function SessionPhotoThumbnail({
       <div className="absolute inset-x-0 bottom-0 flex justify-between bg-[#211b17]/65 px-[5px] py-[4px]">
         <button
           aria-label={`View photo ${index}`}
-          className="flex size-[25px] items-center justify-center rounded-[7px] text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+          className="flex size-[25px] items-center justify-center rounded-[7px] text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={photo.uploaded || photo.uploadUncertain}
           onClick={onView}
           type="button"
         >
@@ -69,7 +131,8 @@ function SessionPhotoThumbnail({
         </button>
         <button
           aria-label={`Remove photo ${index}`}
-          className="flex size-[25px] items-center justify-center rounded-[7px] text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+          className="flex size-[25px] items-center justify-center rounded-[7px] text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={photo.uploaded || photo.uploadUncertain}
           onClick={onRemove}
           type="button"
         >
@@ -273,7 +336,16 @@ export default function PhotoLogCapturePage({
   const router = useRouter();
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const { photos, addPhotos, removePhoto, updatePhoto } = usePhotoLogSession();
+  const {
+    photos,
+    addPhotos,
+    removePhoto,
+    markPhotoUploaded,
+    markPhotoUploadUncertain,
+    updatePhoto,
+    getUploadSessionId,
+    completeUploadSession,
+  } = usePhotoLogSession();
   const [showChangeDialog, setShowChangeDialog] = useState(false);
   const [showFilterAll, setShowFilterAll] = useState(false);
   const [flashOn, setFlashOn] = useState(false);
@@ -283,6 +355,8 @@ export default function PhotoLogCapturePage({
   >("loading");
   const [cameraError, setCameraError] = useState("");
   const [isCapturing, setIsCapturing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [editingPhoto, setEditingPhoto] =
     useState<PhotoLogSessionPhoto | null>(null);
   const [removingPhoto, setRemovingPhoto] =
@@ -291,6 +365,8 @@ export default function PhotoLogCapturePage({
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
+    if (editingPhoto) return;
+
     let cancelled = false;
     let stream: MediaStream | null = null;
 
@@ -354,11 +430,12 @@ export default function PhotoLogCapturePage({
       stream?.getTracks().forEach((track) => track.stop());
       if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [cameraAttempt]);
+  }, [cameraAttempt, editingPhoto]);
 
   const currentDigitPhotos = photos.filter(
     (photo) => photo.areaId === area.id && photo.digit === digit,
   );
+  const pendingPhotoCount = photos.filter((photo) => !photo.uploaded).length;
   const visiblePhotos = showFilterAll ? photos : currentDigitPhotos;
   const isHand = area.anatomy === "hand";
 
@@ -367,6 +444,7 @@ export default function PhotoLogCapturePage({
     nextDigit: number,
     nextMode: PhotoLogMode,
   ) {
+    if (isSaving) return;
     const query = new URLSearchParams({
       area: nextAreaId,
       digit: String(nextDigit),
@@ -379,6 +457,11 @@ export default function PhotoLogCapturePage({
   }
 
   function handlePhotoFiles(event: ChangeEvent<HTMLInputElement>) {
+    if (isSaving) {
+      event.currentTarget.value = "";
+      return;
+    }
+
     const selectedFiles = Array.from(event.currentTarget.files ?? []);
     const validCount = addPhotos(selectedFiles, area.id, digit, mode, "Gallery");
 
@@ -396,6 +479,7 @@ export default function PhotoLogCapturePage({
   }
 
   async function capturePhoto() {
+    if (isSaving) return;
     const video = videoRef.current;
     if (
       cameraStatus !== "ready" ||
@@ -407,6 +491,7 @@ export default function PhotoLogCapturePage({
       return;
     }
 
+    const takenAt = new Date().toISOString();
     setIsCapturing(true);
     setFileError("");
     try {
@@ -432,7 +517,7 @@ export default function PhotoLogCapturePage({
         `naillog-${area.id}-${digit}-${Date.now()}.jpg`,
         { type: blob.type || "image/jpeg" },
       );
-      const count = addPhotos([file], area.id, digit, mode, "Camera");
+      const count = addPhotos([file], area.id, digit, mode, "Camera", takenAt);
       if (count !== 1) throw new Error("The captured image could not be added.");
 
       setAnnouncement(
@@ -454,24 +539,67 @@ export default function PhotoLogCapturePage({
     updateLocation(area.id, nextDigit, mode);
   }
 
-  function savePreviewSession() {
-    if (photos.length === 0) return;
-    router.push(
-      `/doctor/photo-logs/new/saved?patientId=${encodeURIComponent(patient.id)}`,
-    );
+  async function savePreviewSession() {
+    const pendingPhotos = photos.filter((photo) => !photo.uploaded);
+    if (pendingPhotos.length === 0 || isSaving) return;
+    setIsSaving(true);
+    setUploadProgress(0);
+    setFileError("");
+    setAnnouncement("");
+
+    try {
+      const clientSessionId = getUploadSessionId();
+      for (let index = 0; index < pendingPhotos.length; index += 1) {
+        setUploadProgress(index + 1);
+        const photo = pendingPhotos[index];
+        setAnnouncement(
+          `Uploading photo ${index + 1} of ${pendingPhotos.length}…`,
+        );
+        try {
+          await uploadPatientPhoto(patient.id, photo, clientSessionId);
+          markPhotoUploaded(photo.id);
+        } catch (error: unknown) {
+          if (
+            !(error instanceof ApiClientError) ||
+            error.kind === "network" ||
+            error.kind === "server"
+          ) {
+            markPhotoUploadUncertain(photo.id);
+          }
+          throw error;
+        }
+      }
+
+      completeUploadSession();
+      router.push(
+        `/doctor/photo-logs/new/saved?patientId=${encodeURIComponent(patient.id)}`,
+      );
+    } catch (error: unknown) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setFileError(
+        error instanceof Error
+          ? error.message
+          : "Could not save the photos. Try again.",
+      );
+      setAnnouncement(
+        "Some photos may already have uploaded. Tap Done to safely retry.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   function beginEdit(photo: PhotoLogSessionPhoto) {
+    if (isSaving || photo.uploaded || photo.uploadUncertain) return;
     setEditingPhoto(photo);
   }
 
-  function finishEdit(
-    file: File,
-    cropRatio: PhotoCropRatio,
-    rotation: number,
-  ) {
-    if (editingPhoto) {
-      updatePhoto(editingPhoto.id, file, { cropRatio, rotation });
+  function finishEdit(settings: PhotoCropSettings) {
+    if (editingPhoto && !isSaving) {
+      updatePhoto(editingPhoto.id, settings);
     }
     setEditingPhoto(null);
   }
@@ -743,7 +871,15 @@ export default function PhotoLogCapturePage({
                     <SessionPhotoThumbnail
                       index={photos.findIndex((entry) => entry.id === photo.id) + 1}
                       key={photo.id}
-                      onRemove={() => setRemovingPhoto(photo)}
+                      onRemove={() => {
+                        if (
+                          !isSaving &&
+                          !photo.uploaded &&
+                          !photo.uploadUncertain
+                        ) {
+                          setRemovingPhoto(photo);
+                        }
+                      }}
                       onView={() => beginEdit(photo)}
                       photo={photo}
                     />
@@ -772,8 +908,8 @@ export default function PhotoLogCapturePage({
             </section>
 
             <p className="mx-auto mt-[13px] max-w-[780px] text-center text-[10px] leading-[1.45] text-[#918982]">
-              Photos are held only in this browser preview and are not uploaded
-              or saved to the patient record.
+              Photos remain in this browser session until you save them to the
+              patient record.
             </p>
           </div>
 
@@ -781,13 +917,17 @@ export default function PhotoLogCapturePage({
             <div className="mx-auto w-full max-w-[780px]">
               <button
                 className="flex h-[48px] w-full items-center justify-center gap-[7px] rounded-[14px] bg-[#d94b00] text-[13px] font-semibold text-white shadow-[0_7px_15px_rgba(181,66,0,0.15)] transition hover:bg-[#c94300] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:h-[54px] sm:text-[14px]"
-                disabled={photos.length === 0}
-                onClick={savePreviewSession}
+                disabled={
+                  pendingPhotoCount === 0 ||
+                  isSaving
+                }
+                onClick={() => void savePreviewSession()}
                 type="button"
               >
                 <ClinicalIcon className="size-[16px]" name="check" />
-                Done · Save {photos.length} photo
-                {photos.length === 1 ? "" : "s"}
+                {isSaving
+                  ? `Saving photo ${uploadProgress} of ${pendingPhotoCount}…`
+                  : `Done · Save ${pendingPhotoCount} photo${pendingPhotoCount === 1 ? "" : "s"}`}
               </button>
             </div>
           </footer>

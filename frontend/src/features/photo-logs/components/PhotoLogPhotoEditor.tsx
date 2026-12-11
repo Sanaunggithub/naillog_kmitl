@@ -6,8 +6,10 @@ import {
   type ClinicalIconName,
 } from "@/features/clinical-home/components/ClinicalIcon";
 import {
+  type PhotoCropSettings,
   type PhotoCropRatio,
   type PhotoLogSessionPhoto,
+  type PhotoRotation,
 } from "@/features/photo-logs/components/PhotoLogSessionProvider";
 import { getPhotoLogArea } from "@/features/photo-logs/data/photo-log-creation";
 
@@ -23,6 +25,8 @@ const CROP_RATIOS: {
 ];
 
 const MIN_CROP_SIZE = 40;
+const MIN_CROP_FRACTION = 0.15;
+const CROP_BOUNDS_EPSILON = 0.000001;
 
 type CropRect = {
   x: number;
@@ -49,6 +53,29 @@ type CropGesture = {
   initialRect: PixelRect;
   aspect: number | null;
 };
+
+function normalizeRotation(value: number): PhotoRotation {
+  const rotation = ((value % 360) + 360) % 360;
+  if (rotation === 90) return 90;
+  if (rotation === 180) return 180;
+  if (rotation === 270) return 270;
+  return 0;
+}
+
+function isValidCrop(crop: NonNullable<PhotoCropSettings["crop"]>) {
+  return (
+    Number.isFinite(crop.x) &&
+    Number.isFinite(crop.y) &&
+    Number.isFinite(crop.width) &&
+    Number.isFinite(crop.height) &&
+    crop.x >= 0 &&
+    crop.y >= 0 &&
+    crop.width >= MIN_CROP_FRACTION &&
+    crop.height >= MIN_CROP_FRACTION &&
+    crop.x + crop.width <= 1 &&
+    crop.y + crop.height <= 1
+  );
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -118,13 +145,16 @@ export default function PhotoLogPhotoEditor({
   photoNumber: number;
   photoCount: number;
   onClose: () => void;
-  onSave: (file: File, cropRatio: PhotoCropRatio, rotation: number) => void;
+  onSave: (settings: PhotoCropSettings) => void;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const previewImageRef = useRef<HTMLImageElement>(null);
   const gestureRef = useRef<CropGesture | null>(null);
-  const [cropRatio, setCropRatio] = useState(photo.cropRatio);
-  const [rotation, setRotation] = useState(photo.rotation);
+  const restoredInitialCrop = useRef(false);
+  const [cropRatio, setCropRatio] = useState(photo.cropSettings.aspectRatio);
+  const [rotation, setRotation] = useState<PhotoRotation>(
+    photo.cropSettings.rotation,
+  );
   const [activeTool, setActiveTool] = useState<"crop" | "rotate">("crop");
   const [orientedImage, setOrientedImage] = useState<OrientedImage | null>(null);
   const [cropRect, setCropRect] = useState<CropRect>({
@@ -135,12 +165,12 @@ export default function PhotoLogPhotoEditor({
   });
   const [cropTouched, setCropTouched] = useState(false);
   const [cropError, setCropError] = useState("");
-  const [isApplying, setIsApplying] = useState(false);
   const [confirmApply, setConfirmApply] = useState(false);
-  const hasChanges =
-    cropTouched || cropRatio !== photo.cropRatio || rotation !== photo.rotation;
+  const hasChanges = cropTouched;
   const hasSavedChanges =
-    photo.cropApplied || photo.cropRatio !== "free" || photo.rotation !== 0;
+    photo.cropSettings.crop !== null ||
+    photo.cropSettings.aspectRatio !== "free" ||
+    photo.cropSettings.rotation !== 0;
   const selectedAspect =
     CROP_RATIOS.find((option) => option.id === cropRatio)?.aspect ?? null;
 
@@ -156,6 +186,7 @@ export default function PhotoLogPhotoEditor({
         sourceImage.onload = () => resolve();
         sourceImage.onerror = () =>
           reject(new Error("Could not load this photo for cropping."));
+        sourceImage.style.imageOrientation = "from-image";
         sourceImage.src = photo.src;
       });
 
@@ -227,7 +258,18 @@ export default function PhotoLogPhotoEditor({
       orientedImage.width,
       orientedImage.height,
     );
-    setCropRect(getCropRect(selectedAspect, imageBounds, width, height));
+    const savedCrop = photo.cropSettings.crop;
+    if (!restoredInitialCrop.current && savedCrop) {
+      setCropRect({
+        x: (imageBounds.x + savedCrop.x * imageBounds.width) / width,
+        y: (imageBounds.y + savedCrop.y * imageBounds.height) / height,
+        width: (savedCrop.width * imageBounds.width) / width,
+        height: (savedCrop.height * imageBounds.height) / height,
+      });
+    } else {
+      setCropRect(getCropRect(selectedAspect, imageBounds, width, height));
+    }
+    restoredInitialCrop.current = true;
     gestureRef.current = null;
   }, [orientedImage, selectedAspect]);
 
@@ -240,7 +282,7 @@ export default function PhotoLogPhotoEditor({
       label: "Rotate left",
       action: () => {
         setOrientedImage(null);
-        setRotation((value) => value - 90);
+        setRotation((value) => normalizeRotation(value - 90));
         setCropTouched(true);
       },
       icon: "rotate-left",
@@ -249,7 +291,7 @@ export default function PhotoLogPhotoEditor({
       label: "Rotate right",
       action: () => {
         setOrientedImage(null);
-        setRotation((value) => value + 90);
+        setRotation((value) => normalizeRotation(value + 90));
         setCropTouched(true);
       },
       icon: "rotate-right",
@@ -417,12 +459,12 @@ export default function PhotoLogPhotoEditor({
   }
 
   function discardEdits() {
-    setCropRatio(photo.cropRatio);
-    setRotation(photo.rotation);
+    setCropRatio(photo.cropSettings.aspectRatio);
+    setRotation(photo.cropSettings.rotation);
     onClose();
   }
 
-  async function applyEdits() {
+  function applyEdits() {
     const stage = stageRef.current;
     const image = previewImageRef.current;
     if (!stage || !image || !orientedImage) {
@@ -430,61 +472,56 @@ export default function PhotoLogPhotoEditor({
       return;
     }
 
-    setIsApplying(true);
     setCropError("");
-    try {
-      const stageBounds = stage.getBoundingClientRect();
-      const imageBounds = getContainedImageBounds(
-        stageBounds.width,
-        stageBounds.height,
-        orientedImage.width,
-        orientedImage.height,
-      );
-      const scale = imageBounds.width / orientedImage.width;
-      const frame = {
-        x: cropRect.x * stageBounds.width,
-        y: cropRect.y * stageBounds.height,
-        width: cropRect.width * stageBounds.width,
-        height: cropRect.height * stageBounds.height,
-      };
-      const sourceX = clamp(
-        (frame.x - imageBounds.x) / scale,
-        0,
-        orientedImage.width,
-      );
-      const sourceY = clamp(
-        (frame.y - imageBounds.y) / scale,
-        0,
-        orientedImage.height,
-      );
-      const sourceWidth = Math.min(
-        orientedImage.width - sourceX,
-        frame.width / scale,
-      );
-      const sourceHeight = Math.min(
-        orientedImage.height - sourceY,
-        frame.height / scale,
-      );
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(sourceWidth));
-      canvas.height = Math.max(1, Math.round(sourceHeight));
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Could not prepare the cropped photo.");
-      context.drawImage(
-        image,
-        sourceX,
-        sourceY,
-        sourceWidth,
-        sourceHeight,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
+    const stageBounds = stage.getBoundingClientRect();
+    const imageBounds = getContainedImageBounds(
+      stageBounds.width,
+      stageBounds.height,
+      orientedImage.width,
+      orientedImage.height,
+    );
+    const frame = {
+      x: cropRect.x * stageBounds.width,
+      y: cropRect.y * stageBounds.height,
+      width: cropRect.width * stageBounds.width,
+      height: cropRect.height * stageBounds.height,
+    };
+    const x = clamp(
+      (frame.x - imageBounds.x) / imageBounds.width,
+      0,
+      1,
+    );
+    const y = clamp(
+      (frame.y - imageBounds.y) / imageBounds.height,
+      0,
+      1,
+    );
+    const width = clamp(frame.width / imageBounds.width, 0, 1 - x);
+    const height = clamp(frame.height / imageBounds.height, 0, 1 - y);
+    const isFullFrame =
+      x <= CROP_BOUNDS_EPSILON &&
+      y <= CROP_BOUNDS_EPSILON &&
+      width >= 1 - CROP_BOUNDS_EPSILON &&
+      height >= 1 - CROP_BOUNDS_EPSILON;
+    const crop =
+      isFullFrame && cropRatio === "free"
+        ? null
+        : { x, y, width, height };
 
-      const blob = await canvasToBlob(canvas, "image/jpeg", 0.94);
-      const file = new File([blob], photo.fileName, { type: "image/jpeg" });
-      onSave(file, cropRatio, 0);
+    if (crop && !isValidCrop(crop)) {
+      setCropError(
+        "The crop must stay inside the photo and be at least 15% wide and high.",
+      );
+      return;
+    }
+
+    try {
+      onSave({
+        version: 1,
+        rotation,
+        crop,
+        aspectRatio: cropRatio,
+      });
       setConfirmApply(false);
     } catch (error) {
       setCropError(
@@ -492,8 +529,6 @@ export default function PhotoLogPhotoEditor({
           ? error.message
           : "Could not apply the crop. Please try again.",
       );
-    } finally {
-      setIsApplying(false);
     }
   }
 
@@ -575,6 +610,7 @@ export default function PhotoLogPhotoEditor({
               draggable={false}
               ref={previewImageRef}
               src={orientedImage?.src ?? photo.src}
+              style={{ imageOrientation: "from-image" }}
             />
             {orientedImage && (
               <div
@@ -696,7 +732,7 @@ export default function PhotoLogPhotoEditor({
             </button>
             <button
               className="h-[50px] rounded-[15px] bg-[#f45b0a] text-[14px] font-semibold text-white transition hover:bg-[#e95100] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f45b0a] sm:h-[56px] sm:text-[15px]"
-              disabled={!orientedImage || isApplying}
+              disabled={!orientedImage}
               onClick={() => setConfirmApply(true)}
               type="button"
             >
@@ -721,8 +757,8 @@ export default function PhotoLogPhotoEditor({
               Apply your edits?
             </h2>
             <p className="mt-[7px] text-[13px] leading-[1.5] text-[#716a65] sm:text-[14px]">
-              Your crop and rotation will be applied to this photo in the
-              current browser session.
+              The photo stays unchanged; crop and rotation are saved as display
+              settings.
             </p>
             {cropError && (
               <p className="mt-[8px] text-[12px] text-[#b42318]" role="alert">
@@ -739,11 +775,10 @@ export default function PhotoLogPhotoEditor({
               </button>
               <button
                 className="h-[44px] rounded-[13px] bg-[#f45b0a] text-[13px] font-semibold text-white transition hover:bg-[#e95100] disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={isApplying}
-                onClick={() => void applyEdits()}
+                onClick={applyEdits}
                 type="button"
               >
-                {isApplying ? "Applying…" : "Apply"}
+                Apply
               </button>
             </div>
             <button
