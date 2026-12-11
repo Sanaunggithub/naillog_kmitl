@@ -853,6 +853,7 @@ export class HospitalAdminService {
     });
     const hasMore = entries.length > query.limit;
     const page = entries.slice(0, query.limit);
+    const labels = await this.auditDisplayLabels(hospitalId, page);
     return {
       items: page.map((entry) => ({
         id: entry.id.toString(),
@@ -869,8 +870,92 @@ export class HospitalAdminService {
         interface: entry.interface,
         device: entry.device,
         ipAddress: entry.ipAddress,
+        actorName: entry.userId
+          ? (labels.users.get(entry.userId) ?? null)
+          : null,
+        targetLabel: auditTargetLabel(entry, hospitalId, labels),
+        patientLabel: entry.patientId
+          ? (labels.patients.get(entry.patientId) ?? null)
+          : null,
       })),
       nextCursor: hasMore ? (page.at(-1)?.id.toString() ?? null) : null,
+    };
+  }
+
+  /**
+   * Resolves display names for one page of audit rows in batched queries.
+   * Invitations and patients are looked up only inside the current hospital,
+   * so another hospital's records are never named here (BR-02). User names
+   * are global profile fields; emails are not returned (BR-04).
+   */
+  private async auditDisplayLabels(
+    hospitalId: string,
+    rows: Array<{
+      userId: string | null;
+      itemType: string;
+      itemId: string | null;
+      patientId: string | null;
+    }>,
+  ): Promise<HospitalAuditDisplayLabels> {
+    const userIds = new Set<string>();
+    const invitationIds = new Set<string>();
+    const patientIds = new Set<string>();
+    let includesHospital = false;
+    for (const row of rows) {
+      if (row.userId) userIds.add(row.userId);
+      if (row.patientId && UUID_PATTERN.test(row.patientId)) {
+        patientIds.add(row.patientId);
+      }
+      if (!row.itemId || !UUID_PATTERN.test(row.itemId)) continue;
+      if (row.itemType === AuditItemType.USER) userIds.add(row.itemId);
+      if (row.itemType === AuditItemType.INVITATION) {
+        invitationIds.add(row.itemId);
+      }
+      if (row.itemType === AuditItemType.PATIENT) patientIds.add(row.itemId);
+      if (
+        row.itemType === AuditItemType.HOSPITAL &&
+        row.itemId === hospitalId
+      ) {
+        includesHospital = true;
+      }
+    }
+    const [users, invitations, patients, hospital] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: [...userIds] } },
+        select: { id: true, title: true, firstName: true, lastName: true },
+      }),
+      this.prisma.invitation.findMany({
+        where: { id: { in: [...invitationIds] }, hospitalId },
+        select: { id: true, email: true },
+      }),
+      this.prisma.patient.findMany({
+        where: { id: { in: [...patientIds] }, hospitalId },
+        select: { id: true, firstName: true, lastName: true, patientHn: true },
+      }),
+      includesHospital
+        ? this.prisma.hospital.findUnique({
+            where: { id: hospitalId },
+            select: { nameEn: true },
+          })
+        : null,
+    ]);
+    return {
+      users: new Map(
+        users.map((user) => [
+          user.id,
+          [user.title, user.firstName, user.lastName]
+            .filter((part): part is string => Boolean(part?.trim()))
+            .join(' '),
+        ]),
+      ),
+      invitations: new Map(invitations.map((item) => [item.id, item.email])),
+      patients: new Map(
+        patients.map((patient) => [
+          patient.id,
+          `${patient.firstName} ${patient.lastName} · HN ${patient.patientHn}`,
+        ]),
+      ),
+      hospitalName: hospital?.nameEn ?? null,
     };
   }
 
@@ -1415,4 +1500,34 @@ function isUniqueConstraintError(
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2002'
   );
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface HospitalAuditDisplayLabels {
+  users: Map<string, string>;
+  invitations: Map<string, string>;
+  patients: Map<string, string>;
+  hospitalName: string | null;
+}
+
+function auditTargetLabel(
+  entry: { itemType: string; itemId: string | null },
+  hospitalId: string,
+  labels: HospitalAuditDisplayLabels,
+): string | null {
+  if (!entry.itemId) return null;
+  switch (entry.itemType) {
+    case AuditItemType.USER:
+      return labels.users.get(entry.itemId) ?? null;
+    case AuditItemType.INVITATION:
+      return labels.invitations.get(entry.itemId) ?? null;
+    case AuditItemType.PATIENT:
+      return labels.patients.get(entry.itemId) ?? null;
+    case AuditItemType.HOSPITAL:
+      return entry.itemId === hospitalId ? labels.hospitalName : null;
+    default:
+      return null;
+  }
 }
