@@ -35,7 +35,5 @@ export default async function HospitalAuditRoute() {
       !("lastName" in context.user) || typeof context.user.lastName !== "string") {
     throw new Error("Authentication service returned an invalid hospital admin context.");
   }
-  return <HospitalAuditLogPage hospitalName={context.hospital.name}
-    profileName={`${context.user.firstName} ${context.user.lastName}`}
-    profileInitials={`${context.user.firstName.charAt(0)}${context.user.lastName.charAt(0)}`.toUpperCase()} />;
+  return <HospitalAuditLogPage hospitalName={context.hospital.name} />;
 }

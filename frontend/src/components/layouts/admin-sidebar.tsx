@@ -1,40 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiPost } from "@/lib/api-client";
+import { useAdminSession } from "@/components/layouts/admin-session";
 import { HospitalSwitcher } from "@/components/layouts/hospital-switcher";
-import { useSystemAdminAccount } from "@/features/auth/components/SystemAdminSessionProvider";
-
-export type AdminNavIcon =
-  | "users"
-  | "mail"
-  | "patients"
-  | "settings"
-  | "audit"
-  | "hospitals"
-  | "roles"
-  | "backups";
-
-export type AdminNavItem = {
-  label: string;
-  href: string;
-  icon: AdminNavIcon;
-};
-
-type AdminSidebarProps = {
-  sectionLabel: string;
-  workspaceName: string;
-  workspaceAction?: string;
-  navItems: AdminNavItem[];
-  activeHref: string;
-  profileName?: string;
-  profileEmail?: string;
-  profileInitials?: string;
-  footerLinkLabel?: string;
-  footerLinkHref?: string;
-};
+import { HOSPITAL_ADMIN_NAV, SYSTEM_ADMIN_NAV, type AdminNavIcon } from "@/components/layouts/admin-nav";
 
 function NavigationIcon({ name }: { name: AdminNavIcon }) {
   const paths: Record<AdminNavIcon, React.ReactNode> = {
@@ -105,77 +77,69 @@ function NavigationIcon({ name }: { name: AdminNavIcon }) {
   );
 }
 
-export function AdminSidebar({
-  sectionLabel,
-  workspaceName,
-  workspaceAction,
-  navItems,
-  activeHref,
-  profileName = "",
-  profileEmail = "",
-  profileInitials = "",
-  footerLinkLabel,
-  footerLinkHref,
-}: AdminSidebarProps) {
+export function AdminSidebar() {
   const router = useRouter();
-  const systemAdminAccount = useSystemAdminAccount();
+  const pathname = usePathname();
+  const { session, status, clear } = useAdminSession();
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
-  const displayedName = systemAdminAccount?.displayName ?? profileName;
-  const displayedEmail = systemAdminAccount
-    ? systemAdminAccount.email
-    : profileEmail;
-  const displayedInitials = systemAdminAccount?.initials ?? profileInitials;
+  const isSystemAdmin = pathname.startsWith("/system-admin");
+  const home = isSystemAdmin ? "/system-admin" : "/hospital-admin";
+  const sectionLabel = isSystemAdmin ? "System admin" : "Hospital admin";
+  const navItems = isSystemAdmin ? SYSTEM_ADMIN_NAV : HOSPITAL_ADMIN_NAV;
+  const displayedName = session
+    ? [session.user.title, session.user.firstName, session.user.lastName].filter(Boolean).join(" ")
+    : "Account";
+  const displayedInitials = session
+    ? `${session.user.firstName.charAt(0)}${session.user.lastName.charAt(0)}`.toUpperCase()
+    : "A";
+  const currentRoles = session?.hospitals.find((hospital) => hospital.id === session.hospital?.id)?.roles ?? [];
+  const canOpenApp = !isSystemAdmin && currentRoles.some((role) => role === "doctor" || role === "hospital_staff");
 
   async function handleSignOut() {
     if (isSigningOut) return;
-
     setIsSigningOut(true);
-    setSignOutError(null);
     try {
       await apiPost<{ success: true }>("/auth/logout", {});
-      // Every admin sidebar outside the system-admin area belongs to the hospital-admin web.
-      router.replace(systemAdminAccount ? "/system-admin" : "/hospital-admin");
-      router.refresh();
     } catch (error) {
-      setSignOutError(
-        error instanceof Error
-          ? error.message
-          : "Unable to sign out. Please try again.",
-      );
-      setIsSigningOut(false);
+      console.error("Unable to revoke the admin session during logout.", error);
+    } finally {
+      clear();
+      router.replace(home);
+      router.refresh();
     }
   }
 
   return (
     <aside className="flex min-h-screen w-[212px] shrink-0 flex-col bg-[#211a15] px-[14px] py-[18px] text-white max-md:min-h-0 max-md:w-full max-md:px-3 max-md:py-3">
-      <Link
-        aria-label="Naillog Admin home"
-        className="mb-[17px] inline-flex w-fit items-center gap-[10px] px-[5px] text-[16px] font-semibold tracking-[-0.03em] max-md:mb-3"
-        href="/"
-      >
+      <div className="mb-[17px] inline-flex w-fit items-center gap-[10px] px-[5px] text-[16px] font-semibold tracking-[-0.03em] max-md:mb-3">
         <span className="flex size-[29px] items-center justify-center rounded-[9px] bg-[#e76c28]">
           <span className="size-[7px] rounded-full bg-white" />
         </span>
         <span>
           Naillog <span className="font-normal text-[#c5bdb7]">Admin</span>
         </span>
-      </Link>
+      </div>
 
       <div className="mb-[17px] rounded-[12px] bg-[#302923] px-[11px] py-[10px] max-md:mb-3">
         <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#c8beb7]">
           {sectionLabel}
         </p>
-        <p className="mt-[4px] truncate text-[12px] font-semibold">
-          {workspaceName}
-        </p>
-        {workspaceAction && <HospitalSwitcher label={workspaceAction} />}
+        {isSystemAdmin ? (
+          <p className="mt-[4px] truncate text-[12px] font-semibold">Naillog platform</p>
+        ) : status === "loading" ? (
+          <div aria-label="Loading hospital" className="mt-[4px] h-3 w-28 animate-pulse rounded bg-[#574b42]" />
+        ) : session?.hospital && (
+          <p className="mt-[4px] truncate text-[12px] font-semibold">{session.hospital.name}</p>
+        )}
+        {!isSystemAdmin && (session?.hospitals.length ?? 0) > 1 && (
+          <HospitalSwitcher label="Switch hospital" />
+        )}
       </div>
 
       <nav aria-label={`${sectionLabel} navigation`}>
         <ul className="flex flex-col gap-[3px] max-md:flex-row max-md:overflow-x-auto">
           {navItems.map((item) => {
-            const isActive = item.href === activeHref;
+            const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
 
             return (
               <li className="shrink-0" key={item.href}>
@@ -204,17 +168,22 @@ export function AdminSidebar({
       </nav>
 
       <div className="mt-auto border-t border-[#3b332d] pt-[13px] max-md:mt-3 max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:pt-3">
-        {footerLinkLabel && footerLinkHref && (
+        {canOpenApp && (
           <Link
             className="inline-flex items-center gap-[8px] px-[6px] text-[11px] font-semibold text-[#f29a6d] hover:text-[#ffb28a]"
-            href={footerLinkHref}
+            href="/doctor"
           >
             <span aria-hidden="true">⌂</span>
-            {footerLinkLabel}
+            Open Naillog app as Doctor
           </Link>
         )}
         <div className="mt-[9px] flex items-center justify-between gap-3 max-md:mt-0 max-md:min-w-0 max-md:flex-1">
-          <div className="flex min-w-0 items-center gap-[9px] px-[5px]">
+          {status === "loading" ? (
+            <div aria-label="Loading account" role="status" className="flex min-w-0 items-center gap-[9px] px-[5px]">
+              <span className="size-[30px] animate-pulse rounded-full bg-[#574b42]" />
+              <span className="space-y-1"><span className="block h-2 w-20 animate-pulse rounded bg-[#574b42]" /><span className="block h-2 w-14 animate-pulse rounded bg-[#574b42]" /></span>
+            </div>
+          ) : <div className="flex min-w-0 items-center gap-[9px] px-[5px]">
             <span className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[#e76c28] text-[10px] font-semibold text-white">
               {displayedInitials}
             </span>
@@ -223,24 +192,19 @@ export function AdminSidebar({
                 {displayedName}
               </p>
               <p className="truncate text-[10px] text-[#aaa19b]">
-                {displayedEmail ?? "Email unavailable"}
+                {sectionLabel}
               </p>
             </div>
-          </div>
-          <button
-            className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d] disabled:cursor-wait disabled:opacity-60"
-            disabled={isSigningOut}
-            onClick={handleSignOut}
-            type="button"
-          >
-            {isSigningOut ? "Signing out..." : "Log out"}
-          </button>
+          </div>}
+            <button
+              className="shrink-0 px-[5px] text-[10px] text-[#c5bdb7] hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f29a6d] disabled:cursor-wait disabled:opacity-60"
+              disabled={isSigningOut}
+              onClick={handleSignOut}
+              type="button"
+            >
+              {isSigningOut ? "Signing out..." : "Log out"}
+            </button>
         </div>
-        {signOutError && (
-          <p className="mt-2 px-[5px] text-[11px] text-[#f3a18a]" role="alert">
-            {signOutError}
-          </p>
-        )}
       </div>
     </aside>
   );

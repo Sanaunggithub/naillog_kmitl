@@ -63,8 +63,6 @@ export default async function HospitalInvitationsRoute({
   return (
     <InvitationsPage
       hospitalName={context.hospital.name}
-      profileName={`${context.user.firstName} ${context.user.lastName}`}
-      profileInitials={`${context.user.firstName.charAt(0)}${context.user.lastName.charAt(0)}`.toUpperCase()}
       initiallyOpen={(await searchParams).invite === "1"}
     />
   );

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "@/lib/api-client";
 import InvitationsPage from "./InvitationsPage";
+vi.mock("@/components/layouts/admin-sidebar", () => ({ AdminSidebar: () => null }));
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -23,7 +24,7 @@ const invitation = {
 };
 
 function showPage() {
-  render(<InvitationsPage hospitalName="Hospital A" profileName="Admin A" profileInitials="AA" />);
+  render(<InvitationsPage hospitalName="Hospital A" />);
 }
 
 async function openForm() {

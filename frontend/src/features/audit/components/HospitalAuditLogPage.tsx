@@ -2,18 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AdminSidebar, type AdminNavItem } from "@/components/layouts/admin-sidebar";
+import { AdminSidebar } from "@/components/layouts/admin-sidebar";
 import { ApiClientError } from "@/lib/api-client";
 import { bangkokDay, exportAuditLogs, listAuditLogs, type AuditEntry } from "../api/hospital-audit";
 import { actionDisplay, CATEGORIES, changeSummary, formatWhen, isChangeEvent, itemText, matchesCategory, roleLabel, type AuditCategory } from "../format-audit";
-
-const NAV_ITEMS: AdminNavItem[] = [
-  { label: "Users", href: "/hospital-admin/users", icon: "users" },
-  { label: "Invitations", href: "/hospital-admin/invitations", icon: "mail" },
-  { label: "Patients", href: "/hospital-admin/patients", icon: "patients" },
-  { label: "Hospital settings", href: "/hospital-admin/settings", icon: "settings" },
-  { label: "Audit log", href: "/hospital-admin/audit-log", icon: "audit" },
-];
 
 function daysBefore(day: string, days: number): string {
   const date = new Date(`${day}T00:00:00Z`);
@@ -21,8 +13,8 @@ function daysBefore(day: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-export default function HospitalAuditLogPage({ hospitalName, profileName, profileInitials }: {
-  hospitalName: string; profileName: string; profileInitials: string;
+export default function HospitalAuditLogPage({ hospitalName }: {
+  hospitalName: string;
 }) {
   const router = useRouter();
   const [today] = useState(() => bangkokDay(new Date()));
@@ -121,9 +113,7 @@ export default function HospitalAuditLogPage({ hospitalName, profileName, profil
   }
 
   return <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-    <AdminSidebar activeHref="/hospital-admin/audit-log" footerLinkHref="/doctor"
-      footerLinkLabel="Open Naillog app as Doctor" navItems={NAV_ITEMS} profileInitials={profileInitials}
-      profileName={profileName} sectionLabel="Hospital admin" workspaceAction="Switch hospital" workspaceName={hospitalName} />
+    <AdminSidebar />
     <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4">
       <header className="flex items-start justify-between gap-5">
         <div>

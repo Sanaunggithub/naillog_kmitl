@@ -88,7 +88,7 @@ export default function HospitalPatientsPage() {
     } catch (error) { setActionError(errorMessage(error)); }
     finally { setBusy(false); }
   }
-  return <HospitalAdminShell activeHref="/hospital-admin/patients">
+  return <HospitalAdminShell>
     <header><h1 className="text-2xl font-semibold">Patients &amp; records</h1><p className="mt-1 text-sm text-[#716a65]">Records are not shared with other hospitals.</p></header>
     <section aria-label="Filter patients" className="mt-5 flex flex-wrap gap-3">
       <label className="text-sm">Search by name or HN <input className={inputClass} type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>

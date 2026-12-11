@@ -91,8 +91,8 @@ async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
   return responseBody as T;
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  return apiRequest<T>(path, { method: "GET" });
+export async function apiGet<T>(path: string, options?: { cache?: RequestCache }): Promise<T> {
+  return apiRequest<T>(path, { method: "GET", ...options });
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {

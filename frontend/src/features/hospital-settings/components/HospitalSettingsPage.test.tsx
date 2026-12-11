@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "@/lib/api-client";
 import HospitalSettingsPage from "./HospitalSettingsPage";
+vi.mock("@/components/layouts/admin-sidebar", () => ({
+  AdminSidebar: () => <nav><a href="/hospital-admin/invitations">Invitations</a><a href="/hospital-admin/settings" aria-current="page">Hospital settings</a></nav>,
+}));
 
 const mocks = vi.hoisted(() => ({
   getHospital: vi.fn(), listVersions: vi.fn(), getVersion: vi.fn(), createVersion: vi.fn(),
@@ -14,7 +17,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => mocks.router }));
 const draft = { id: "d", version: "2", status: "draft", effectiveAt: null, createdAt: "2026-01-01T00:00:00Z", publishedAt: null, translations: { th: "ข้อความไทย", en: "English text" }, signedPatientCount: 0 };
 const published = { ...draft, id: "p", version: "1", status: "published", effectiveAt: "2026-01-01T00:00:00Z", publishedAt: "2026-01-01T00:00:00Z", signedPatientCount: 4 };
 const hospital = { name: "Hospital A", address: "Address", phone: "123", consent: { status: "published", version: "1", effectiveAt: published.effectiveAt }, warningNoPublishedConsent: false };
-function show() { return render(<HospitalSettingsPage hospitalName="Hospital A" profileName="Admin A" profileInitials="AA" />); }
+function show() { return render(<HospitalSettingsPage hospitalName="Hospital A" />); }
 async function loaded() { await screen.findByText("Maintained by the platform administrator"); }
 
 beforeEach(() => {
