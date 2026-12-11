@@ -1,0 +1,33 @@
+# Frontend invitation configuration
+
+The public invitation preview does not return the invited email address. New
+users may leave the email field blank to use that address, or enter a different
+address. Existing users must enter their hospital email and authenticate as the
+account that owns the invited address.
+
+New-account acceptance requires approved legal documents and a terms version.
+The backend contract does not specify their URLs or version. Before building the
+frontend, configure these public build-time environment variables with the
+approved values:
+
+- `NEXT_PUBLIC_TERMS_VERSION`: version of the terms being accepted, 1–30 characters.
+- `NEXT_PUBLIC_TERMS_URL`: HTTPS or same-origin path to the Terms of Use.
+- `NEXT_PUBLIC_PRIVACY_URL`: HTTPS or same-origin path to the Privacy Policy.
+
+New-account submission remains unavailable until all three are configured.
+Existing-account acceptance does not require these settings. Rebuild the
+frontend after changing them.
+
+For Docker Compose, pass the values as build arguments, for example:
+
+```sh
+docker compose build \
+  --build-arg NEXT_PUBLIC_TERMS_VERSION="$NEXT_PUBLIC_TERMS_VERSION" \
+  --build-arg NEXT_PUBLIC_TERMS_URL="$NEXT_PUBLIC_TERMS_URL" \
+  --build-arg NEXT_PUBLIC_PRIVACY_URL="$NEXT_PUBLIC_PRIVACY_URL" frontend
+docker compose up -d frontend
+```
+
+Set these shell variables to the approved values first. Runtime-only
+environment variables do not change a Next.js public value already baked into
+an image.

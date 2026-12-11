@@ -1,4 +1,4 @@
-import { INVITATION_ACCOUNT } from "@/features/auth/data/invitation-account";
+import type { InvitationPreview } from "@/features/invitations/api/public-invitations";
 
 function InvitationIcon() {
   return (
@@ -18,7 +18,7 @@ function InvitationIcon() {
   );
 }
 
-export default function InvitationHeader() {
+export default function InvitationHeader({ invitation }: { invitation: InvitationPreview }) {
   return (
     <>
       <header>
@@ -41,17 +41,19 @@ export default function InvitationHeader() {
         </span>
         <p className="pt-[1px] text-[15px] leading-[1.55] text-[#625b56] sm:text-[17px]">
           <strong className="font-semibold text-[#211b17]">
-            {INVITATION_ACCOUNT.invitedBy}
-          </strong>{" "}
-          ({INVITATION_ACCOUNT.inviterRole}) invited you to join{" "}
+            {invitation.sender}
+          </strong>{" "}invited you to join{" "}
           <strong className="font-semibold text-[#211b17]">
-            {INVITATION_ACCOUNT.hospitalName}
+            {invitation.hospital ?? "Naillog"}
           </strong>{" "}
-          as a{" "}
+          as{" "}
           <strong className="font-semibold text-[#211b17]">
-            {INVITATION_ACCOUNT.role}
+            {invitation.roles.map((role) => role.replaceAll("_", " ")).join(", ")}
           </strong>
-          .
+          .<br />
+          Expires {new Intl.DateTimeFormat("en-GB", {
+            dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok",
+          }).format(new Date(invitation.expiresAt))} (Bangkok time).
         </p>
       </aside>
     </>

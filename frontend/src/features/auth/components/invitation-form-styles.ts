@@ -1,0 +1,2 @@
+export const inputClass = "mt-2 h-[60px] w-full rounded-[16px] border border-[#e4dfdb] bg-white px-[17px] text-[16px] font-normal text-[#211b17] outline-none focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15";
+export const buttonClass = "flex h-[60px] w-full items-center justify-center gap-2 rounded-[16px] bg-[#d94b00] px-5 font-semibold text-white transition hover:bg-[#c94300] disabled:cursor-not-allowed disabled:bg-[#d2cbc6]";
