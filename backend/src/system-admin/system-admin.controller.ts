@@ -38,7 +38,7 @@ import {
   getSchemaPath,
 } from '@nestjs/swagger';
 import { ErrorResponse } from '../openapi/responses.docs';
-import { AdminAuditListResponse } from '../audit/admin-audit.docs';
+import { SystemAdminAuditListResponse } from '../audit/admin-audit.docs';
 import {
   DeletedHospitalResponse,
   HospitalAdminRoleRemovalResponse,
@@ -356,9 +356,10 @@ export class SystemAdminController {
   })
   @ApiOperation({
     summary: 'List platform audit logs',
-    description: 'Patient-record change contents are omitted.',
+    description:
+      'Patient-record change contents are omitted. actorName, hospitalName and targetLabel are display names resolved at read time.',
   })
-  @ApiResponse({ status: 200, type: AdminAuditListResponse })
+  @ApiResponse({ status: 200, type: SystemAdminAuditListResponse })
   @ApiResponse({ status: 400, type: ErrorResponse })
   @ApiResponse({ status: 401, type: ErrorResponse })
   @ApiResponse({ status: 403, type: ErrorResponse })
