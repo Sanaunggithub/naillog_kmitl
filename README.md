@@ -54,6 +54,15 @@ Remove containers and the database volume (this deletes the stored data):
 docker compose down -v
 ```
 
+Backups are written to the host folder `./backups` (one folder per run ID),
+not to a Docker volume, so `docker compose down -v` does not delete them. Set
+`BACKUP_HOST_DIR` in `.env` to use another location, such as an external
+drive. The folder is git-ignored and contains unencrypted patient data: do not
+commit, share, or place it in a cloud-synced folder. Verify a run with
+`docker compose exec backend npm run backup:verify -- <run-id>`. See
+[Inspecting backups](docs/backup-inspection.md) to view photos and the
+database dump.
+
 ### Build for production
 
 ```bash

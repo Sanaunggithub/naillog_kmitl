@@ -34,3 +34,6 @@ jar.txt
 # local curl cookie jars
 /*.txt
 backend/*.txt
+
+# Local backup output (unencrypted patient data)
+/backups/
