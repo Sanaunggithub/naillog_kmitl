@@ -1,14 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AdminSidebar,
   type AdminNavItem,
 } from "@/components/layouts/admin-sidebar";
 import {
-  SYSTEM_USERS,
-  type SystemUserFilter,
-} from "@/features/staff/data/system-users";
+  assignHospitalAdmin,
+  assignSystemAdmin,
+  listSystemUsers,
+  type SystemAdminUser,
+} from "@/features/staff/api/system-users";
+import {
+  listSystemHospitals,
+  type SystemHospital,
+} from "@/features/hospitals/api/hospitals";
+import { ApiClientError } from "@/lib/api-client";
+import InviteAdminModal from "@/features/staff/components/InviteAdminModal";
 
 const NAV_ITEMS: AdminNavItem[] = [
   { label: "Hospitals", href: "/system-admin/hospitals", icon: "hospitals" },
@@ -22,12 +30,54 @@ const NAV_ITEMS: AdminNavItem[] = [
   { label: "Audit log", href: "/system-admin/audit-log", icon: "audit" },
 ];
 
-const FILTERS: SystemUserFilter[] = [
+const FILTERS = [
   "All",
   "System admins",
   "Hospital admins",
   "Disabled",
-];
+] as const;
+type SystemUserFilter = (typeof FILTERS)[number];
+
+const ROLE_LABELS: Record<string, string> = {
+  hospital_admin: "Hospital admin",
+  doctor: "Doctor",
+  hospital_staff: "Hospital staff",
+};
+
+function getUserName(user: SystemAdminUser): string {
+  return `${user.title ? `${user.title} ` : ""}${user.firstName} ${user.lastName}`.trim();
+}
+
+function getUserEmail(user: SystemAdminUser): string {
+  return (
+    user.emails.find((email) => email.active)?.email ??
+    user.emails[0]?.email ??
+    "No email address"
+  );
+}
+
+function getInitials(user: SystemAdminUser): string {
+  return `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase();
+}
+
+function getHospitalRoles(user: SystemAdminUser): string[] {
+  return user.hospitals.map((hospital) => {
+    const roles = hospital.roles.map((role) => ROLE_LABELS[role] ?? role);
+    return `${hospital.name} · ${roles.length ? roles.join(", ") : "No active roles"}`;
+  });
+}
+
+function getActiveEmail(user: SystemAdminUser): string | undefined {
+  return user.emails.find((email) => email.active)?.email;
+}
+
+function getAssignmentError(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiClientError)) return fallback;
+  if (error.code === "ALREADY_ASSIGNED") {
+    return "This user already has the selected admin role.";
+  }
+  return error.message;
+}
 
 function SearchIcon() {
   return (
@@ -67,28 +117,219 @@ function MailIcon() {
 export default function SystemUsersPage() {
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<SystemUserFilter>("All");
+  const [usersData, setUsersData] = useState<SystemAdminUser[]>([]);
+  const [searchMatches, setSearchMatches] = useState<SystemAdminUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [hospitalOptions, setHospitalOptions] = useState<SystemHospital[]>([]);
+  const [hospitalsLoading, setHospitalsLoading] = useState(false);
+  const [hospitalsError, setHospitalsError] = useState<string | null>(null);
+  const [hospitalReloadKey, setHospitalReloadKey] = useState(0);
+  const [assignmentBusyKey, setAssignmentBusyKey] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    setError(null);
+    listSystemUsers()
+      .then((users) => {
+        if (active) setUsersData(users);
+      })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        setError(
+          loadError instanceof ApiClientError
+            ? loadError.message
+            : "Couldn't load users. Please try again.",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
+
+  useEffect(() => {
+    if (!inviteModalOpen) return;
+
+    let active = true;
+    setHospitalsLoading(true);
+    setHospitalsError(null);
+    listSystemHospitals()
+      .then((result) => {
+        if (active) {
+          setHospitalOptions(
+            result.items.filter((hospital) => hospital.status === "active"),
+          );
+        }
+      })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        setHospitalsError(
+          loadError instanceof ApiClientError
+            ? loadError.message
+            : "Couldn't load hospitals. Please try again.",
+        );
+      })
+      .finally(() => {
+        if (active) setHospitalsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hospitalReloadKey, inviteModalOpen]);
+
+  useEffect(() => {
+    const term = query.trim();
+    if (!term) {
+      setSearchMatches([]);
+      setSearchError(null);
+      setSearching(false);
+      return;
+    }
+
+    let active = true;
+    setSearching(true);
+    setSearchMatches([]);
+    setSearchError(null);
+    const timer = window.setTimeout(() => {
+      listSystemUsers(term)
+        .then((users) => {
+          if (active) setSearchMatches(users);
+        })
+        .catch((searchFailure: unknown) => {
+          if (!active) return;
+          setSearchError(
+            searchFailure instanceof ApiClientError
+              ? searchFailure.message
+              : "Couldn't search users. Please try again.",
+          );
+        })
+        .finally(() => {
+          if (active) setSearching(false);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
+  async function refreshUsersAfterAssignment() {
+    try {
+      setUsersData(await listSystemUsers());
+    } catch (refreshFailure: unknown) {
+      const details =
+        refreshFailure instanceof ApiClientError
+          ? ` ${refreshFailure.message}`
+          : "";
+      setInviteError(
+        `The role was assigned, but the user list could not be refreshed.${details}`,
+      );
+    }
+  }
+
+  async function handleAssignSystemAdmin(user: SystemAdminUser) {
+    const email = getActiveEmail(user);
+    if (!email) {
+      setInviteError("This user doesn't have an active email address.");
+      return;
+    }
+
+    setAssignmentBusyKey(`${user.id}:system-admin`);
+    setInviteError(null);
+    setInviteSuccess(null);
+    try {
+      await assignSystemAdmin(user.id, email);
+      setInviteSuccess(`${getUserName(user)} is now a system admin.`);
+      await refreshUsersAfterAssignment();
+    } catch (assignmentFailure) {
+      setInviteError(
+        getAssignmentError(
+          assignmentFailure,
+          "Couldn't assign the system-admin role. Please try again.",
+        ),
+      );
+    } finally {
+      setAssignmentBusyKey(null);
+    }
+  }
+
+  async function handleAssignHospitalAdmin(
+    user: SystemAdminUser,
+    hospital: SystemHospital,
+  ) {
+    const existingMembership = user.hospitals.some(
+      (membership) => membership.id === hospital.id,
+    );
+    const email = existingMembership ? undefined : getActiveEmail(user);
+    if (!existingMembership && !email) {
+      setInviteError("This user needs an active email address to join this hospital.");
+      return;
+    }
+
+    setAssignmentBusyKey(`${user.id}:hospital-admin:${hospital.id}`);
+    setInviteError(null);
+    setInviteSuccess(null);
+    try {
+      await assignHospitalAdmin(user.id, hospital.id, email);
+      setInviteSuccess(
+        `${getUserName(user)} is now a hospital admin at ${hospital.nameEn}.`,
+      );
+      await refreshUsersAfterAssignment();
+    } catch (assignmentFailure) {
+      setInviteError(
+        getAssignmentError(
+          assignmentFailure,
+          "Couldn't assign the hospital-admin role. Please try again.",
+        ),
+      );
+    } finally {
+      setAssignmentBusyKey(null);
+    }
+  }
 
   const users = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
+    const localMatches = usersData.filter((user) => {
+      const emails = user.emails.map(({ email }) => email);
+      const hospitals = getHospitalRoles(user);
 
-    return SYSTEM_USERS.filter((user) => {
-      const matchesQuery =
+      return (
         normalizedQuery.length === 0 ||
-        [user.name, user.email, ...user.hospitals]
+        [getUserName(user), ...emails, ...hospitals]
           .join(" ")
           .toLowerCase()
-          .includes(normalizedQuery);
-
-      const matchesFilter =
-        activeFilter === "All" ||
-        (activeFilter === "System admins" && user.systemAdmin) ||
-        (activeFilter === "Hospital admins" &&
-          user.hospitals.some((item) => item.includes("Hospital admin"))) ||
-        (activeFilter === "Disabled" && user.status === "Disabled");
-
-      return matchesQuery && matchesFilter;
+          .includes(normalizedQuery)
+      );
     });
-  }, [activeFilter, query]);
+    const mergedUsers = new Map(
+      [...localMatches, ...searchMatches].map((user) => [user.id, user]),
+    );
+
+    return [...mergedUsers.values()].filter((user) => {
+      if (activeFilter === "System admins") return user.systemAdmin;
+      if (activeFilter === "Hospital admins") {
+        return user.hospitals.some((hospital) =>
+          hospital.roles.includes("hospital_admin"),
+        );
+      }
+      if (activeFilter === "Disabled") return user.status === "disabled";
+      return true;
+    });
+  }, [activeFilter, query, searchMatches, usersData]);
 
   return (
     <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
@@ -111,6 +352,11 @@ export default function SystemUsersPage() {
           </div>
           <button
             className="inline-flex h-[38px] shrink-0 items-center gap-[8px] rounded-[11px] bg-[#c75100] px-[16px] text-[11px] font-semibold text-white transition hover:bg-[#ae4700] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100] active:bg-[#963d00]"
+            onClick={() => {
+              setInviteError(null);
+              setInviteSuccess(null);
+              setInviteModalOpen(true);
+            }}
             type="button"
           >
             <MailIcon />
@@ -171,49 +417,73 @@ export default function SystemUsersPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => (
+              {loading && (
+                <tr>
+                  <td className="h-[100px] px-4 text-center text-[12px] text-[#827a74]" colSpan={4}>
+                    Loading users...
+                  </td>
+                </tr>
+              )}
+              {error && (
+                <tr>
+                  <td className="h-[100px] px-4 text-center text-[12px] text-[#827a74]" colSpan={4}>
+                    <p>{error}</p>
+                    <button
+                      className="mt-[8px] rounded-[8px] border border-[#e4dfdb] px-[10px] py-[5px] font-semibold text-[#211b17]"
+                      onClick={() => setReloadKey((key) => key + 1)}
+                      type="button"
+                    >
+                      Retry
+                    </button>
+                  </td>
+                </tr>
+              )}
+              {!loading && !error && users.map((user) => {
+                const name = getUserName(user);
+                const initials = getInitials(user);
+                const hospitalRoles = getHospitalRoles(user);
+                const avatarIsOrange = initials.charCodeAt(0) % 2 === 0;
+
+                return (
                 <tr
                   className="h-[51px] border-b border-[#e5dfdb] last:border-b-0"
-                  key={user.email}
+                  key={user.id}
                 >
                   <td className="px-[12px]">
                     <div className="flex items-center gap-[9px]">
                       <span
                         className={`flex size-[34px] shrink-0 items-center justify-center rounded-full text-[9px] font-semibold ${
-                          user.avatarColor === "orange"
+                          avatarIsOrange
                             ? "bg-[#ffe6c9] text-[#e47a1d]"
                             : "bg-[#fce8ee] text-[#ec4d89]"
                         }`}
                       >
-                        {user.initials}
+                        {initials}
                       </span>
                       <div className="min-w-0">
                         <p className="truncate text-[11px] font-semibold text-[#211b17]">
-                          {user.name}
+                          {name}
                         </p>
                         <p className="mt-[2px] truncate text-[9px] text-[#827a74]">
-                          {user.email}
+                          {getUserEmail(user)}
                         </p>
                       </div>
                     </div>
                   </td>
                   <td className="px-[12px] text-[10.5px] leading-[1.35] text-[#827a74]">
-                    {user.hospitals.length === 0 ? (
+                    {hospitalRoles.length === 0 ? (
                       <>
                         <span className="font-semibold text-[#211b17]">No hospital</span>
                         <span> · platform only</span>
                       </>
                     ) : (
-                      user.hospitals.map((hospital, index) => {
-                        const separatorIndex = hospital.indexOf(" · ");
-                        const hospitalName = hospital.slice(0, separatorIndex);
-                        const role = hospital.slice(separatorIndex + 3);
-
+                      hospitalRoles.map((hospital, index) => {
+                        const [hospitalName, ...roles] = hospital.split(" · ");
                         return (
                           <p key={hospital}>
                             <span className="font-semibold text-[#211b17]">{hospitalName}</span>
-                            <span> · {role}</span>
-                            {index < user.hospitals.length - 1 && <br />}
+                            <span> · {roles.join(" · ")}</span>
+                            {index < hospitalRoles.length - 1 && <br />}
                           </p>
                         );
                       })
@@ -229,23 +499,31 @@ export default function SystemUsersPage() {
                   <td className="px-[12px]">
                     <span
                       className={`rounded-full px-[9px] py-[4px] text-[9px] font-semibold ${
-                        user.status === "Active"
+                        user.status === "active"
                           ? "bg-[#e3f4e4] text-[#357342]"
                           : "border border-[#e1dbd5] bg-[#f4f1ee] text-[#766e68]"
                       }`}
                     >
-                      {user.status}
+                      {user.status === "active" ? "Active" : "Disabled"}
                     </span>
                   </td>
                 </tr>
-              ))}
-              {users.length === 0 && (
+                );
+              })}
+              {searchError && !error && (
+                <tr>
+                  <td className="h-[54px] px-4 text-center text-[12px] text-red-700" colSpan={4}>
+                    {searchError}
+                  </td>
+                </tr>
+              )}
+              {!loading && !error && users.length === 0 && (
                 <tr>
                   <td
                     className="h-[100px] px-4 text-center text-[12px] text-[#827a74]"
                     colSpan={4}
                   >
-                    No users match your search.
+                    {searching ? "Searching users..." : "No users match your search."}
                   </td>
                 </tr>
               )}
@@ -253,6 +531,34 @@ export default function SystemUsersPage() {
           </table>
         </div>
       </main>
+      {inviteModalOpen && (
+        <InviteAdminModal
+          busyKey={assignmentBusyKey}
+          error={inviteError}
+          hospitals={hospitalOptions}
+          hospitalsError={hospitalsError}
+          hospitalsLoading={hospitalsLoading}
+          onAssignHospitalAdmin={(user, hospital) =>
+            void handleAssignHospitalAdmin(user, hospital)
+          }
+          onAssignSystemAdmin={(user) => void handleAssignSystemAdmin(user)}
+          onClose={() => {
+            if (assignmentBusyKey) return;
+            setInviteModalOpen(false);
+            setInviteError(null);
+            setInviteSuccess(null);
+          }}
+          onRetryHospitals={() => setHospitalReloadKey((key) => key + 1)}
+          onRetryUsers={() => {
+            setLoading(true);
+            setReloadKey((key) => key + 1);
+          }}
+          success={inviteSuccess}
+          users={usersData}
+          usersError={error}
+          usersLoading={loading}
+        />
+      )}
     </div>
   );
 }

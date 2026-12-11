@@ -109,3 +109,55 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
 export async function apiDelete<T>(path: string): Promise<T> {
   return apiRequest<T>(path, { method: "DELETE" });
 }
+
+export async function apiGetFile(
+  path: string,
+): Promise<{ blob: Blob; filename: string | null }> {
+  const baseUrl = API_BASE_URL.replace(/\/+$/, "");
+  let response: Response;
+
+  try {
+    response = await fetch(`${baseUrl}/api/v1${path}`, {
+      method: "GET",
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiClientError(
+      "Can't reach the server. Check your connection and try again.",
+      "network",
+    );
+  }
+
+  if (!response.ok) {
+    let responseBody: unknown;
+    try {
+      responseBody = await response.json();
+    } catch {
+      responseBody = null;
+    }
+
+    throw new ApiClientError(
+      getErrorMessage(responseBody, `Request failed (${response.status}).`),
+      getErrorKind(response.status),
+      response.status,
+      responseBody && typeof responseBody === "object" &&
+        "code" in responseBody && typeof responseBody.code === "string"
+        ? responseBody.code
+        : undefined,
+    );
+  }
+
+  try {
+    const blob = await response.blob();
+    const disposition = response.headers.get("content-disposition");
+    const filename =
+      disposition?.match(/filename="([^"]+)"/i)?.[1] ?? null;
+    return { blob, filename };
+  } catch {
+    throw new ApiClientError(
+      "The server returned an invalid file response.",
+      "server",
+      response.status,
+    );
+  }
+}
