@@ -54,6 +54,16 @@ describe("API client errors", () => {
         }),
       );
     });
+
+    it("sends optional DELETE bodies as JSON with included credentials", async () => {
+      const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
+      vi.stubGlobal("fetch", fetch);
+      await apiDelete("/patients/patient-1", { reason: "Duplicate" });
+      expect(fetch).toHaveBeenCalledWith(
+        "http://localhost:3001/api/v1/patients/patient-1",
+        expect.objectContaining({ method: "DELETE", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "Duplicate" }) }),
+      );
+    });
   });
 
   it("continues supporting responses without a code", async () => {
@@ -62,7 +72,7 @@ describe("API client errors", () => {
     )));
     const error = await apiGet("/test").catch((value: unknown) => value);
     expect(error).toBeInstanceOf(ApiClientError);
-    expect(error).toMatchObject({ message: "First, Second", kind: "validation", status: 400, code: undefined });
+    expect(error).toMatchObject({ message: "First, Second", kind: "validation", status: 400, code: undefined, validationMessages: ["First", "Second"] });
   });
 
   it("downloads a file with included credentials and returns the attachment filename", async () => {
