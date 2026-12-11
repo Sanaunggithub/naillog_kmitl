@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/features/audit/api/system-audit", () => ({
   listSystemAuditLogs: mocks.list,
   exportSystemAuditLogs: mocks.export,
-  SYSTEM_AUDIT_PAGE_SIZE: 20,
+  SYSTEM_AUDIT_PAGE_SIZE: 15,
 }));
 vi.mock("@/components/layouts/admin-sidebar", () => ({
   AdminSidebar: () => null,
@@ -103,7 +103,7 @@ describe("system audit log page", () => {
 
     expect(mocks.list).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ limit: 20 }),
+      expect.objectContaining({ limit: 15 }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
@@ -111,7 +111,7 @@ describe("system audit log page", () => {
       expect(mocks.list).toHaveBeenLastCalledWith(
         expect.objectContaining({
           cursor: "cursor-1",
-          limit: 20,
+          limit: 15,
           from: expect.any(String),
           to: expect.any(String),
         }),
@@ -125,7 +125,7 @@ describe("system audit log page", () => {
       expect(mocks.list).toHaveBeenLastCalledWith(
         expect.objectContaining({
           cursor: undefined,
-          limit: 20,
+          limit: 15,
           from: expect.any(String),
           to: expect.any(String),
         }),
