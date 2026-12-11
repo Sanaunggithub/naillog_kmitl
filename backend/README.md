@@ -359,6 +359,14 @@ the acceptance link to the server log for local development. SMTP credentials
 and transport configuration are never logged, and SMTP passwords are redacted
 from delivery error messages.
 
+Invitation emails include the original sender, hospital (when applicable),
+readable roles, optional personal message, acceptance button and plain link,
+and expiry in Asia/Bangkok time. Both text and HTML alternatives are sent; HTML
+escapes user-supplied values and preserves message line breaks (BR-15/16).
+SMTP delivery errors never include the invitation link or token. Console
+transport is development-only and deliberately logs the link, which contains
+the token; treat development logs as sensitive.
+
 Invitation links are handled by public, globally versioned routes:
 
 | Method | Endpoint | Purpose |

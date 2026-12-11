@@ -10,6 +10,8 @@ export class ApiClientError extends Error {
     message: string,
     readonly kind: ApiErrorKind,
     readonly status?: number,
+    readonly code?: string,
+    readonly validationMessages: string[] = [],
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -67,6 +69,14 @@ async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
       getErrorMessage(responseBody, `Request failed (${response.status}).`),
       getErrorKind(response.status),
       response.status,
+      responseBody && typeof responseBody === "object" &&
+        "code" in responseBody && typeof responseBody.code === "string"
+        ? responseBody.code
+        : undefined,
+      responseBody && typeof responseBody === "object" &&
+        "message" in responseBody && Array.isArray(responseBody.message)
+        ? responseBody.message.filter((message): message is string => typeof message === "string")
+        : [],
     );
   }
 
@@ -81,8 +91,8 @@ async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
   return responseBody as T;
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  return apiRequest<T>(path, { method: "GET" });
+export async function apiGet<T>(path: string, options?: { cache?: RequestCache }): Promise<T> {
+  return apiRequest<T>(path, { method: "GET", ...options });
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
@@ -109,4 +119,72 @@ export async function apiPostMultipart<T>(
     method: "POST",
     body,
   });
+}
+
+export async function apiPut<T>(path: string, body: unknown): Promise<T> {
+  return apiRequest<T>(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function apiDelete<T>(path: string, body?: unknown): Promise<T> {
+  return apiRequest<T>(path, body === undefined ? { method: "DELETE" } : {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function apiGetFile(
+  path: string,
+): Promise<{ blob: Blob; filename: string | null }> {
+  const baseUrl = API_BASE_URL.replace(/\/+$/, "");
+  let response: Response;
+
+  try {
+    response = await fetch(`${baseUrl}/api/v1${path}`, {
+      method: "GET",
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiClientError(
+      "Can't reach the server. Check your connection and try again.",
+      "network",
+    );
+  }
+
+  if (!response.ok) {
+    let responseBody: unknown;
+    try {
+      responseBody = await response.json();
+    } catch {
+      responseBody = null;
+    }
+
+    throw new ApiClientError(
+      getErrorMessage(responseBody, `Request failed (${response.status}).`),
+      getErrorKind(response.status),
+      response.status,
+      responseBody && typeof responseBody === "object" &&
+        "code" in responseBody && typeof responseBody.code === "string"
+        ? responseBody.code
+        : undefined,
+    );
+  }
+
+  try {
+    const blob = await response.blob();
+    const disposition = response.headers.get("content-disposition");
+    const filename =
+      disposition?.match(/filename="([^"]+)"/i)?.[1] ?? null;
+    return { blob, filename };
+  } catch {
+    throw new ApiClientError(
+      "The server returned an invalid file response.",
+      "server",
+      response.status,
+    );
+  }
 }

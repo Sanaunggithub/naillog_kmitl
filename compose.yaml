@@ -83,12 +83,21 @@ services:
         condition: service_started
     restart: unless-stopped
     volumes:
-      - backups:/backups
-    
+      # Backups go to a host folder (not a Docker volume) so they survive
+      # volume removal and can be inspected or copied elsewhere. Override with
+      # BACKUP_HOST_DIR, e.g. a path on an external drive. Contains
+      # unencrypted patient data: keep it out of git and cloud-synced folders.
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        # Build-time values; rebuild the frontend image after changing them.
+        NEXT_PUBLIC_TERMS_VERSION: ${NEXT_PUBLIC_TERMS_VERSION:-dev-draft}
+        NEXT_PUBLIC_TERMS_URL: ${NEXT_PUBLIC_TERMS_URL:-/terms}
+        NEXT_PUBLIC_PRIVACY_URL: ${NEXT_PUBLIC_PRIVACY_URL:-/privacy}
     ports:
       - "3000:3000"
     environment:
@@ -98,4 +107,3 @@ services:
 volumes:
   pgdata:
   minio_data:
-  backups:

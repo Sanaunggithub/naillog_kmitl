@@ -16,6 +16,13 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
+ARG NEXT_PUBLIC_TERMS_VERSION
+ARG NEXT_PUBLIC_TERMS_URL
+ARG NEXT_PUBLIC_PRIVACY_URL
+
+# Ensure public/ exists so the runner stage COPY never fails when the app has no static assets
+RUN mkdir -p public
+
 RUN npm run build
 
 
@@ -33,7 +40,7 @@ RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-# Copy public assets if the directory exists
+# Copy public assets (created empty in the builder stage if the app has none)
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 
 USER nextjs

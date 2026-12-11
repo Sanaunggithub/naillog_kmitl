@@ -1,24 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { InvitationInput, InvitationRole } from "@/features/invitations/api/invitations";
 
 type InviteUserModalProps = {
   open: boolean;
   hospitalName: string;
   onClose: () => void;
+  onSubmit: (input: InvitationInput) => void;
+  submitting: boolean;
+  error: string | null;
 };
 
 const ROLE_OPTIONS = [
   {
     name: "Hospital admin",
+    value: "hospital_admin",
     description: "Manages users, patients and records on the admin website.",
   },
   {
     name: "Doctor",
+    value: "doctor",
     description: "Captures and reviews photos and writes notes in the Naillog app.",
   },
   {
     name: "Hospital staff",
+    value: "hospital_staff",
     description: "Same patient and record rights as a doctor.",
   },
 ] as const;
@@ -27,25 +34,28 @@ export default function InviteUserModal({
   open,
   hospitalName,
   onClose,
+  onSubmit,
+  submitting,
+  error,
 }: InviteUserModalProps) {
   const [email, setEmail] = useState("");
-  const [selectedRoles, setSelectedRoles] = useState<string[]>(["Doctor"]);
+  const [selectedRoles, setSelectedRoles] = useState<InvitationRole[]>(["doctor"]);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     if (!open) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !submitting) onClose();
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, submitting]);
 
   if (!open) return null;
 
-  const toggleRole = (role: string) => {
+  const toggleRole = (role: InvitationRole) => {
     setSelectedRoles((current) =>
       current.includes(role)
         ? current.filter((item) => item !== role)
@@ -63,7 +73,7 @@ export default function InviteUserModal({
       <button
         aria-label="Close invite user dialog"
         className="absolute inset-0 cursor-default"
-        onClick={onClose}
+        onClick={submitting ? undefined : onClose}
         type="button"
       />
 
@@ -72,6 +82,7 @@ export default function InviteUserModal({
           aria-label="Close"
           className="absolute right-[14px] top-[14px] flex size-[27px] items-center justify-center rounded-full border border-[#e5dfdb] text-[17px] leading-none text-[#756d67] transition hover:bg-[#f7f4f1] hover:text-[#211b17] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
           onClick={onClose}
+          disabled={submitting}
           type="button"
         >
           <span aria-hidden="true" className="-mt-[2px]">×</span>
@@ -93,7 +104,11 @@ export default function InviteUserModal({
           className="mt-[16px]"
           onSubmit={(event) => {
             event.preventDefault();
-            onClose();
+            onSubmit({
+              email: email.trim(),
+              roles: selectedRoles,
+              ...(message.trim() ? { message: message.trim() } : {}),
+            });
           }}
         >
           <label
@@ -107,6 +122,7 @@ export default function InviteUserModal({
             className="h-[41px] w-full rounded-[9px] border border-[#e4dfdb] bg-white px-[12px] text-[12px] text-[#211b17] outline-none transition placeholder:text-[#aaa39d] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
             id="invite-email"
             name="email"
+            maxLength={254}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="name@example.com"
             required
@@ -120,7 +136,7 @@ export default function InviteUserModal({
             </legend>
             <div className="space-y-[7px]">
               {ROLE_OPTIONS.map((role) => {
-                const selected = selectedRoles.includes(role.name);
+                const selected = selectedRoles.includes(role.value);
 
                 return (
                   <label
@@ -134,7 +150,7 @@ export default function InviteUserModal({
                     <input
                       checked={selected}
                       className="mt-[2px] size-[17px] shrink-0 accent-[#c75100]"
-                      onChange={() => toggleRole(role.name)}
+                      onChange={() => toggleRole(role.value)}
                       type="checkbox"
                     />
                     <span>
@@ -161,25 +177,28 @@ export default function InviteUserModal({
             className="h-[74px] w-full resize-none rounded-[9px] border border-[#e4dfdb] bg-white px-[12px] py-[9px] text-[12px] text-[#211b17] outline-none transition placeholder:text-[#aaa39d] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
             id="invite-message"
             name="message"
+            maxLength={2000}
             onChange={(event) => setMessage(event.target.value)}
             placeholder="Add a short note to the invitation"
             value={message}
           />
 
+          {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
           <div className="mt-[29px] flex justify-end gap-[8px]">
             <button
               className="h-[39px] rounded-[10px] border border-[#e4dfdb] bg-white px-[16px] text-[11px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
               onClick={onClose}
+              disabled={submitting}
               type="button"
             >
               Cancel
             </button>
             <button
               className="h-[39px] rounded-[10px] border border-[#e4dfdb] bg-white px-[16px] text-[11px] font-semibold text-[#625b56] transition hover:border-[#c75100] hover:text-[#c75100] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100]"
-              disabled={selectedRoles.length === 0}
+              disabled={selectedRoles.length === 0 || submitting}
               type="submit"
             >
-              Send invitation
+              {submitting ? "Sending..." : "Send invitation"}
             </button>
           </div>
         </form>

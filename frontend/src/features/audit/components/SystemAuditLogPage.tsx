@@ -1,25 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminSidebar } from "@/components/layouts/admin-sidebar";
 import {
-  AdminSidebar,
-  type AdminNavItem,
-} from "@/components/layouts/admin-sidebar";
+  exportSystemAuditLogs,
+  listSystemAuditLogs,
+  SYSTEM_AUDIT_PAGE_SIZE,
+  type SystemAuditFilters,
+  type SystemAuditLog,
+} from "@/features/audit/api/system-audit";
 import {
-  SYSTEM_AUDIT_EVENTS,
-} from "@/features/audit/data/system-audit-events";
-
-const NAV_ITEMS: AdminNavItem[] = [
-  { label: "Hospitals", href: "/system-admin/hospitals", icon: "hospitals" },
-  {
-    label: "Users & admin roles",
-    href: "/system-admin/users",
-    icon: "roles",
-  },
-  { label: "Invitations", href: "/system-admin/invitations", icon: "mail" },
-  { label: "Backups", href: "/system-admin/backups", icon: "backups" },
-  { label: "Audit log", href: "/system-admin/audit-log", icon: "audit" },
-];
+  ACTION_LABELS,
+  describeActor,
+  describeDetails,
+  describeTarget,
+  formatAuditTime,
+} from "@/features/audit/system-audit-describe";
+import { ApiClientError } from "@/lib/api-client";
 
 const CATEGORIES = [
   "All",
@@ -27,6 +24,7 @@ const CATEGORIES = [
   "Invitations",
   "Hospitals",
   "Backups",
+  "Records & access",
 ] as const;
 
 type AuditFilter = (typeof CATEGORIES)[number];
@@ -65,82 +63,161 @@ function ExportIcon() {
   );
 }
 
+function getCategory(event: SystemAuditLog): AuditFilter {
+  if (event.itemType === "invitation") return "Invitations";
+  if (event.itemType === "hospital") return "Hospitals";
+  if (event.itemType === "backup") return "Backups";
+  if (["user", "authentication", "session"].includes(event.itemType)) {
+    return "Users & roles";
+  }
+  return "Records & access";
+}
+
 function actionBadgeColor(action: string) {
-  if (action.includes("Invitation accepted") || action.includes("created")) {
+  if (["CREATED", "RESTORED", "INVITATION_ACCEPTED"].includes(action)) {
     return "bg-[#e3f4e4] text-[#278044]";
   }
-  if (action.includes("revoked") || action.includes("removed")) {
+  if (["SOFT_DELETED", "ROLE_REMOVED", "INVITATION_REVOKED", "LOGIN_FAILED"].includes(action)) {
     return "bg-[#ffe8e6] text-[#c4342b]";
   }
-  if (action.includes("Role")) return "bg-[#e5f0ff] text-[#3475c5]";
-  if (action.includes("Backup")) return "bg-[#ffe8e6] text-[#c4342b]";
+  if (["ROLE_ADDED", "INVITATION_SENT", "INVITATION_RESENT"].includes(action)) {
+    return "bg-[#e5f0ff] text-[#3475c5]";
+  }
+  if (action === "BACKUP_STARTED") return "bg-[#f1ede9] text-[#625b56]";
   return "bg-[#fbebe2] text-[#c75100]";
 }
 
-function exportCsv(
-  events: typeof SYSTEM_AUDIT_EVENTS,
-) {
-  const columns = ["When", "User", "Role", "Action", "Item", "Change"];
-  const rows = events.map((event) => [
-    event.timestamp,
-    event.user,
-    event.role,
-    event.action,
-    event.item,
-    event.change,
-  ]);
-  const csv = [columns, ...rows]
-    .map((row) =>
-      row.map((value) => `"${value.replaceAll('"', '""')}"`).join(","),
-    )
-    .join("\r\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = "naillog-system-audit-log.csv";
-  link.click();
-  URL.revokeObjectURL(url);
+function getDateFilters(dateRange: string): Pick<SystemAuditFilters, "from" | "to"> {
+  if (dateRange === "All time") return {};
+  const days = Number.parseInt(dateRange.match(/\d+/)?.[0] ?? "30", 10);
+  const to = new Date();
+  const from = new Date(to);
+  from.setDate(from.getDate() - days);
+  return { from: from.toISOString(), to: to.toISOString() };
 }
 
 export default function SystemAuditLogPage() {
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<AuditFilter>("All");
   const [dateRange, setDateRange] = useState("Last 30 days");
+  const [auditLogs, setAuditLogs] = useState<SystemAuditLog[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [pageCursors, setPageCursors] = useState<(string | null)[]>([null]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const dateFilters = useMemo(() => getDateFilters(dateRange), [dateRange]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setListError(null);
+    setAuditLogs([]);
+    setNextCursor(null);
+
+    listSystemAuditLogs({
+      ...dateFilters,
+      cursor: pageCursors[pageIndex] ?? undefined,
+      limit: SYSTEM_AUDIT_PAGE_SIZE,
+    })
+      .then((result) => {
+        if (!active) return;
+        setAuditLogs(result.items);
+        setNextCursor(result.nextCursor);
+      })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        setListError(
+          loadError instanceof ApiClientError
+            ? loadError.message
+            : "Couldn't load audit events. Please try again.",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dateFilters, pageCursors, pageIndex, retryKey]);
+
+  const goToNextPage = useCallback(() => {
+    if (!nextCursor || loading) return;
+    setPageCursors((current) => [
+      ...current.slice(0, pageIndex + 1),
+      nextCursor,
+    ]);
+    setPageIndex((current) => current + 1);
+  }, [loading, nextCursor, pageIndex]);
+
+  const goToPreviousPage = useCallback(() => {
+    if (pageIndex === 0 || loading) return;
+    setPageIndex((current) => current - 1);
+  }, [loading, pageIndex]);
+
+  async function exportCsv() {
+    setExporting(true);
+    setExportError(null);
+    setExportNotice(null);
+    try {
+      const file = await exportSystemAuditLogs(dateFilters);
+      const url = URL.createObjectURL(file.blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.filename ?? "naillog-system-audit-log.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setExportNotice(
+        query.trim() || activeFilter !== "All"
+          ? "CSV export uses the selected date range; search and category filters only affect the visible list."
+          : "CSV export downloaded.",
+      );
+    } catch (exportFailure) {
+      setExportError(
+        exportFailure instanceof ApiClientError
+          ? exportFailure.message
+          : "Couldn't export the audit log. Please try again.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const events = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
 
-    return SYSTEM_AUDIT_EVENTS.filter((event) => {
+    return auditLogs.filter((event) => {
+      const actor = describeActor(event);
       const matchesQuery =
         normalizedQuery.length === 0 ||
         [
-          event.timestamp,
-          event.user,
-          event.role,
-          event.action,
-          event.item,
-          event.change,
+          formatAuditTime(event.occurredAt),
+          actor.name,
+          actor.context,
+          ACTION_LABELS[event.action] ?? event.action,
+          describeTarget(event),
+          describeDetails(event),
         ]
           .join(" ")
           .toLowerCase()
           .includes(normalizedQuery);
       const matchesFilter =
-        activeFilter === "All" || event.category === activeFilter;
+        activeFilter === "All" || getCategory(event) === activeFilter;
 
       return matchesQuery && matchesFilter;
     });
-  }, [activeFilter, query]);
+  }, [activeFilter, auditLogs, query]);
 
   return (
     <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-      <AdminSidebar
-        activeHref="/system-admin/audit-log"
-        navItems={NAV_ITEMS}
-        sectionLabel="System admin"
-        workspaceName="Naillog platform"
-      />
+      <AdminSidebar />
 
       <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4 max-md:pt-5">
         <header className="flex items-start justify-between gap-5">
@@ -154,13 +231,25 @@ export default function SystemAuditLogPage() {
           </div>
           <button
             className="inline-flex h-[37px] shrink-0 items-center gap-[8px] rounded-[10px] border border-[#e4dfdb] bg-white px-[13px] text-[11px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-            onClick={() => exportCsv(events)}
+            disabled={exporting}
+            onClick={() => void exportCsv()}
             type="button"
           >
             <ExportIcon />
-            Export CSV
+            {exporting ? "Exporting..." : "Export CSV"}
           </button>
         </header>
+
+        {exportError && (
+          <p className="mt-[12px] text-[12px] text-red-700" role="alert">
+            {exportError}
+          </p>
+        )}
+        {exportNotice && (
+          <p className="mt-[12px] text-[12px] text-[#357342]" role="status">
+            {exportNotice}
+          </p>
+        )}
 
         <section
           aria-label="Filter audit events"
@@ -207,7 +296,12 @@ export default function SystemAuditLogPage() {
             <span className="sr-only">Date range</span>
             <select
               className="h-[30px] cursor-pointer rounded-[9px] border border-[#e4dfdb] bg-white px-[10px] text-[10px] font-semibold text-[#38322e] outline-none focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
-              onChange={(event) => setDateRange(event.target.value)}
+              disabled={loading}
+              onChange={(event) => {
+                setDateRange(event.target.value);
+                setPageCursors([null]);
+                setPageIndex(0);
+              }}
               value={dateRange}
             >
               <option>Last 7 days</option>
@@ -218,50 +312,80 @@ export default function SystemAuditLogPage() {
           </label>
         </section>
 
+        <p className="mt-[8px] text-[9px] text-[#827a74]">
+          Showing up to {SYSTEM_AUDIT_PAGE_SIZE} events per page. Search and category filters apply to this page; CSV export includes all events in the selected date range.
+        </p>
+
         <div className="mt-[13px] overflow-x-auto rounded-[13px] border border-[#e5dfdb] bg-white">
           <table className="w-full min-w-[900px] border-collapse text-left">
             <thead>
               <tr className="h-[35px] border-b border-[#e5dfdb] text-[9px] font-semibold uppercase tracking-[0.08em] text-[#756d67]">
-                <th className="w-[14%] px-[13px]">When</th>
-                <th className="w-[15%] px-[13px]">User</th>
-                <th className="w-[16%] px-[13px]">Action</th>
-                <th className="w-[24%] px-[13px]">Item</th>
-                <th className="w-[31%] px-[13px]">Change</th>
+                <th className="w-[13%] px-[13px]">Time</th>
+                <th className="w-[18%] px-[13px]">User</th>
+                <th className="w-[13%] px-[13px]">Action</th>
+                <th className="w-[20%] px-[13px]">Target</th>
+                <th className="w-[36%] px-[13px]">Details</th>
               </tr>
             </thead>
             <tbody>
-              {events.map((event) => (
-                <tr
-                  className="min-h-[51px] border-b border-[#e5dfdb] last:border-b-0"
-                  key={event.id}
-                >
-                  <td className="px-[13px] py-[9px] text-[10px] text-[#827a74]">
-                    {event.timestamp}
-                  </td>
-                  <td className="px-[13px] py-[9px]">
-                    <p className="text-[10px] font-semibold leading-[1.3] text-[#211b17]">
-                      {event.user}
-                    </p>
-                    <p className="mt-[2px] text-[9px] leading-[1.3] text-[#827a74]">
-                      {event.role}
-                    </p>
-                  </td>
-                  <td className="px-[13px] py-[9px]">
-                    <span
-                      className={`inline-block rounded-full px-[8px] py-[3px] text-[9px] font-semibold ${actionBadgeColor(event.action)}`}
-                    >
-                      {event.action}
-                    </span>
-                  </td>
-                  <td className="px-[13px] py-[9px] text-[10px] leading-[1.35] text-[#211b17]">
-                    {event.item}
-                  </td>
-                  <td className="px-[13px] py-[9px] text-[10px] leading-[1.4] text-[#756d67]">
-                    {event.change}
+              {loading && (
+                <tr>
+                  <td className="h-[100px] px-4 text-center text-[12px] text-[#827a74]" colSpan={5}>
+                    Loading audit events...
                   </td>
                 </tr>
-              ))}
-              {events.length === 0 && (
+              )}
+              {events.map((event) => {
+                const actor = describeActor(event);
+
+                return (
+                  <tr
+                    className="min-h-[51px] border-b border-[#e5dfdb] last:border-b-0"
+                    key={event.id}
+                  >
+                    <td className="whitespace-nowrap px-[13px] py-[9px] text-[10px] text-[#827a74]">
+                      {formatAuditTime(event.occurredAt)}
+                    </td>
+                    <td className="px-[13px] py-[9px]">
+                      <p className="text-[10px] font-semibold leading-[1.3] text-[#211b17]">
+                        {actor.name}
+                      </p>
+                      <p className="mt-[2px] text-[9px] leading-[1.3] text-[#827a74]">
+                        {actor.context}
+                      </p>
+                    </td>
+                    <td className="px-[13px] py-[9px]">
+                      <span
+                        className={`inline-block whitespace-nowrap rounded-full px-[8px] py-[3px] text-[9px] font-semibold ${actionBadgeColor(event.action)}`}
+                      >
+                        {ACTION_LABELS[event.action] ?? event.action}
+                      </span>
+                    </td>
+                    <td className="px-[13px] py-[9px] text-[10px] leading-[1.35] text-[#211b17]">
+                      {describeTarget(event)}
+                    </td>
+                    <td className="max-w-[450px] break-words px-[13px] py-[9px] text-[10px] leading-[1.4] text-[#4f4843]">
+                      {describeDetails(event)}
+                    </td>
+                  </tr>
+                );
+              })}
+              {listError && (
+                <tr>
+                  <td className="h-[70px] px-4 text-center text-[12px] text-red-700" colSpan={5}>
+                    <p role="alert">{listError}</p>
+                    <button
+                      className="mt-[6px] rounded-[8px] border border-[#e4dfdb] px-[10px] py-[5px] font-semibold text-[#211b17]"
+                      disabled={loading}
+                      onClick={() => setRetryKey((key) => key + 1)}
+                      type="button"
+                    >
+                      Retry
+                    </button>
+                  </td>
+                </tr>
+              )}
+              {!loading && !listError && events.length === 0 && (
                 <tr>
                   <td
                     className="h-[100px] px-4 text-center text-[12px] text-[#827a74]"
@@ -274,6 +398,30 @@ export default function SystemAuditLogPage() {
             </tbody>
           </table>
         </div>
+        <nav
+          aria-label="Audit log pagination"
+          className="mt-[12px] flex items-center justify-end gap-[10px]"
+        >
+          <button
+            className="h-[34px] rounded-[9px] border border-[#e4dfdb] bg-white px-[14px] text-[10px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={loading || pageIndex === 0}
+            onClick={goToPreviousPage}
+            type="button"
+          >
+            Previous
+          </button>
+          <span aria-live="polite" className="text-[10px] text-[#756d67]">
+            Page {pageIndex + 1}
+          </span>
+          <button
+            className="h-[34px] rounded-[9px] border border-[#e4dfdb] bg-white px-[14px] text-[10px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={loading || !nextCursor}
+            onClick={goToNextPage}
+            type="button"
+          >
+            Next
+          </button>
+        </nav>
       </main>
     </div>
   );

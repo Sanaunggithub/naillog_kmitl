@@ -1,11 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer';
+import type { AuthRole } from '../auth/auth.types';
 
 export interface InvitationEmail {
   email: string;
   invitationLink: string;
+  senderName: string;
   hospitalName: string | null;
+  roles: AuthRole[];
   message: string | null;
   expiresAt: Date;
 }
@@ -75,23 +78,41 @@ export class EmailService {
 
   async sendInvitation(input: InvitationEmail): Promise<void> {
     const subject = 'You are invited to Naillog';
+    const roles = input.roles
+      .map((role) => INVITATION_ROLE_LABELS[role])
+      .join(', ');
+    const expiry = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Bangkok',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(input.expiresAt);
+    const destination = input.hospitalName
+      ? `${input.hospitalName} on Naillog`
+      : 'Naillog';
     const text = [
-      'You have been invited to join Naillog.',
-      input.hospitalName ? `Hospital: ${input.hospitalName}` : '',
-      input.message ? `Message: ${input.message}` : '',
+      `${input.senderName} invited you to join ${destination}`,
+      `Roles: ${roles}`,
+      input.message ? `Personal message:\n"${input.message}"` : '',
       `Accept your invitation: ${input.invitationLink}`,
-      `This link expires on ${input.expiresAt.toISOString()}.`,
+      `Expires: ${expiry} (Bangkok time)`,
+      'If you did not expect this invitation, ignore this email.',
     ]
       .filter(Boolean)
       .join('\n\n');
     const html = [
-      '<p>You have been invited to join Naillog.</p>',
-      input.hospitalName
-        ? `<p>Hospital: ${escapeHtml(input.hospitalName)}</p>`
+      `<p>${escapeHtml(input.senderName)} invited you to join ${escapeHtml(destination)}</p>`,
+      `<p>Roles: ${escapeHtml(roles)}</p>`,
+      input.message
+        ? `<p>Personal message:<br>&ldquo;${escapeHtml(input.message).replace(/\r\n|\r|\n/g, '<br>')}&rdquo;</p>`
         : '',
-      input.message ? `<p>${escapeHtml(input.message)}</p>` : '',
-      `<p><a href="${escapeHtml(input.invitationLink)}">Accept your invitation</a></p>`,
-      `<p>This link expires on ${input.expiresAt.toISOString()}.</p>`,
+      `<p><a href="${escapeHtml(input.invitationLink)}" style="display:inline-block;padding:12px 20px;background:#d94b00;color:#ffffff;text-decoration:none;border-radius:6px">Accept invitation</a></p>`,
+      `<p>Or use this link: <a href="${escapeHtml(input.invitationLink)}">${escapeHtml(input.invitationLink)}</a></p>`,
+      `<p>Expires: ${escapeHtml(expiry)} (Bangkok time)</p>`,
+      '<p>If you did not expect this invitation, ignore this email.</p>',
     ]
       .filter(Boolean)
       .join('\n');
@@ -229,6 +250,13 @@ export class EmailService {
     }
   }
 }
+
+const INVITATION_ROLE_LABELS: Record<AuthRole, string> = {
+  doctor: 'Doctor',
+  hospital_staff: 'Hospital staff',
+  hospital_admin: 'Hospital admin',
+  system_admin: 'System administrator',
+};
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
