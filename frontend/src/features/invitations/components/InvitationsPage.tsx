@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AdminSidebar, type AdminNavItem } from "@/components/layouts/admin-sidebar";
+import { AdminSidebar } from "@/components/layouts/admin-sidebar";
 import InviteUserModal from "@/features/staff/components/InviteUserModal";
 import {
   listInvitations,
@@ -14,14 +14,6 @@ import {
 } from "@/features/invitations/api/invitations";
 import { ApiClientError } from "@/lib/api-client";
 
-const NAV_ITEMS: AdminNavItem[] = [
-  { label: "Users", href: "/hospital-admin/users", icon: "users" },
-  { label: "Invitations", href: "/hospital-admin/invitations", icon: "mail" },
-  { label: "Patients", href: "/hospital-admin/patients", icon: "patients" },
-  { label: "Hospital settings", href: "/hospital-admin/settings", icon: "settings" },
-  { label: "Audit log", href: "/hospital-admin/audit-log", icon: "audit" },
-];
-
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -30,13 +22,9 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
 
 export default function InvitationsPage({
   hospitalName,
-  profileName,
-  profileInitials,
   initiallyOpen = false,
 }: {
   hospitalName: string;
-  profileName: string;
-  profileInitials: string;
   initiallyOpen?: boolean;
 }) {
   const router = useRouter();
@@ -120,17 +108,7 @@ export default function InvitationsPage({
 
   return (
     <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-      <AdminSidebar
-        activeHref="/hospital-admin/invitations"
-        footerLinkHref="/doctor"
-        footerLinkLabel="Open Naillog app as Doctor"
-        navItems={NAV_ITEMS}
-        profileInitials={profileInitials}
-        profileName={profileName}
-        sectionLabel="Hospital admin"
-        workspaceAction="Switch hospital"
-        workspaceName={hospitalName}
-      />
+      <AdminSidebar />
       <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[23px] max-md:px-4">
         <header className="flex items-start justify-between gap-5">
           <div>

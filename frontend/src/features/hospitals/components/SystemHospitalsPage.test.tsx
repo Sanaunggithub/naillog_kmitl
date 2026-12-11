@@ -1,6 +1,7 @@
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SystemHospitalsPage from "./SystemHospitalsPage";
+vi.mock("@/components/layouts/admin-sidebar", () => ({ AdminSidebar: () => null }));
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),

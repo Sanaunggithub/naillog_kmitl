@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "@/lib/api-client";
 import SystemInvitationsPage from "./SystemInvitationsPage";
+vi.mock("@/components/layouts/admin-sidebar", () => ({ AdminSidebar: () => null }));
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),

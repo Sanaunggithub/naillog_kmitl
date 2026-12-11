@@ -1,10 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  AdminSidebar,
-  type AdminNavItem,
-} from "@/components/layouts/admin-sidebar";
+import { AdminSidebar } from "@/components/layouts/admin-sidebar";
 import {
   assignHospitalAdmin,
   assignSystemAdmin,
@@ -17,18 +14,6 @@ import {
 } from "@/features/hospitals/api/hospitals";
 import { ApiClientError } from "@/lib/api-client";
 import InviteAdminModal from "@/features/staff/components/InviteAdminModal";
-
-const NAV_ITEMS: AdminNavItem[] = [
-  { label: "Hospitals", href: "/system-admin/hospitals", icon: "hospitals" },
-  {
-    label: "Users & admin roles",
-    href: "/system-admin/users",
-    icon: "roles",
-  },
-  { label: "Invitations", href: "/system-admin/invitations", icon: "mail" },
-  { label: "Backups", href: "/system-admin/backups", icon: "backups" },
-  { label: "Audit log", href: "/system-admin/audit-log", icon: "audit" },
-];
 
 const FILTERS = [
   "All",
@@ -333,12 +318,7 @@ export default function SystemUsersPage() {
 
   return (
     <div className="flex min-h-screen bg-[#faf8f5] max-md:flex-col">
-      <AdminSidebar
-        activeHref="/system-admin/users"
-        navItems={NAV_ITEMS}
-        sectionLabel="System admin"
-        workspaceName="Naillog platform"
-      />
+      <AdminSidebar />
 
       <main className="min-w-0 flex-1 px-[26px] pb-10 pt-[27px] max-md:px-4 max-md:pt-5">
         <header className="flex items-start justify-between gap-5">

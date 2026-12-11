@@ -83,7 +83,7 @@ function isAuthMeResponse(value: unknown): value is AuthMeResponse {
 }
 
 export async function getMe(): Promise<AuthMeResponse> {
-  const response = await apiGet<unknown>("/auth/me");
+  const response = await apiGet<unknown>("/auth/me", { cache: "no-store" });
 
   if (!isAuthMeResponse(response)) {
     throw new ApiClientError(
