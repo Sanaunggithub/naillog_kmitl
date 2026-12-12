@@ -18,6 +18,8 @@ import { AuditAction, AuditItemType } from '../audit/audit.constants';
 import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import { ConsentService } from '../consent/consent.service';
+import { applyPhotoEdits } from '../media/image-processing';
+import { photoExtension, photoFileName } from '../media/photo-file-name';
 import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PatientReportQueryDto } from './dto/patient-report-query.dto';
@@ -1093,14 +1095,21 @@ export class PatientReportsService {
       if (size === null) throw new NotFoundException('Photo object not found');
       totalBytes += size;
       if (totalBytes > this.zipMaxBytes) throw reportTooLarge();
-      const timestamp = formatBangkokFilenameDate(photo.takenAt);
       const extension = photoExtension(
         photo.contentType,
         photo.originalFileKey,
       );
       files.push({
         objectKey: photo.originalFileKey,
-        archiveName: `${safeFilePart(photo.area)}-d${photo.digit}-${safeFilePart(photo.mode)}-${timestamp}-${photo.id.slice(0, 8)}.${extension}`,
+        archiveName: photoFileName({
+          id: photo.id,
+          patientHn: patient.patientHn,
+          area: photo.area,
+          digit: photo.digit,
+          mode: photo.mode,
+          takenAt: photo.takenAt,
+          extension,
+        }),
         area: photo.area,
         digit: photo.digit,
         mode: photo.mode,
@@ -1227,37 +1236,37 @@ export class PatientReportsService {
     cropSettings: unknown;
     rotationDegrees: number;
   }): Promise<Buffer | null> {
-    const keys = [
-      photo.originalFileKey,
-      photo.displayFileKey,
-      photo.thumbnailFileKey,
+    // The display copy (and, when it exists, the thumbnail) already has the
+    // saved crop and rotation; the original needs them applied here.
+    const sources = [
+      ...(photo.displayFileKey
+        ? [{ key: photo.displayFileKey, edited: true }]
+        : []),
+      { key: photo.originalFileKey, edited: false },
+      ...(photo.thumbnailFileKey
+        ? [
+            {
+              key: photo.thumbnailFileKey,
+              edited: Boolean(photo.displayFileKey),
+            },
+          ]
+        : []),
     ].filter(
-      (key, index, all): key is string => !!key && all.indexOf(key) === index,
+      (source, index, all) =>
+        all.findIndex(({ key }) => key === source.key) === index,
     );
-    for (const key of keys) {
-      const object = await this.storage.getObject(key);
+    for (const source of sources) {
+      const object = await this.storage.getObject(source.key);
       if (!object) continue;
       try {
-        let transformed = await sharp(object).rotate().toBuffer();
-        if (photo.rotationDegrees !== 0) {
-          transformed = await sharp(transformed)
-            .rotate(photo.rotationDegrees)
-            .toBuffer();
-        }
-        const crop = readCropSettings(photo.cropSettings);
-        if (photo.cropSettings !== null && photo.cropSettings !== undefined) {
-          if (!crop) continue;
-          const metadata = await sharp(transformed).metadata();
-          if (
-            !metadata.width ||
-            !metadata.height ||
-            crop.left + crop.width > metadata.width ||
-            crop.top + crop.height > metadata.height
-          ) {
-            continue;
-          }
-          transformed = await sharp(transformed).extract(crop).toBuffer();
-        }
+        const transformed = source.edited
+          ? await sharp(object).rotate().toBuffer()
+          : await applyPhotoEdits(
+              object,
+              photo.rotationDegrees,
+              photo.cropSettings,
+            );
+        if (!transformed) continue;
         return await sharp(transformed)
           .resize({
             width: this.imageMaxPixels,
@@ -1297,49 +1306,6 @@ function reportTooLarge(): UnprocessableEntityException {
     code: 'REPORT_TOO_LARGE',
     message: 'Narrow the selection to generate this export.',
   });
-}
-
-function safeFilePart(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '') || 'unknown'
-  );
-}
-
-function photoExtension(contentType: string | null, objectKey: string): string {
-  const knownExtensions: Record<string, string> = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/heic': 'heic',
-    'image/heif': 'heif',
-  };
-  if (contentType && knownExtensions[contentType.toLowerCase()]) {
-    return knownExtensions[contentType.toLowerCase()];
-  }
-  const extension = objectKey.split('.').at(-1)?.toLowerCase();
-  return extension && /^(jpe?g|png|webp|heic|heif)$/.test(extension)
-    ? extension
-    : 'bin';
-}
-
-function formatBangkokFilenameDate(date: Date): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}${part('month')}${part('day')}-${part('hour')}${part('minute')}${part('second')}`;
 }
 
 function csvCell(value: string): string {
@@ -1696,41 +1662,6 @@ function groupBy<T>(
     groups.set(key, group);
   }
   return groups;
-}
-
-function readCropSettings(
-  value: unknown,
-): { left: number; top: number; width: number; height: number } | null {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    Array.isArray(value) ||
-    !('x' in value) ||
-    !('y' in value) ||
-    !('width' in value) ||
-    !('height' in value)
-  ) {
-    return null;
-  }
-  const { x, y, width, height } = value;
-  if (
-    ![x, y, width, height].every(
-      (coordinate) =>
-        typeof coordinate === 'number' && Number.isSafeInteger(coordinate),
-    ) ||
-    (x as number) < 0 ||
-    (y as number) < 0 ||
-    (width as number) < 1 ||
-    (height as number) < 1
-  ) {
-    return null;
-  }
-  return {
-    left: x as number,
-    top: y as number,
-    width: width as number,
-    height: height as number,
-  };
 }
 
 function formatPhotoArea(area: string, language: ReportLanguage): string {

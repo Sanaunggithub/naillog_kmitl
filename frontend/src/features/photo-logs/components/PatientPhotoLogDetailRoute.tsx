@@ -7,12 +7,16 @@ import { getPatient } from "@/features/patients/api/patients";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { ApiClientError } from "@/lib/api-client";
 import {
+  createPhotoLogNote,
+  deletePhotoLogNote,
   getPatientPhotoGallery,
   getPhotoLog,
   type PhotoLogApiArea,
+  updatePhotoLogNote,
 } from "@/features/photo-logs/api/photo-logs";
 import PatientPhotoLogDetailPage, {
   type PatientPhotoLogDetailView,
+  type PatientPhotoLogNoteView,
   type PatientPhotoLogPhotoView,
 } from "@/features/photo-logs/components/PatientPhotoLogDetailPage";
 import { toClinicalPatient } from "@/features/photo-logs/data/clinical-patient";
@@ -77,21 +81,55 @@ function toDetailView(
       .join(" "),
     clinicalPhotoCount: detail.clinicalPhotoCount,
     dermoscopePhotoCount: detail.dermoscopePhotoCount,
-    notes: detail.notes.map((note) => ({
-      id: note.id,
-      author: [
-        note.author.title?.trim(),
-        note.author.firstName,
-        note.author.lastName,
-      ]
-        .filter(Boolean)
-        .join(" "),
-      initials: initials(note.author.firstName, note.author.lastName),
-      role: formatRole(note.role),
-      time: formatDateTime(note.createdAt).time,
-      text: note.text,
-    })),
+    notes: toNoteViews(detail.notes),
   };
+}
+
+function toNoteViews(
+  notes: Awaited<ReturnType<typeof getPhotoLog>>["notes"],
+): PatientPhotoLogNoteView[] {
+  return notes.map((note) => ({
+    id: note.id,
+    author: fullName(note.author),
+    initials: initials(note.author.firstName, note.author.lastName),
+    role: formatRole(note.role),
+    time: formatDateTime(note.createdAt).time,
+    text: note.text,
+    edited:
+      note.editedAt && note.editedBy
+        ? `Edited ${formatDateTime(note.editedAt).time} by ${fullName(note.editedBy)}`
+        : null,
+  }));
+}
+
+function fullName(person: {
+  title?: string | null;
+  firstName: string;
+  lastName: string;
+}) {
+  return [person.title?.trim(), person.firstName, person.lastName]
+    .filter(Boolean)
+    .join(" ");
+}
+
+async function reloadNotes(logId: string) {
+  return toNoteViews((await getPhotoLog(logId)).notes);
+}
+
+/** Saves the note, then reloads the log so notes show the server's author and time. */
+async function addNote(logId: string, text: string) {
+  await createPhotoLogNote(logId, text);
+  return reloadNotes(logId);
+}
+
+async function editNote(logId: string, noteId: string, text: string) {
+  await updatePhotoLogNote(noteId, text);
+  return reloadNotes(logId);
+}
+
+async function deleteNote(logId: string, noteId: string, reason?: string) {
+  await deletePhotoLogNote(noteId, reason);
+  return reloadNotes(logId);
 }
 
 function toLogPhotos(
@@ -209,6 +247,9 @@ export default function PatientPhotoLogDetailRoute({
       initialMode={getPhotoLogMode(initialMode)}
       key={log.id}
       log={log}
+      onAddNote={(text) => addNote(log.id, text)}
+      onDeleteNote={(noteId, reason) => deleteNote(log.id, noteId, reason)}
+      onEditNote={(noteId, text) => editNote(log.id, noteId, text)}
       patient={patient}
       photos={photos}
     />

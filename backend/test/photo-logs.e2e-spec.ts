@@ -34,7 +34,9 @@ type UploadOptions = {
 type PhotoResponse = {
   id: string;
   photoLogId: string;
+  fileName: string;
   originalUrl: string;
+  displayUrl: string;
   thumbnailUrl: string | null;
 };
 
@@ -420,6 +422,16 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
       }).expect(201),
     );
     expect(doctorPhoto.originalUrl).toContain('/presigned/');
+    // Readable name: HN_Area-Digit_Mode_Bangkok time_id (storage keys stay ID-based).
+    expect(doctorPhoto.fileName).toMatch(
+      /^[A-Za-z0-9-]+_(LH|RH|LF|RF)-D[1-5]_(Clinical|Dermoscope)_\d{8}-\d{6}_[a-f0-9]{8}\.png$/,
+    );
+    expect(
+      doctorPhoto.fileName.endsWith(`_${doctorPhoto.id.slice(0, 8)}.png`),
+    ).toBe(true);
+    expect(doctorPhoto.originalUrl).toContain(
+      `filename=${encodeURIComponent(doctorPhoto.fileName)}`,
+    );
     expect(new URL(doctorPhoto.originalUrl).host).toBe('object-storage.test');
     const photoRow = await prisma.photo.findUniqueOrThrow({
       where: { id: doctorPhoto.id },
@@ -446,6 +458,15 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
     const thumbnailMetadata = await sharp(thumbnail).metadata();
     expect(thumbnailMetadata.width).toBeLessThanOrEqual(400);
     expect(thumbnailMetadata.height).toBeLessThanOrEqual(400);
+    // The saved rotation and pixel crop produce a separate display copy.
+    expect(photoRow.displayFileKey).toMatch(/\/display\.png$/);
+    expect(doctorPhoto.displayUrl).toContain('/presigned/');
+    const display = storage.objects.get(photoRow.displayFileKey!);
+    expect(display).toBeDefined();
+    expect(await sharp(display).metadata()).toMatchObject({
+      width: 20,
+      height: 18,
+    });
 
     const staffBrowser = await login(staff);
     trackPhoto(
@@ -463,6 +484,77 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
       .get(`${API}/photo-logs/${doctorPhoto.photoLogId}`)
       .expect(200);
     await adminBrowser.get(`${API}/patients/${patientId}/photos`).expect(200);
+  });
+
+  it('stores the clinical editor crop as a display copy and keeps the original (FR-SAVE)', async () => {
+    const doctorBrowser = await login(doctor);
+    const photo = trackPhoto(
+      await upload(doctorBrowser, patientId, {
+        cropSettings: {
+          version: 1,
+          rotation: 0,
+          crop: { x: 0.25, y: 0, width: 0.5, height: 0.5 },
+          aspectRatio: 'free',
+        },
+        rotationDegrees: '0',
+      }).expect(201),
+    );
+    const row = await prisma.photo.findUniqueOrThrow({
+      where: { id: photo.id },
+    });
+    expect(storage.objects.get(row.originalFileKey)).toEqual(image);
+    expect(row.displayFileKey).toMatch(/\/display\.png$/);
+    const display = storage.objects.get(row.displayFileKey!);
+    expect(await sharp(display).metadata()).toMatchObject({
+      width: 16,
+      height: 12,
+    });
+    const thumbnail = storage.objects.get(row.thumbnailFileKey!);
+    expect(await sharp(thumbnail).metadata()).toMatchObject({
+      width: 16,
+      height: 12,
+    });
+
+    // Gallery and log details show the edited copy.
+    const gallery = body<{
+      groups: { photos: { id: string; displayUrl: string }[] }[];
+    }>(
+      await doctorBrowser
+        .get(`${API}/patients/${patientId}/photos`)
+        .expect(200),
+    );
+    const galleryPhoto = gallery.groups
+      .flatMap((group) => group.photos)
+      .find((item) => item.id === photo.id);
+    expect(galleryPhoto?.displayUrl).toContain(
+      encodeURIComponent(row.displayFileKey!),
+    );
+
+    // Changing the crop later re-renders from the original and drops old files.
+    await doctorBrowser
+      .patch(`${API}/photos/${photo.id}`)
+      .send({ rotationDegrees: 90 })
+      .expect(200);
+    const rotated = await prisma.photo.findUniqueOrThrow({
+      where: { id: photo.id },
+    });
+    expect(rotated.displayFileKey).not.toBe(row.displayFileKey);
+    expect(storage.objects.has(row.displayFileKey!)).toBe(false);
+    expect(
+      await sharp(storage.objects.get(rotated.displayFileKey!)).metadata(),
+    ).toMatchObject({ width: 12, height: 16 });
+
+    // Clearing every edit falls back to the original.
+    await doctorBrowser
+      .patch(`${API}/photos/${photo.id}`)
+      .send({ rotationDegrees: 0, cropSettings: null })
+      .expect(200);
+    const cleared = await prisma.photo.findUniqueOrThrow({
+      where: { id: photo.id },
+    });
+    expect(cleared.displayFileKey).toBeNull();
+    expect(cleared.thumbnailFileKey).toBeTruthy();
+    expect(storage.objects.has(rotated.displayFileKey!)).toBe(false);
   });
 
   it('denies system administrators access to patient photos and logs', async () => {

@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api-client";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api-client";
 
 export type PhotoLogApiArea =
   | "left_hand"
@@ -83,6 +83,8 @@ export interface PatientPhotoGalleryResponse {
         lastName: string;
       };
       originalUrl: string;
+      /** Saved crop/rotation applied; the original when unedited. */
+      displayUrl?: string;
       thumbnailUrl: string | null;
       thumbnailWarning: string | null;
     }>;
@@ -198,6 +200,36 @@ export async function getPhotoLog(
 ): Promise<PhotoLogDetailResponse> {
   return apiGet<PhotoLogDetailResponse>(
     `/photo-logs/${encodeURIComponent(logId)}`,
+  );
+}
+
+/** Saves a note on a photo log; the server records author, role and audit (BR-09). */
+export async function createPhotoLogNote(
+  logId: string,
+  text: string,
+): Promise<{ id: string }> {
+  return apiPost<{ id: string }>(
+    `/photo-logs/${encodeURIComponent(logId)}/notes`,
+    { text },
+  );
+}
+
+/** Edits a note; the server keeps the previous text in version history (FR-NOTE-06; BR-09). */
+export async function updatePhotoLogNote(
+  noteId: string,
+  text: string,
+): Promise<{ id: string; text: string; updatedAt: string }> {
+  return apiPatch(`/notes/${encodeURIComponent(noteId)}`, { text });
+}
+
+/** Soft-deletes a note; a hospital admin can restore it (BR-07; BR-09). */
+export async function deletePhotoLogNote(
+  noteId: string,
+  reason?: string,
+): Promise<{ success: true }> {
+  return apiDelete(
+    `/notes/${encodeURIComponent(noteId)}`,
+    reason ? { reason } : {},
   );
 }
 

@@ -57,6 +57,20 @@ export class UploadedPhotoResponse {
   originalUrl: string;
 
   @ApiProperty({
+    description:
+      'Presigned URL of the photo with the saved crop and rotation applied (the original when unedited); expires after five minutes.',
+    example: '<presigned-url>',
+  })
+  displayUrl: string;
+
+  @ApiProperty({
+    description:
+      'Readable download name: HN_Area-Digit_Mode_yyyyMMdd-HHmmss (Bangkok)_id, e.g. HN-000123_LH-D5_Clinical_20261212-153842_d1b7cbd3.jpg. The photo URLs use it for Save as.',
+    example: 'HN-000123_LH-D5_Clinical_20261212-153842_d1b7cbd3.jpg',
+  })
+  fileName: string;
+
+  @ApiProperty({
     type: String,
     nullable: true,
     description: 'Presigned URL; expires after five minutes.',
