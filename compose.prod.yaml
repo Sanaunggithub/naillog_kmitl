@@ -99,6 +99,8 @@ services:
       - backups:/backups
     networks:
       - internal
+      # Outbound only (SMTP); no ports are published.
+      - egress
     depends_on:
       db:
         condition: service_healthy
@@ -166,9 +168,13 @@ services:
         max-file: "5"
 
 networks:
+  # No internet access: database, storage and service-to-service traffic.
   internal:
     internal: true
+  # Caddy's public side.
   edge:
+  # Outbound internet for the backend (SMTP), kept apart from Caddy's network.
+  egress:
 
 volumes:
   # These named volumes hold ALL production data; never remove them during updates.
