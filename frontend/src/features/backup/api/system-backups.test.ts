@@ -20,8 +20,8 @@ describe("system backup API", () => {
     await getBackupRetention();
     await startBackup();
     await updateBackupRetention({ daily: 30, monthly: 12 });
-    expect(mocks.get).toHaveBeenNthCalledWith(1, "/system-admin/backups");
-    expect(mocks.get).toHaveBeenNthCalledWith(2, "/system-admin/backups?cursor=c%2B1");
+    expect(mocks.get).toHaveBeenNthCalledWith(1, "/system-admin/backups?limit=10");
+    expect(mocks.get).toHaveBeenNthCalledWith(2, "/system-admin/backups?limit=10&cursor=c%2B1");
     expect(mocks.get).toHaveBeenNthCalledWith(3, "/system-admin/backups/id%2F1");
     expect(mocks.get).toHaveBeenNthCalledWith(4, "/system-admin/backups/retention");
     expect(mocks.post).toHaveBeenCalledWith("/system-admin/backups", {});
