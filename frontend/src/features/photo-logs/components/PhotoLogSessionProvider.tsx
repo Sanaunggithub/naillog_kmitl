@@ -69,24 +69,6 @@ type PhotoLogSessionValue = {
 
 const PhotoLogSessionContext = createContext<PhotoLogSessionValue | null>(null);
 
-function getGalleryTakenAt(file: File) {
-  const addedAt = Date.now();
-  const lastModified = file.lastModified;
-
-  // Missing, zero, invalid, or future lastModified values fall back to when added.
-  // lastModified can reflect copy/edit time; EXIF DateTimeOriginal is a future improvement.
-  if (
-    typeof lastModified !== "number" ||
-    !Number.isFinite(lastModified) ||
-    lastModified <= 0 ||
-    lastModified > addedAt
-  ) {
-    return new Date(addedAt).toISOString();
-  }
-
-  return new Date(lastModified).toISOString();
-}
-
 export function PhotoLogSessionProvider({
   children,
 }: {
@@ -114,6 +96,7 @@ export function PhotoLogSessionProvider({
     takenAt?: string,
   ) {
     const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    const addedAt = new Date().toISOString();
 
     const newPhotos: PhotoLogSessionPhoto[] = imageFiles.map((file) => {
       const src = URL.createObjectURL(file);
@@ -128,7 +111,11 @@ export function PhotoLogSessionProvider({
         digit,
         mode,
         origin,
-        takenAt: takenAt ?? getGalleryTakenAt(file),
+        // A gallery file's lastModified is when it was saved or copied, not
+        // when the patient was seen (e.g. a 2024 date on a photo added today),
+        // and it would date the log and the patient's last visit wrongly.
+        // Like camera photos, gallery photos are dated when added to the log.
+        takenAt: takenAt ?? addedAt,
         idempotencyKey: crypto.randomUUID(),
         cropSettings: {
           version: 1,
