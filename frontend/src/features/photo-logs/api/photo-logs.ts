@@ -89,12 +89,87 @@ export interface PatientPhotoGalleryResponse {
   }>;
 }
 
+export interface CalendarDateCount {
+  date: string;
+  logCount: number;
+}
+
+export interface CalendarMonthResponse {
+  month: string;
+  timeZone: string;
+  dates: CalendarDateCount[];
+}
+
+export interface CalendarDayLog {
+  id: string;
+  capturedAt: string;
+  patient: {
+    id: string;
+    name: string;
+    patientHn: string;
+  };
+  capturedBy: {
+    id: string;
+    name: string;
+    role: string;
+  };
+  photoCount: number;
+}
+
+export interface CalendarDayResponse {
+  date: string;
+  timeZone: string;
+  items: CalendarDayLog[];
+}
+
+interface CalendarFilters {
+  scope?: "mine" | "all";
+  tagIds?: string[];
+  showHidden?: boolean;
+}
+
+export interface GetCalendarMonthParams extends CalendarFilters {
+  month: string;
+}
+
+export interface GetCalendarDayParams extends CalendarFilters {
+  date: string;
+}
+
 export interface GetPhotoLogsParams {
   limit?: number;
   cursor?: string;
   area?: PhotoLogApiArea;
   mode?: PhotoLogApiMode;
   capturedBy?: string;
+}
+
+function buildCalendarQuery(
+  dateParameter: "month" | "date",
+  dateValue: string,
+  params: CalendarFilters,
+): string {
+  const query = new URLSearchParams([[dateParameter, dateValue]]);
+  if (params.scope !== undefined) query.set("scope", params.scope);
+  params.tagIds?.forEach((tagId) => query.append("tagIds", tagId));
+  if (params.showHidden !== undefined) {
+    query.set("showHidden", String(params.showHidden));
+  }
+  return query.toString();
+}
+
+export async function getCalendarMonth(
+  params: GetCalendarMonthParams,
+): Promise<CalendarMonthResponse> {
+  const query = buildCalendarQuery("month", params.month, params);
+  return apiGet<CalendarMonthResponse>(`/calendar?${query}`);
+}
+
+export async function getCalendarDay(
+  params: GetCalendarDayParams,
+): Promise<CalendarDayResponse> {
+  const query = buildCalendarQuery("date", params.date, params);
+  return apiGet<CalendarDayResponse>(`/calendar/day?${query}`);
 }
 
 export async function getPatientPhotoLogs(

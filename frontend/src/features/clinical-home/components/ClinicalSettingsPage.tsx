@@ -423,7 +423,6 @@ export default function ClinicalSettingsPage() {
   const [accountLoading, setAccountLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const loadedAttempt = useRef(-1);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editDraft, setEditDraft] = useState<ProfileEditDraft | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -442,8 +441,6 @@ export default function ClinicalSettingsPage() {
 
   useEffect(() => {
     if (identitySnapshot.status !== "ready") return;
-    if (loadedAttempt.current === loadAttempt) return;
-    loadedAttempt.current = loadAttempt;
 
     let active = true;
     setAccountLoading(true);
