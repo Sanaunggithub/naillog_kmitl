@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -51,9 +52,25 @@ describe('Backup restore verification (FR-SAB-05)', () => {
             MINIO_SECRET_KEY: process.env.MINIO_SECRET_KEY,
             MINIO_BUCKET: process.env.MINIO_BUCKET,
           }),
+          // Only $queryRaw is used, for the readable photos/ view.
+          prisma as unknown as PrismaService,
         );
-        const result = await runner.run(id);
+        const result = await runner.run(id, new Date());
         expect(result.status).toBe('completed');
+        // New runs use a readable timestamped folder and a dump named after it
+        // (verify also accepts old run-ID folders with database.dump, tested below).
+        expect(result.artifacts.map((a) => a.storageLocation).sort()).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `^(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}_${id.slice(0, 8)})/naillog-db_\\1\\.dump$`,
+            ),
+          ),
+          expect.stringMatching(
+            new RegExp(
+              `^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}_${id.slice(0, 8)}/objects$`,
+            ),
+          ),
+        ]);
         await prisma.backupArtifact.createMany({
           data: result.artifacts.map((artifact) => ({
             backupRunId: id,

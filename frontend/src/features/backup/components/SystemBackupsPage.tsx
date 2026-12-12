@@ -30,6 +30,8 @@ import { ApiClientError } from "@/lib/api-client";
 /** How often the list refreshes while a backup is queued or running. */
 export const BACKUP_POLL_INTERVAL_MS = 5000;
 
+const pagerButton = "h-[34px] rounded-[9px] border border-[#e4dfdb] bg-white px-[14px] text-[10px] font-semibold text-[#211b17] transition hover:bg-[#f7f4f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] disabled:cursor-not-allowed disabled:opacity-50";
+
 function BackupIcon() {
   return (
     <svg
@@ -48,16 +50,16 @@ function BackupIcon() {
   );
 }
 
-/** Puts a fresh first page in front of already-loaded older runs, without duplicates. */
-function mergeFirstPage(previous: BackupRun[], fresh: BackupRun[]): BackupRun[] {
-  const freshIds = new Set(fresh.map((run) => run.id));
-  return [...fresh, ...previous.filter((run) => !freshIds.has(run.id))];
-}
 
 export default function SystemBackupsPage() {
   const router = useRouter();
+  // Current page, plus the newest page for the summary cards and polling.
   const [runs, setRuns] = useState<BackupRun[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [latestRuns, setLatestRuns] = useState<BackupRun[]>([]);
+  // pageCursors[i] is the cursor that loads page i (null for the first page).
+  const [pageCursors, setPageCursors] = useState<(string | null)[]>([null]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [retention, setRetention] = useState<BackupRetentionPolicies | null>(null);
@@ -72,7 +74,7 @@ export default function SystemBackupsPage() {
   const [retentionOpen, setRetentionOpen] = useState(false);
   const [retentionSaving, setRetentionSaving] = useState(false);
   const [retentionSaveError, setRetentionSaveError] = useState<string | null>(null);
-  const pagesLoaded = useRef(0);
+  const requestId = useRef(0);
 
   const errorMessage = useCallback((error: unknown): string => {
     if (error instanceof ApiClientError) {
@@ -88,41 +90,39 @@ export default function SystemBackupsPage() {
     return "An unexpected error occurred. Please try again.";
   }, [router]);
 
-  /** Loads the first page; older pages already loaded are kept. */
+  const pageCursor = pageCursors[pageIndex] ?? null;
+
+  /** Loads the current page (and the newest page, when on a later one). */
   const refresh = useCallback(async (showLoading = true) => {
+    const id = ++requestId.current;
     if (showLoading) setLoading(true);
     try {
-      const page = await listBackupRuns();
+      const [page, latest] = await Promise.all([
+        listBackupRuns(pageCursor ?? undefined),
+        pageCursor ? listBackupRuns() : null,
+      ]);
+      if (id !== requestId.current) return;
       setListError(null);
-      if (pagesLoaded.current <= 1) {
-        setRuns(page.items);
-        setCursor(page.nextCursor);
-        pagesLoaded.current = 1;
-      } else {
-        setRuns((previous) => mergeFirstPage(previous, page.items));
-      }
+      setRuns(page.items);
+      setNextCursor(page.nextCursor);
+      setLatestRuns((latest ?? page).items);
     } catch (error) {
-      setListError(errorMessage(error));
+      if (id === requestId.current) setListError(errorMessage(error));
     } finally {
-      if (showLoading) setLoading(false);
+      if (showLoading && id === requestId.current) setLoading(false);
     }
-  }, [errorMessage]);
+  }, [errorMessage, pageCursor]);
 
-  const loadMore = useCallback(async () => {
-    if (!cursor) return;
-    setLoading(true);
-    try {
-      const page = await listBackupRuns(cursor);
-      setListError(null);
-      setRuns((previous) => [...previous, ...page.items.filter((run) => !previous.some((item) => item.id === run.id))]);
-      setCursor(page.nextCursor);
-      pagesLoaded.current += 1;
-    } catch (error) {
-      setListError(errorMessage(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [cursor, errorMessage]);
+  function goToNextPage() {
+    if (!nextCursor || loading) return;
+    setPageCursors((current) => [...current.slice(0, pageIndex + 1), nextCursor]);
+    setPageIndex((current) => current + 1);
+  }
+
+  function goToPreviousPage() {
+    if (pageIndex === 0 || loading) return;
+    setPageIndex((current) => current - 1);
+  }
 
   const loadRetention = useCallback(async () => {
     setRetentionError(null);
@@ -135,10 +135,13 @@ export default function SystemBackupsPage() {
 
   useEffect(() => {
     void refresh();
-    void loadRetention();
-  }, [loadRetention, refresh]);
+  }, [refresh]);
 
-  const hasActiveRun = runs.some(isBackupActive);
+  useEffect(() => {
+    void loadRetention();
+  }, [loadRetention]);
+
+  const hasActiveRun = runs.some(isBackupActive) || latestRuns.some(isBackupActive);
 
   // Keep queued/running rows up to date until they finish.
   useEffect(() => {
@@ -148,8 +151,8 @@ export default function SystemBackupsPage() {
   }, [hasActiveRun, refresh]);
 
   const lastSuccessful = useMemo(
-    () => runs.find((run) => run.status === "completed") ?? null,
-    [runs],
+    () => latestRuns.find((run) => run.status === "completed") ?? null,
+    [latestRuns],
   );
 
   async function start() {
@@ -159,7 +162,8 @@ export default function SystemBackupsPage() {
     try {
       await startBackup();
       setSuccess("Backup started. This page updates automatically while it runs.");
-      await refresh(false);
+      if (pageIndex === 0) await refresh(false);
+      else setPageIndex(0); // show the new run on the first page
     } catch (error) {
       setActionError(errorMessage(error));
       if (error instanceof ApiClientError && error.code === "BACKUP_IN_PROGRESS") {
@@ -365,15 +369,17 @@ export default function SystemBackupsPage() {
           </table>
         </div>
 
-        {cursor && (
-          <button
-            className="mt-4 rounded-lg border border-[#e5dfdb] px-4 py-2 text-sm disabled:opacity-50"
-            disabled={loading}
-            onClick={() => void loadMore()}
-            type="button"
-          >
-            Load more
-          </button>
+        {/* Stays visible once a later page is known, so it does not flicker while loading. */}
+        {(pageIndex > 0 || nextCursor || pageCursors.length > 1) && (
+          <nav aria-label="Backup history pagination" className="mt-[12px] flex items-center justify-end gap-[10px]">
+            <button className={pagerButton} disabled={loading || pageIndex === 0} onClick={goToPreviousPage} type="button">
+              Previous
+            </button>
+            <span aria-live="polite" className="text-[10px] text-[#756d67]">Page {pageIndex + 1}</span>
+            <button className={pagerButton} disabled={loading || !nextCursor} onClick={goToNextPage} type="button">
+              Next
+            </button>
+          </nav>
         )}
 
         <p className="mt-[11px] text-[9px] text-[#827a74]">

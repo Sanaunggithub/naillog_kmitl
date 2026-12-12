@@ -31,7 +31,7 @@ function routeGet(path: string) {
   if (path === "/system-admin/backups/retention") return Promise.resolve(retention);
   if (path.startsWith("/system-admin/backups/")) {
     return Promise.resolve({ ...completed, artifacts: [
-      { component: "database", status: "completed", sizeBytes: "1024", checksum: "abc123", storageLocation: "x", errorSummary: null },
+      { component: "database", status: "completed", sizeBytes: "1024", checksum: "abc123", storageLocation: "2026-10-27_02-00-00_8839cb72/database.dump", errorSummary: null },
     ] });
   }
   return Promise.resolve(listResponses.length > 1 ? listResponses.shift() : listResponses[0]);
@@ -87,6 +87,7 @@ describe("system backups page", () => {
     fireEvent.click((await screen.findAllByRole("button", { name: /View details/ }))[0]);
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("abc123")).toBeTruthy();
+    expect(within(dialog).getByText("backups/2026-10-27_02-00-00_8839cb72")).toBeTruthy();
     expect(mocks.get).toHaveBeenCalledWith("/system-admin/backups/run-1");
   });
 
@@ -108,12 +109,45 @@ describe("system backups page", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("paginates and shows the empty state", async () => {
-    listResponses = [{ items: [completed], nextCursor: "run-1" }, { items: [failed], nextCursor: null }];
+  it("pages with Previous/Next, keeping the summary from the newest page", async () => {
+    const pageOne = { items: [completed], nextCursor: "run-1" };
+    const pageTwo = { items: [failed], nextCursor: null };
+    mocks.get.mockImplementation((path: string) =>
+      path.includes("cursor=run-1") ? Promise.resolve(pageTwo)
+        : path.startsWith("/system-admin/backups?") ? Promise.resolve(pageOne)
+          : routeGet(path));
     render(<SystemBackupsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    const pager = await screen.findByRole("navigation", { name: "Backup history pagination" });
+    expect(within(pager).getByText("Page 1")).toBeTruthy();
+    expect((within(pager).getByRole("button", { name: "Previous" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(within(pager).getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Storage copy failed.")).toBeTruthy();
-    expect(mocks.get).toHaveBeenCalledWith("/system-admin/backups?cursor=run-1");
+    expect(within(pager).getByText("Page 2")).toBeTruthy();
+    expect(mocks.get).toHaveBeenCalledWith("/system-admin/backups?limit=10&cursor=run-1");
+    expect(screen.queryByRole("button", { name: /View details for backup started 28 Oct/ })).toBeNull();
+    // The summary still shows the newest successful backup, not this page's.
+    const summary = screen.getByRole("region", { name: "Backup summary" });
+    expect(within(summary).getByText("28 Oct 2026, 02:41")).toBeTruthy();
+    expect((within(pager).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Starting a backup goes back to the first page to show it.
+    const pagerNow = () => screen.getByRole("navigation", { name: "Backup history pagination" });
+    fireEvent.click(screen.getByRole("button", { name: /Back up now/ }));
+    await waitFor(() => expect(screen.queryByText("Storage copy failed.")).toBeNull());
+    expect(await within(await screen.findByRole("navigation", { name: "Backup history pagination" })).findByText("Page 1")).toBeTruthy();
+
+    fireEvent.click(within(pagerNow()).getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Storage copy failed.")).toBeTruthy();
+    fireEvent.click(within(pagerNow()).getByRole("button", { name: "Previous" }));
+    await waitFor(() => expect(screen.queryByText("Storage copy failed.")).toBeNull());
+    expect(within(pagerNow()).getByText("Page 1")).toBeTruthy();
+  });
+
+  it("hides the pager when everything fits on one page and shows the empty state", async () => {
+    render(<SystemBackupsPage />);
+    expect(await screen.findByText("Storage copy failed.")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Backup history pagination" })).toBeNull();
     cleanup();
     listResponses = [{ items: [], nextCursor: null }];
     render(<SystemBackupsPage />);

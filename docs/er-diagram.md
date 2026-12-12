@@ -224,6 +224,7 @@ erDiagram
         string mode
         uuid captured_by FK
         string original_file_key
+        string file_name
         string status
     }
     notes {

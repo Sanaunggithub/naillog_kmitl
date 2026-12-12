@@ -6,6 +6,7 @@ import { BackupStatusBadge } from "@/features/backup/components/BackupStatusBadg
 import {
   BACKUP_TRIGGER_LABELS,
   BACKUP_TYPE_LABELS,
+  backupFolder,
   formatBackupDate,
   formatBytes,
   formatDuration,
@@ -25,6 +26,7 @@ const COMPONENT_LABELS: Record<string, string> = {
 };
 
 export default function BackupDetailModal({ detail, loading, error, onRetry, onClose }: BackupDetailModalProps) {
+  const folder = detail ? backupFolder(detail.artifacts) : null;
   const facts: [string, string][] = detail
     ? [
         ["Started", formatBackupDate(detail.startedAt)],
@@ -58,6 +60,12 @@ export default function BackupDetailModal({ detail, loading, error, onRetry, onC
               </div>
             ))}
           </dl>
+          {folder && (
+            <div className="mt-3">
+              <p className="text-[10px] text-[#756d67]">Folder</p>
+              <p className="mt-[2px] break-all font-mono text-[12px] text-[#211b17]">backups/{folder}</p>
+            </div>
+          )}
           <h3 className="mt-6 text-[12px] font-semibold text-[#211b17]">Artifacts</h3>
           {detail.artifacts.length === 0 ? (
             <p className="mt-2 text-[12px] text-[#827a74]">No artifacts recorded for this run.</p>

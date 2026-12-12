@@ -50,7 +50,9 @@ results, and completion time in that channel.
 ## Restore procedure
 
 1. Select the approved completed run and retrieve its complete folder,
-   including `database.dump`, `manifest.json`, and `objects/`. Compare
+   including the database dump (`naillog-db_<folder>.dump`; `database.dump`
+   in backups made before the naming change), `manifest.json`, and `objects/`.
+   Compare
    `sha256sum manifest.json` with the separately trusted manifest checksum.
    If it differs or is unavailable, stop and investigate; the checksums in an
    untrusted manifest do not prove authenticity.
@@ -86,24 +88,32 @@ results, and completion time in that channel.
      const m = JSON.parse(await fsp.readFile(path.join(root, 'manifest.json'), 'utf8'));
      if (!Array.isArray(m.objects) || m.failedCount !== 0 ||
          m.listingFailed !== false || m.copiedCount !== m.objects.length ||
-         m.database?.file !== 'database.dump') throw new Error('Incomplete manifest');
+         typeof m.database?.file !== 'string' ||
+         !/^(database|naillog-db_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_[0-9a-f]{8})\.dump$/.test(m.database.file))
+       throw new Error('Incomplete manifest');
      await check(root, m.database.file, m.database.sizeBytes, m.database.sha256);
      const objects = await fsp.realpath(path.join(root, 'objects'));
      const rel = path.relative(root, objects);
      if (objects !== path.join(root, 'objects') || !rel || rel === '..' ||
          rel.startsWith('..' + path.sep) || path.isAbsolute(rel))
        throw new Error('Invalid objects directory');
-     const keys = new Set();
+     // Files are at their readable `file` path (older backups: the key). With
+     // BY_KEY=1, objects/ is a bucket download laid out by storage key.
+     const names = new Set(), keys = new Set();
      for (const o of m.objects) {
-       if (o.status !== 'completed' || keys.has(o.key)) throw new Error('Invalid object');
+       const name = process.env.BY_KEY ? o.key : (o.file ?? o.key);
+       if (o.status !== 'completed' || keys.has(o.key) || names.has(name))
+         throw new Error('Invalid object');
        keys.add(o.key);
-       await check(objects, o.key, o.sizeBytes, o.sha256);
+       names.add(name);
+       await check(objects, name, o.sizeBytes, o.sha256);
      }
      async function inventory(dir, prefix = '') {
        for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
-         const key = prefix ? prefix + '/' + entry.name : entry.name;
-         if (entry.isDirectory()) await inventory(path.join(dir, entry.name), key);
-         else if (!entry.isFile() || !keys.has(key)) throw new Error('Unexpected object');
+         if (entry.name === '.DS_Store' || entry.name.startsWith('._')) continue;
+         const name = prefix ? prefix + '/' + entry.name : entry.name;
+         if (entry.isDirectory()) await inventory(path.join(dir, entry.name), name);
+         else if (!entry.isFile() || !names.has(name)) throw new Error('Unexpected object');
        }
      }
      await inventory(objects);
@@ -131,23 +141,43 @@ results, and completion time in that channel.
    that it has no application tables, then, from the backup folder:
 
    ```sh
-   pg_restore --exit-on-error --no-owner --no-acl --dbname="$PGDATABASE" database.dump
+   DUMP_FILE="$(node -p "require('./manifest.json').database.file")"
+   pg_restore --exit-on-error --no-owner --no-acl --dbname="$PGDATABASE" "$DUMP_FILE"
    ```
 
    Stop on any restore error. Review the restored table counts and application
    schema before proceeding.
-5. Restore the `objects/` contents to a **new empty bucket** on the approved
-   MinIO deployment. For example, with a preconfigured `mc` alias and approved
-   target bucket:
+5. Restore the objects to a **new empty bucket** on the approved MinIO
+   deployment. Files in `objects/` have readable names (hospital, HN, digit,
+   time); `manifest.json` gives each file's storage `key`. First rebuild the
+   bucket layout in a new protected staging directory next to the backup
+   folder (hard links, so no copy on the same disk), then upload it. For
+   example, with a preconfigured `mc` alias and approved target bucket, from
+   the backup folder:
 
    ```sh
-   mc cp --recursive ./objects/ <alias>/<empty-bucket>/
+   STAGE="$(mktemp -d "$PWD/../bucket-layout.XXXXXX")"
+   node - "$STAGE" <<'NODE'
+   const fs = require('node:fs');
+   const path = require('node:path');
+   const stage = path.resolve(process.argv[2]);
+   for (const o of JSON.parse(fs.readFileSync('manifest.json', 'utf8')).objects) {
+     const target = path.resolve(stage, o.key);
+     if (!target.startsWith(stage + path.sep)) throw new Error('Unsafe key');
+     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+     const source = path.join('objects', o.file ?? o.key);
+     try { fs.linkSync(source, target); } catch { fs.copyFileSync(source, target); }
+   }
+   console.log('Bucket layout ready.');
+   NODE
+   mc cp --recursive "$STAGE"/ <alias>/<empty-bucket>/
    ```
 
-   Verify all remote object bytes against `manifest.json`: download the target
-   bucket into a separate protected empty staging directory's `objects/`,
-   copy the same verified `manifest.json` and `database.dump` there, and rerun
-   step 2 from that directory. Do not switch to a bucket with missing, extra,
+   Delete `$STAGE` afterwards. Verify all remote object bytes against
+   `manifest.json`: download the target bucket into a separate protected empty
+   staging directory's `objects/`, copy the same verified `manifest.json` and
+   database dump there, and rerun step 2 from that directory as
+   `BY_KEY=1 node <<'NODE' …`. Do not switch to a bucket with missing, extra,
    or mismatched objects. Check database-to-object references with the
    application's storage verification procedure.
 6. Configure the backend to use the restored database and bucket, verify the

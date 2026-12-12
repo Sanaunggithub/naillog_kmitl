@@ -586,6 +586,8 @@ model Photo {
   originalFileKey      String    @map("original_file_key") @db.VarChar(500)
   displayFileKey       String?   @map("display_file_key") @db.VarChar(500)
   thumbnailFileKey     String?   @map("thumbnail_file_key") @db.VarChar(500)
+  /// Readable name, e.g. 000001-69_LH-D5_Clinical_20261212-153842_d1b7cbd3.jpg; kept in step with HN, area, digit and mode.
+  fileName             String    @map("file_name") @db.VarChar(255)
   contentType          String?   @map("content_type") @db.VarChar(100)
   fileSizeBytes        BigInt?   @map("file_size_bytes")
   originalWidthPixels  Int?      @map("original_width_pixels")

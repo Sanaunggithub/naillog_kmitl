@@ -5,6 +5,7 @@ import { ValidationPipe, VersioningType } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { photoFixture } from './photo-fixture';
 
 const API = '/api/v1';
 const PASSWORD = 'SearchTest123';
@@ -285,7 +286,7 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
     ).id;
 
     await prisma.photo.create({
-      data: {
+      data: await photoFixture(prisma, {
         hospitalId: hospitalAId,
         patientId,
         photoLogId: logId,
@@ -297,7 +298,7 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
         capturedBy: actorId,
         capturedByRole: 'doctor',
         originalFileKey: 'search-e2e/searchable-photo.jpg',
-      },
+      }),
     });
 
     await prisma.note.create({

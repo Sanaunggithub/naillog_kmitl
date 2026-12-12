@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
 import { createHash } from 'node:crypto';
@@ -7,6 +7,13 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { backupDumpFileName, backupFolderName } from '../common/backup-folder';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  BackupObjectLayout,
+  type LayoutItem,
+  type LayoutPatient,
+} from './backup-object-layout';
 import type {
   BackupArtifactResult,
   BackupExecutionResult,
@@ -14,7 +21,10 @@ import type {
 } from './backup-runner';
 
 interface ManifestEntry {
+  /** The storage key a restore puts the file back under. */
   key: string;
+  /** Where the file is in objects/: a readable name (older backups: the key). */
+  file: string;
   sizeBytes: number | null;
   etag: string | null;
   sha256: string | null;
@@ -23,12 +33,16 @@ interface ManifestEntry {
 
 @Injectable()
 export class BackupRunnerService implements BackupRunner {
+  private readonly logger = new Logger(BackupRunnerService.name);
   private readonly backupDirectory: string;
   private readonly databaseUrl: URL;
   private readonly objectClient: Client;
   private readonly bucket: string;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
     this.backupDirectory = resolve(
       config.get<string>('BACKUP_DIR') ?? '/backups',
     );
@@ -49,17 +63,20 @@ export class BackupRunnerService implements BackupRunner {
     this.bucket = config.getOrThrow<string>('MINIO_BUCKET');
   }
 
-  async run(runId: string): Promise<BackupExecutionResult> {
+  async run(runId: string, startedAt: Date): Promise<BackupExecutionResult> {
     if (!/^[0-9a-f-]{36}$/i.test(runId)) {
       throw new Error('Invalid backup run ID.');
     }
+    // Readable, date-sorted folder name; validates the ID and time too.
+    const folderName = backupFolderName(runId, startedAt);
+    const dumpFileName = backupDumpFileName(folderName);
     await mkdir(this.backupDirectory, { recursive: true, mode: 0o700 });
     const temporaryDirectory = join(this.backupDirectory, '.tmp', runId);
     await mkdir(temporaryDirectory, { recursive: true, mode: 0o700 });
 
     try {
       const artifacts = await Promise.all([
-        this.createDatabaseArtifact(temporaryDirectory),
+        this.createDatabaseArtifact(temporaryDirectory, dumpFileName),
         this.createPhotoStorageArtifact(temporaryDirectory),
       ]);
       const database = artifacts.find((item) => item.component === 'database');
@@ -83,7 +100,7 @@ export class BackupRunnerService implements BackupRunner {
           JSON.stringify({
             ...manifest,
             database: {
-              file: 'database.dump',
+              file: dumpFileName,
               sizeBytes: database.sizeBytes.toString(),
               sha256: database.checksum,
             },
@@ -105,7 +122,7 @@ export class BackupRunnerService implements BackupRunner {
             ? 'failed'
             : 'partially_failed';
       const outputPrefix =
-        status === 'completed' ? runId : `.incomplete/${runId}`;
+        status === 'completed' ? folderName : `.incomplete/${folderName}`;
 
       if (completedCount === 0) {
         await rm(temporaryDirectory, { recursive: true, force: true });
@@ -146,15 +163,16 @@ export class BackupRunnerService implements BackupRunner {
 
   private async createDatabaseArtifact(
     directory: string,
+    fileName: string,
   ): Promise<BackupArtifactResult> {
-    const filePath = join(directory, 'database.dump');
+    const filePath = join(directory, fileName);
     try {
       await this.dumpDatabase(filePath);
       const { sizeBytes, checksum } = await this.fileMetadata(filePath);
       return {
         component: 'database',
         status: 'completed',
-        storageLocation: 'database.dump',
+        storageLocation: fileName,
         sizeBytes,
         checksum,
         errorSummary: null,
@@ -224,6 +242,97 @@ export class BackupRunnerService implements BackupRunner {
     if ((await exitCode) !== 0) throw new Error('pg_dump failed.');
   }
 
+  /** Readable names for objects/; null (use storage keys) if they cannot be read. */
+  private async objectLayout(): Promise<BackupObjectLayout | null> {
+    try {
+      const patients = await this.prisma.$queryRaw<
+        Array<{
+          hospital_id: string;
+          hospital_name: string;
+          hospital_deleted: boolean;
+          patient_id: string;
+          patient_hn: string;
+          patient_deleted: boolean;
+        }>
+      >`
+        SELECT h.id AS hospital_id, h.name_en AS hospital_name,
+               h.deleted_at IS NOT NULL AS hospital_deleted,
+               p.id AS patient_id, p.patient_hn,
+               p.deleted_at IS NOT NULL AS patient_deleted
+        FROM patients p JOIN hospitals h ON h.id = p.hospital_id
+      `;
+      const items = await this.prisma.$queryRaw<
+        Array<{
+          key: string;
+          kind: LayoutItem['kind'];
+          variant: LayoutItem['variant'];
+          id: string;
+          hospital_id: string;
+          patient_id: string;
+          item_deleted: boolean;
+          taken_at: Date;
+          area: string | null;
+          digit: number | null;
+          mode: string | null;
+          file_name: string | null;
+        }>
+      >`
+        SELECT files.key, 'photo' AS kind, files.variant, id::text, hospital_id,
+               patient_id, deleted_at IS NOT NULL AS item_deleted, taken_at,
+               area, digit::int AS digit, mode, file_name
+        FROM photos
+        CROSS JOIN LATERAL (VALUES
+          (original_file_key, 'original'),
+          (display_file_key, 'display'),
+          (thumbnail_file_key, 'thumbnail')
+        ) AS files(key, variant)
+        WHERE files.key IS NOT NULL
+        UNION ALL
+        SELECT files.key, 'profile', files.variant, id::text, hospital_id,
+               patient_id, deleted_at IS NOT NULL, uploaded_at, NULL, NULL, NULL,
+               NULL
+        FROM patient_photos
+        CROSS JOIN LATERAL (VALUES
+          (file_key, 'original'),
+          (regexp_replace(file_key, '\.[^./]*$', '') || '.thumbnail.jpg', 'thumbnail')
+        ) AS files(key, variant)
+        UNION ALL
+        SELECT signature_file_key, 'consent', 'original', id::text, hospital_id,
+               patient_id, false, consented_at, NULL, NULL, NULL, NULL
+        FROM patient_consents WHERE signature_file_key IS NOT NULL
+      `;
+      return new BackupObjectLayout(
+        patients.map((row): LayoutPatient => ({
+          hospitalId: row.hospital_id,
+          hospitalName: row.hospital_name,
+          hospitalDeleted: row.hospital_deleted,
+          patientId: row.patient_id,
+          patientHn: row.patient_hn,
+          patientDeleted: row.patient_deleted,
+        })),
+        items.map((row): LayoutItem => ({
+          key: row.key,
+          kind: row.kind,
+          variant: row.variant,
+          id: row.id,
+          hospitalId: row.hospital_id,
+          patientId: row.patient_id,
+          itemDeleted: row.item_deleted,
+          takenAt: row.taken_at,
+          area: row.area,
+          digit: row.digit,
+          mode: row.mode,
+          fileName: row.file_name,
+        })),
+      );
+    } catch {
+      this.logger.warn(
+        'Readable backup file names are unavailable; storage keys are used.',
+      );
+      return null;
+    }
+  }
+
   private async createPhotoStorageArtifact(
     directory: string,
   ): Promise<BackupArtifactResult> {
@@ -234,6 +343,7 @@ export class BackupRunnerService implements BackupRunner {
     let failedCount = 0;
     let copiedSize = 0n;
     let listingFailed = false;
+    const layout = await this.objectLayout();
 
     try {
       try {
@@ -249,6 +359,7 @@ export class BackupRunnerService implements BackupRunner {
             failedCount += 1;
             entries.push({
               key,
+              file: key,
               sizeBytes: object.sizeBytes,
               etag: object.etag,
               sha256: null,
@@ -256,8 +367,12 @@ export class BackupRunnerService implements BackupRunner {
             });
             continue;
           }
+          let file = key;
           try {
-            const target = this.objectPath(objectDirectory, key);
+            // The key must be a safe relative path too: a restore writes to it.
+            this.objectPath(objectDirectory, key);
+            file = layout?.pathFor(key) ?? key;
+            const target = this.objectPath(objectDirectory, file);
             await mkdir(resolve(target, '..'), {
               recursive: true,
               mode: 0o700,
@@ -278,6 +393,7 @@ export class BackupRunnerService implements BackupRunner {
             copiedSize += metadata.sizeBytes;
             entries.push({
               key,
+              file,
               sizeBytes: Number(metadata.sizeBytes),
               etag: object.etag,
               sha256: metadata.checksum,
@@ -287,6 +403,7 @@ export class BackupRunnerService implements BackupRunner {
             failedCount += 1;
             entries.push({
               key,
+              file,
               sizeBytes: object.sizeBytes,
               etag: object.etag,
               sha256: null,

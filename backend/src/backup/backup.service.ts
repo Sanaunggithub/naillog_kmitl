@@ -236,7 +236,7 @@ export class BackupService implements OnModuleInit {
         data: { status: 'running', startedAt },
       });
 
-      const result = await this.runner.run(runId);
+      const result = await this.runner.run(runId, startedAt);
       const completedAt = new Date();
       await this.prisma.$transaction(async (transaction) => {
         const retentionClass =

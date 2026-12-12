@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import { lstat, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { AuditAction, AuditItemType } from '../audit/audit.constants';
+import { backupRunFolder } from '../common/backup-folder';
 import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
@@ -174,20 +175,14 @@ export class BackupRetentionService {
     ) {
       throw new Error('Invalid run ID');
     }
-    for (const artifact of artifacts) {
-      const location = artifact.storageLocation;
-      if (
-        location &&
-        (isAbsolute(location) ||
-          location.includes('\\') ||
-          !location.startsWith(`${id}/`) ||
-          location.split('/').some((part) => part === '..' || part === '.'))
-      ) {
-        throw new Error('Invalid artifact location');
-      }
-    }
+    // The folder comes from the stored locations: the old run-ID name or the newer
+    // timestamped name, and only if it belongs to this run.
+    const folderName = backupRunFolder(
+      id,
+      artifacts.map((artifact) => artifact.storageLocation),
+    );
     const root = await realpath(this.root);
-    const folder = join(root, id);
+    const folder = join(root, folderName);
     const path = relative(root, folder);
     if (
       !path ||

@@ -58,10 +58,16 @@ export interface BackupRetentionInput {
 
 const BASE = "/system-admin/backups";
 
-export function listBackupRuns(cursor?: string): Promise<BackupRunList> {
-  return apiGet<BackupRunList>(
-    cursor ? `${BASE}?${new URLSearchParams({ cursor })}` : BASE,
-  );
+/** Backup runs shown per page on the Backups page. */
+export const BACKUP_PAGE_SIZE = 10;
+
+export function listBackupRuns(
+  cursor?: string,
+  limit = BACKUP_PAGE_SIZE,
+): Promise<BackupRunList> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (cursor) query.set("cursor", cursor);
+  return apiGet<BackupRunList>(`${BASE}?${query}`);
 }
 
 export function getBackupRun(id: string): Promise<BackupRunDetail> {

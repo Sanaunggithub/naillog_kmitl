@@ -56,3 +56,18 @@ export const BACKUP_STATUS_STYLES: Record<string, { label: string; className: st
 export function isBackupActive(run: BackupRun): boolean {
   return run.status === "queued" || run.status === "running";
 }
+
+/**
+ * The run's folder inside the backups directory, from its artifact locations:
+ * "2026-12-12_21-28-36_b56f4669" (older runs: the run ID), or ".incomplete/<folder>"
+ * when only part of the backup succeeded. Null when nothing was written.
+ */
+export function backupFolder(artifacts: { storageLocation: string | null }[]): string | null {
+  for (const { storageLocation } of artifacts) {
+    if (!storageLocation) continue;
+    const parts = storageLocation.split("/");
+    const depth = parts[0] === ".incomplete" ? 2 : 1;
+    if (parts.length > depth) return parts.slice(0, depth).join("/");
+  }
+  return null;
+}

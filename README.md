@@ -54,7 +54,8 @@ Remove containers and the database volume (this deletes the stored data):
 docker compose down -v
 ```
 
-Backups are written to the host folder `./backups` (one folder per run ID),
+Backups are written to the host folder `./backups`, one folder per run named
+by start time and short run ID (for example `2026-12-12_21-28-36_b56f4669`),
 not to a Docker volume, so `docker compose down -v` does not delete them. Set
 `BACKUP_HOST_DIR` in `.env` to use another location, such as an external
 drive. The folder is git-ignored and contains unencrypted patient data: do not

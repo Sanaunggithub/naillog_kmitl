@@ -22,6 +22,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { BACKUP_RUNNER } from '../src/backup/backup-runner';
+import { backupFolderName } from '../src/common/backup-folder';
 import { BackupRetentionService } from '../src/backup/backup-retention.service';
 import { BackupService } from '../src/backup/backup.service';
 import { AuditService } from '../src/audit/audit.service';
@@ -114,9 +115,12 @@ describe('Backup retention (FR-SAB-04)', () => {
     daysAgo: number,
     status: 'completed' | 'running' = 'completed',
     location?: string,
+    // Defaults to the old run-ID folder; pass backupFolderName for the new naming.
+    folderFor: (id: string, startedAt: Date) => string = (id) => id,
   ) {
     const id = randomUUID();
     const date = new Date(Date.now() - daysAgo * 86_400_000);
+    const folder = folderFor(id, date);
     await prisma.backupRun.create({
       data: {
         id,
@@ -131,14 +135,14 @@ describe('Backup retention (FR-SAB-04)', () => {
           create: {
             component: 'database',
             status: status === 'completed' ? 'completed' : 'running',
-            storageLocation: location ?? `${id}/database.dump`,
+            storageLocation: location ?? `${folder}/database.dump`,
           },
         },
       },
     });
     runs.push(id);
-    await mkdir(join(directory, id));
-    await writeFile(join(directory, id, 'database.dump'), 'fixture');
+    await mkdir(join(directory, folder));
+    await writeFile(join(directory, folder, 'database.dump'), 'fixture');
     return id;
   }
 
@@ -322,7 +326,29 @@ describe('Backup retention (FR-SAB-04)', () => {
   });
 
   it('keeps the newest runs per class and refuses unsafe locations (FR-SAB-04)', async () => {
-    const dailyOld = await fixture('daily', 30);
+    // A newer run with a readable timestamped folder is removed the same way.
+    const dailyOld = await fixture(
+      'daily',
+      30,
+      'completed',
+      undefined,
+      backupFolderName,
+    );
+    const dailyOldFolder = backupFolderName(
+      dailyOld,
+      (await prisma.backupRun.findUniqueOrThrow({ where: { id: dailyOld } }))
+        .startedAt!,
+    );
+    // A run whose stored location points at another run's folder is refused.
+    const otherFolder = backupFolderName(randomUUID(), new Date());
+    await mkdir(join(directory, otherFolder));
+    await writeFile(join(directory, otherFolder, 'database.dump'), 'other run');
+    const mismatched = await fixture(
+      'daily',
+      95,
+      'completed',
+      `${otherFolder}/database.dump`,
+    );
     const dailyMiddle = await fixture('daily', 20);
     const dailyNew = await fixture('daily', 10);
     const monthlyOld = await fixture('monthly', 60);
@@ -340,14 +366,20 @@ describe('Backup retention (FR-SAB-04)', () => {
     await symlink(outside, join(directory, linkId));
 
     await app.get(BackupRetentionService).enforce();
-    for (const id of [dailyOld, monthlyOld]) {
+    for (const [id, folder] of [
+      [dailyOld, dailyOldFolder],
+      [monthlyOld, monthlyOld],
+    ]) {
       expect(
         (await prisma.backupRun.findUniqueOrThrow({ where: { id } })).expiresAt,
       ).not.toBeNull();
       await expect(
-        readFile(join(directory, id, 'database.dump')),
+        readFile(join(directory, folder, 'database.dump')),
       ).rejects.toMatchObject({ code: 'ENOENT' });
     }
+    expect(
+      await readFile(join(directory, otherFolder, 'database.dump'), 'utf8'),
+    ).toBe('other run');
     for (const id of [
       dailyMiddle,
       dailyNew,
@@ -355,6 +387,7 @@ describe('Backup retention (FR-SAB-04)', () => {
       running,
       unsafe,
       linkId,
+      mismatched,
     ]) {
       expect(
         (await prisma.backupRun.findUniqueOrThrow({ where: { id } })).expiresAt,

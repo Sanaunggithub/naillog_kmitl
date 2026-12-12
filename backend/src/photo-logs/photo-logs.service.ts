@@ -23,7 +23,11 @@ import {
   readPhotoCrop,
   renderDisplayImage,
 } from '../media/image-processing';
-import { photoExtension, photoFileName } from '../media/photo-file-name';
+import {
+  lockedPatientHn,
+  photoExtension,
+  photoFileName,
+} from '../media/photo-file-name';
 import { StorageService } from '../media/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -159,9 +163,19 @@ export class PhotoLogsService {
           fields,
           request,
         );
+        const fileName = photoFileName({
+          id: photoId,
+          patientHn: await lockedPatientHn(tx, hospitalId, patientId),
+          area: fields.area,
+          digit: fields.digit,
+          mode: fields.mode,
+          takenAt: fields.takenAt,
+          extension: photoExtension(image.contentType, originalFileKey),
+        });
         const photo = await tx.photo.create({
           data: {
             id: photoId,
+            fileName,
             hospitalId,
             patientId,
             photoLogId: log.id,
@@ -432,7 +446,6 @@ export class PhotoLogsService {
   ) {
     const hospitalId = requireHospital(context);
     await this.requireActivePatient(patientId, hospitalId);
-    const patientHn = await this.patientHn(patientId);
     const filters = parseGalleryFilters(query);
     const photos = await this.prisma.photo.findMany({
       where: {
@@ -471,7 +484,7 @@ export class PhotoLogsService {
         capturedAt: photo.photoLog.capturedAt,
         photos: [],
       };
-      group.photos.push(await this.toGalleryPhoto(photo, patientHn));
+      group.photos.push(await this.toGalleryPhoto(photo));
       groups.set(photo.photoLogId, group);
     }
     return { groups: [...groups.values()] };
@@ -512,7 +525,32 @@ export class PhotoLogsService {
         });
         if (!current) throw new NotFoundException('Photo not found');
 
+        // Hand/foot, digit and mode are part of the stored file name.
+        const renamed =
+          input.area !== undefined ||
+          input.digit !== undefined ||
+          input.mode !== undefined;
         const data: Prisma.PhotoUpdateInput = {
+          ...(renamed
+            ? {
+                fileName: photoFileName({
+                  id: current.id,
+                  patientHn: await lockedPatientHn(
+                    tx,
+                    hospitalId,
+                    current.patientId,
+                  ),
+                  area: input.area ?? current.area,
+                  digit: input.digit ?? current.digit,
+                  mode: input.mode ?? current.mode,
+                  takenAt: current.takenAt,
+                  extension: photoExtension(
+                    current.contentType,
+                    current.originalFileKey,
+                  ),
+                }),
+              }
+            : {}),
           ...(input.area !== undefined ? { area: input.area } : {}),
           ...(input.digit !== undefined ? { digit: input.digit } : {}),
           ...(input.mode !== undefined ? { mode: input.mode } : {}),
@@ -1482,11 +1520,7 @@ export class PhotoLogsService {
   }
 
   private async toPhotoResponse(photo: Photo) {
-    const fileName = photoFileName({
-      ...photo,
-      patientHn: await this.patientHn(photo.patientId),
-      extension: photoExtension(photo.contentType, photo.originalFileKey),
-    });
+    const fileName = photo.fileName;
     const [originalUrl, displayUrl, thumbnailUrl] = await Promise.all([
       this.storage.presignedGetUrl(
         photo.originalFileKey,
@@ -1532,13 +1566,8 @@ export class PhotoLogsService {
       photoLog: { id: string; capturedAt: Date };
       capturer: { id: string; firstName: string; lastName: string };
     },
-    patientHn: string,
   ) {
-    const fileName = photoFileName({
-      ...photo,
-      patientHn,
-      extension: photoExtension(photo.contentType, photo.originalFileKey),
-    });
+    const fileName = photo.fileName;
     const [originalUrl, displayUrl, thumbnailUrl] = await Promise.all([
       this.storage.presignedGetUrl(
         photo.originalFileKey,
@@ -1581,14 +1610,6 @@ export class PhotoLogsService {
   }
 
   /** The current HN, so download names follow HN corrections. */
-  private async patientHn(patientId: string): Promise<string> {
-    const patient = await this.prisma.patient.findUnique({
-      where: { id: patientId },
-      select: { patientHn: true },
-    });
-    return patient?.patientHn ?? 'HN';
-  }
-
   private async removeUploadedObjects(
     keys: string[],
     originalError: unknown,

@@ -5,11 +5,18 @@ import { createReadStream } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import {
+  backupRunFolder,
+  isBackupDumpFileName,
+  isBackupRunId,
+} from '../src/common/backup-folder';
 
 type Manifest = {
   database: { file: string; sizeBytes: string; sha256: string };
   objects: Array<{
     key: string;
+    /** Readable path in objects/; absent in older backups, where it is the key. */
+    file?: string;
     sizeBytes: number;
     sha256: string;
     status: string;
@@ -51,17 +58,25 @@ async function verifyFiles(
     sizeBytes: bigint | null;
   }>,
 ): Promise<string> {
-  const directory = await inside(root, join(root, runId));
   const database = artifacts.find((item) => item.component === 'database');
   const photos = artifacts.find((item) => item.component === 'photo_storage');
+  // Old runs use the run ID as the folder; newer ones a timestamped name.
+  const folder = backupRunFolder(
+    runId,
+    artifacts.map((item) => item.storageLocation),
+  );
+  const directory = await inside(root, join(root, folder));
+  // Newer dumps are named after the folder; older ones are "database.dump".
+  const dumpFile = database?.storageLocation?.slice(folder.length + 1) ?? '';
   if (
     artifacts.length !== 2 ||
     !database ||
     !photos ||
     database.status !== 'completed' ||
     photos.status !== 'completed' ||
-    database.storageLocation !== `${runId}/database.dump` ||
-    photos.storageLocation !== `${runId}/objects` ||
+    !isBackupDumpFileName(dumpFile, folder) ||
+    database.storageLocation !== `${folder}/${dumpFile}` ||
+    photos.storageLocation !== `${folder}/objects` ||
     !database.checksum ||
     !photos.checksum ||
     database.sizeBytes === null ||
@@ -69,7 +84,7 @@ async function verifyFiles(
   ) {
     throw new Error('Backup artifact metadata is incomplete or invalid.');
   }
-  const dump = await inside(directory, join(directory, 'database.dump'));
+  const dump = await inside(directory, join(directory, dumpFile));
   const manifestPath = await inside(
     directory,
     join(directory, 'manifest.json'),
@@ -90,24 +105,28 @@ async function verifyFiles(
     manifest.failedCount !== 0 ||
     manifest.listingFailed !== false ||
     manifest.copiedCount !== manifest.objects.length ||
-    manifest.database?.file !== 'database.dump' ||
+    manifest.database?.file !== dumpFile ||
     manifest.database?.sizeBytes !== database.sizeBytes.toString() ||
     manifest.database?.sha256 !== database.checksum
   ) {
     throw new Error('Backup manifest is invalid or incomplete.');
   }
   let totalSize = BigInt((await stat(manifestPath)).size);
+  const safePath = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    !!value &&
+    !isAbsolute(value) &&
+    !value.includes('\\') &&
+    !value.split('/').some((part) => !part || part === '.' || part === '..');
   const keys = new Set<string>();
+  const files = new Set<string>();
   for (const object of manifest.objects) {
+    const objectFile = object.file ?? object.key;
     if (
-      typeof object.key !== 'string' ||
-      !object.key ||
-      isAbsolute(object.key) ||
-      object.key.includes('\\') ||
-      object.key
-        .split('/')
-        .some((part) => !part || part === '.' || part === '..') ||
+      !safePath(object.key) ||
+      !safePath(objectFile) ||
       keys.has(object.key) ||
+      files.has(objectFile) ||
       object.status !== 'completed' ||
       !Number.isSafeInteger(object.sizeBytes) ||
       object.sizeBytes < 0 ||
@@ -119,7 +138,8 @@ async function verifyFiles(
       );
     }
     keys.add(object.key);
-    const file = await inside(objectsRoot, join(objectsRoot, object.key));
+    files.add(objectFile);
+    const file = await inside(objectsRoot, join(objectsRoot, objectFile));
     if (
       (await stat(file)).size !== object.sizeBytes ||
       (await checksum(file)) !== object.sha256
@@ -132,10 +152,12 @@ async function verifyFiles(
     throw new Error('Photo artifact size mismatch.');
   async function checkInventory(directory: string, prefix = ''): Promise<void> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const key = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+      // Finder writes these when a folder is opened; they are never restored.
+      if (entry.name === '.DS_Store' || entry.name.startsWith('._')) continue;
       if (entry.isDirectory()) {
-        await checkInventory(join(directory, entry.name), key);
-      } else if (!entry.isFile() || !keys.has(key)) {
+        await checkInventory(join(directory, entry.name), path);
+      } else if (!entry.isFile() || !files.has(path)) {
         throw new Error('Backup object inventory does not match the manifest.');
       }
     }
@@ -192,13 +214,7 @@ async function restore(dump: string, url: URL, name: string): Promise<void> {
 
 async function main(): Promise<void> {
   const runId = process.argv[2];
-  if (
-    process.argv.length !== 3 ||
-    !runId ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      runId,
-    )
-  ) {
+  if (process.argv.length !== 3 || !runId || !isBackupRunId(runId)) {
     throw new Error('Usage: npm run backup:verify -- <runId>');
   }
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.');

@@ -22,6 +22,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { StorageService } from '../src/media/storage.service';
 import { InMemoryStorageFake } from './storage.fake';
 import { FakeBackupRunner } from './fake-backup-runner';
+import { backupFolderName } from '../src/common/backup-folder';
 
 const API = '/api/v1/system-admin/backups';
 const PASSWORD = 'BackupE2ePass123';
@@ -331,17 +332,27 @@ describe('System backups (FR-SAB-01/02/05)', () => {
         storageLocation: string | null;
       }>;
     }>(detailResponse);
+    // Folder = run start time in Bangkok + short run ID, e.g. 2026-12-12_21-28-36_b56f4669.
+    const run = await prisma.backupRun.findUniqueOrThrow({
+      where: { id: runId },
+    });
+    const folder = backupFolderName(runId, run.startedAt!);
+    expect(folder).toMatch(
+      new RegExp(
+        `^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}_${runId.slice(0, 8)}$`,
+      ),
+    );
     expect(detail.artifacts).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           component: 'database',
           status: 'completed',
-          storageLocation: `${runId}/database.dump`,
+          storageLocation: `${folder}/naillog-db_${folder}.dump`,
         }),
         expect.objectContaining({
           component: 'photo_storage',
           status: 'completed',
-          storageLocation: `${runId}/objects`,
+          storageLocation: `${folder}/objects`,
         }),
       ]),
     );
@@ -531,14 +542,19 @@ describe('System backups (FR-SAB-01/02/05)', () => {
           MINIO_BUCKET: process.env.MINIO_BUCKET ?? 'naillog-test',
           MINIO_REGION: process.env.MINIO_REGION ?? 'us-east-1',
         });
-        const realRunner = new BackupRunnerService(config);
+        const realRunner = new BackupRunnerService(config, prisma);
         const runId = randomUUID();
-        const result = await realRunner.run(runId);
+        const result = await realRunner.run(
+          runId,
+          new Date('2026-12-12T14:28:36Z'),
+        );
         const databaseArtifact = result.artifacts.find(
           ({ component }) => component === 'database',
         );
         expect(databaseArtifact?.status).toBe('completed');
-        expect(databaseArtifact?.storageLocation).toBeTruthy();
+        expect(databaseArtifact?.storageLocation).toBe(
+          `2026-12-12_21-28-36_${runId.slice(0, 8)}/naillog-db_2026-12-12_21-28-36_${runId.slice(0, 8)}.dump`,
+        );
         const dumpPath = join(directory, databaseArtifact!.storageLocation!);
         expect((await stat(dumpPath)).size).toBeGreaterThan(0);
         expect(databaseArtifact?.checksum).toMatch(/^[a-f0-9]{64}$/);
