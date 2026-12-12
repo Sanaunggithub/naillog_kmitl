@@ -80,6 +80,35 @@ encryption at rest, and a PDPA review are complete.
 > `ssh -N -L 9001:<MINIO_CONTAINER_IP>:9001 <SERVER_USER>@<SERVER_HOST>`, then
 > visit `http://localhost:9001`. Close the tunnel when finished.
 
+## Campus or VPN-only server (no Let's Encrypt)
+
+Let's Encrypt can only issue certificates for servers the internet can reach.
+For a server reachable only on campus or through a VPN:
+
+1. Find the server's private IP with `hostname -I` (use the first address).
+2. Without a real domain, use sslip.io, which resolves any name containing an
+   IP to that IP. In `.env.production`, set `DOMAIN=<IP>.sslip.io` (for example
+   `DOMAIN=10.20.30.40.sslip.io`) and update `FRONTEND_URL`, `ADMIN_WEB_URL`
+   and `MINIO_PUBLIC_ENDPOINT` to match it.
+3. Set `CADDY_LOCAL_CERTS=local_certs`. Caddy then issues certificates from
+   its own local certificate authority (CA).
+4. After the first start, copy Caddy's root certificate off the server:
+
+   ```bash
+   docker compose -f compose.prod.yaml --env-file .env.production exec caddy cat /data/caddy/pki/authorities/local/root.crt > naillog-root.crt
+   ```
+
+   Install `naillog-root.crt` as a trusted root on every device that uses
+   Naillog (macOS: Keychain Access, System, "Always Trust"; Windows: "Trusted
+   Root Certification Authorities"; iOS/Android: install the profile, then
+   enable full trust). Without it, browsers show a warning and photos from
+   `files.<domain>` fail to load. Keep this file; it stays valid while the
+   `caddy_data` volume exists.
+
+If campus DNS refuses to resolve sslip.io names to private addresses, add
+`<IP> app.<IP>.sslip.io files.<IP>.sslip.io` to each device's hosts file, or
+ask IT to create DNS records for the app and files names.
+
 ## Backups
 
 The backend writes a database and photo-storage backup every day at 02:00

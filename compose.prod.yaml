@@ -10,6 +10,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env.production}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+      CADDY_LOCAL_CERTS: ${CADDY_LOCAL_CERTS:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
