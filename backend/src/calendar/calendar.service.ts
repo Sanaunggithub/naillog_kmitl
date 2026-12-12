@@ -107,6 +107,11 @@ export class CalendarService {
         ${tagFilter}
       ORDER BY pl.captured_at DESC, pl.id DESC
     `);
+    const tagsByPatient = await this.personalTags(
+      context.userId,
+      hospitalId,
+      rows.map((row) => row.patientId),
+    );
     return {
       date: query.date,
       timeZone,
@@ -117,6 +122,7 @@ export class CalendarService {
           id: row.patientId,
           name: row.patientName,
           patientHn: row.patientHn,
+          tags: tagsByPatient.get(row.patientId) ?? [],
         },
         capturedBy: {
           id: row.capturedById,
@@ -126,6 +132,37 @@ export class CalendarService {
         photoCount: row.photoCount,
       })),
     };
+  }
+
+  /** The current user's own tags for these patients (BR-06: personal per user per hospital). */
+  private async personalTags(
+    userId: string,
+    hospitalId: string,
+    patientIds: string[],
+  ) {
+    const byPatient = new Map<
+      string,
+      { id: string; name: string; color: string }[]
+    >();
+    if (!patientIds.length) return byPatient;
+    const assignments = await this.prisma.userTagAssignment.findMany({
+      where: {
+        userId,
+        hospitalId,
+        patientId: { in: [...new Set(patientIds)] },
+      },
+      select: {
+        patientId: true,
+        tag: { select: { id: true, tagName: true, color: true } },
+      },
+      orderBy: { tag: { tagName: 'asc' } },
+    });
+    for (const { patientId, tag } of assignments) {
+      const tags = byPatient.get(patientId) ?? [];
+      tags.push({ id: tag.id, name: tag.tagName, color: tag.color });
+      byPatient.set(patientId, tags);
+    }
+    return byPatient;
   }
 
   private async getTimeZone(userId: string) {
