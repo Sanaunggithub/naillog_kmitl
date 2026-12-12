@@ -77,7 +77,8 @@ function FieldLabel({
 export default function AddClinicalPatientPage() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const { draft, updateDraft } = usePatientCreation();
+  const { draft, restored, updateDraft } = usePatientCreation();
+  const autoFilled = useRef(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [errors, setErrors] = useState<PatientDraftErrors>({});
   const [submitted, setSubmitted] = useState(false);
@@ -96,6 +97,22 @@ export default function AddClinicalPatientPage() {
       active = false;
     };
   }, []);
+
+  // Fill the next HN as the field's real value once, after any draft saved in
+  // this tab is restored. An HN the user typed is kept; an earlier automatic
+  // value is refreshed because another patient may have taken it meanwhile.
+  useEffect(() => {
+    if (!nextHn || !restored || autoFilled.current) return;
+    autoFilled.current = true;
+    const current = draft.hospitalNumber.trim();
+    if (!current || current === draft.autoHospitalNumber) {
+      updateDraft({ hospitalNumber: nextHn, autoHospitalNumber: nextHn });
+    }
+  }, [draft.autoHospitalNumber, draft.hospitalNumber, nextHn, restored, updateDraft]);
+
+  const usingAutomaticHn =
+    draft.autoHospitalNumber !== "" &&
+    draft.hospitalNumber.trim() === draft.autoHospitalNumber;
 
   // After the first attempt, re-check as the user types so errors clear.
   useEffect(() => {
@@ -236,19 +253,26 @@ export default function AddClinicalPatientPage() {
                 onChange={(event) =>
                   updateDraft({ hospitalNumber: event.target.value })
                 }
-                placeholder={nextHn ? `${nextHn} (automatic)` : "Automatic"}
+                placeholder="Automatic"
                 value={draft.hospitalNumber}
               />
               {errors.hospitalNumber ? (
                 <FieldError id="patient-hn-error" message={errors.hospitalNumber} />
               ) : (
                 <p className="mt-[6px] text-[12px] leading-[1.45] text-[#827a74]" id="patient-hn-hint">
-                  {draft.hospitalNumber.trim() ? (
+                  {usingAutomaticHn ? (
+                    "Next available HN, filled in automatically. Change it only if the patient already has an HN."
+                  ) : draft.hospitalNumber.trim() ? (
                     <>
                       Using the HN you typed.{" "}
                       <button
                         className="font-semibold text-[#d94b00] underline underline-offset-2"
-                        onClick={() => updateDraft({ hospitalNumber: "" })}
+                        onClick={() =>
+                          updateDraft({
+                            hospitalNumber: nextHn ?? "",
+                            autoHospitalNumber: nextHn ?? "",
+                          })
+                        }
                         type="button"
                       >
                         Use automatic HN

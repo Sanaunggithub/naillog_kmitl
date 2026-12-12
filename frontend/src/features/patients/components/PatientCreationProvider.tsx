@@ -11,6 +11,12 @@ import {
 
 export type PatientDraft = {
   hospitalNumber: string;
+  /**
+   * The next-HN preview that was filled into hospitalNumber automatically.
+   * While hospitalNumber still equals it, saving omits the HN so the server
+   * allocates the number under its lock (two users can share one preview).
+   */
+  autoHospitalNumber: string;
   firstName: string;
   lastName: string;
   gender: "" | "Male" | "Female" | "Other";
@@ -32,6 +38,7 @@ type PatientCreationContextValue = {
 
 const INITIAL_DRAFT: PatientDraft = {
   hospitalNumber: "",
+  autoHospitalNumber: "",
   firstName: "",
   lastName: "",
   gender: "",
@@ -47,6 +54,7 @@ const INITIAL_DRAFT: PatientDraft = {
 const STORAGE_KEY = "naillog.newPatientDraft";
 const TEXT_FIELDS = [
   "hospitalNumber",
+  "autoHospitalNumber",
   "firstName",
   "lastName",
   "gender",

@@ -12,6 +12,7 @@ import {
   hasPatientDraftErrors,
   NATIONALITY_ERROR,
   toNationalityCode,
+  patientHnToSend,
   validatePatientDraft,
 } from "@/features/patients/patient-draft-validation";
 import {
@@ -231,10 +232,9 @@ export default function PatientConsentPage() {
             : draft.gender === "Other"
               ? "other"
               : undefined;
+      const patientHn = patientHnToSend(draft);
       const createdPatient = await createPatient({
-        ...(draft.hospitalNumber.trim()
-          ? { patientHn: draft.hospitalNumber.trim() }
-          : {}),
+        ...(patientHn ? { patientHn } : {}),
         firstName: draft.firstName.trim(),
         lastName: draft.lastName.trim(),
         ...(gender ? { gender } : {}),
