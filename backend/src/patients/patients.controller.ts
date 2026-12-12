@@ -69,6 +69,7 @@ import {
   SuccessResponse,
 } from './patient-profile.docs';
 import {
+  NextPatientHnResponse,
   PatientConflictResponse,
   PatientDetailResponse,
   PatientHiddenResponse,
@@ -118,7 +119,6 @@ export class PatientsController {
       signedConsent: {
         summary: 'Patient with signed consent',
         value: {
-          patientHn: '<hospital-number>',
           firstName: '<first name>',
           lastName: '<last name>',
           consent: {
@@ -219,6 +219,20 @@ export class PatientsController {
     @Query() query: ListPatientsDto,
   ) {
     return this.patients.list(context, query);
+  }
+
+  @Get('next-hn')
+  @ApiOperation({
+    summary: 'Preview the next automatic patient HN',
+    description:
+      'Format 000123-69: running number per hospital and the Thai Buddhist year. The final HN is assigned when the patient is created without patientHn.',
+  })
+  @ApiResponse({ status: 200, type: NextPatientHnResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @Roles('doctor', 'hospital_staff', 'hospital_admin')
+  nextHn(@CurrentContext() context: AuthContext) {
+    return this.patients.nextHn(context);
   }
 
   @Get('recent')

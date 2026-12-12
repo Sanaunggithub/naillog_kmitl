@@ -346,7 +346,7 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
 
   async function createSignedPatient(
     browser: Browser,
-    body = patientBody(),
+    body: Record<string, unknown> = patientBody(),
     signedConsent = consentBody(),
   ): Promise<PatientResponse> {
     const response = await browser
@@ -538,6 +538,52 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
     const confirmedPatient = responseBody<PatientResponse>(confirmed);
     createdPatientIds.add(confirmedPatient.id);
     expect(confirmedPatient.id).toBeDefined();
+  });
+
+  it('assigns automatic HNs in sequence when none is given, without clashes (BR-12)', async () => {
+    const doctorBrowser = await browserFor(doctor);
+    const yearSuffix = String((new Date().getFullYear() + 543) % 100).padStart(
+      2,
+      '0',
+    );
+    const autoHn = new RegExp(`^\\d{6,}-${yearSuffix}$`);
+    const autoBody = () => {
+      const body: Record<string, unknown> = patientBody({
+        firstName: `Auto${lettersOnly(randomUUID().slice(0, 6))}`,
+      });
+      delete body.patientHn;
+      return body;
+    };
+
+    const preview = responseBody<{ patientHn: string }>(
+      await doctorBrowser.get(`${API}/patients/next-hn`).expect(200),
+    ).patientHn;
+    expect(preview).toMatch(autoHn);
+
+    const first = await createSignedPatient(doctorBrowser, autoBody());
+    expect(first.patientHn).toBe(preview);
+
+    const blank = await createSignedPatient(doctorBrowser, {
+      ...autoBody(),
+      patientHn: '  ',
+    });
+    const concurrent = await Promise.all(
+      [0, 1, 2].map(() => createSignedPatient(doctorBrowser, autoBody())),
+    );
+    const numbers = [first, blank, ...concurrent].map((patient) => {
+      expect(patient.patientHn).toMatch(autoHn);
+      return Number(patient.patientHn.split('-')[0]);
+    });
+    expect(new Set(numbers).size).toBe(5);
+    expect(Math.max(...numbers) - Math.min(...numbers)).toBe(4);
+
+    // Typed HNs are still accepted as before.
+    const typedHn = `OLD-${randomUUID().slice(0, 8)}`;
+    const typed = await createSignedPatient(
+      doctorBrowser,
+      patientBody({ patientHn: typedHn }),
+    );
+    expect(typed.patientHn).toBe(typedHn);
   });
 
   it('searches by partial names, HN and Thai text and pages with a stable cursor', async () => {

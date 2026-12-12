@@ -12,6 +12,11 @@ class PatientTag {
   color: string;
 }
 
+export class NextPatientHnResponse {
+  @ApiProperty({ example: '000123-69' })
+  patientHn: string;
+}
+
 export class PatientResponse {
   @ApiProperty({ example: '<uuid>' })
   id: string;

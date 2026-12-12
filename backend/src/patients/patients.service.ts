@@ -19,6 +19,7 @@ import type { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import type { ListPatientsDto } from './dto/list-patients.dto';
 import type { UpdatePatientDto } from './dto/update-patient.dto';
 import { PatientProfileService } from './patient-profile.service';
+import { lockAutoHn, nextAutoHn } from './patient-hn';
 
 type PatientSort = NonNullable<ListPatientsDto['sort']>;
 
@@ -54,11 +55,16 @@ export class PatientsService {
     }
     validateDateOfBirth(input.dateOfBirth);
     const patientData = toPatientData(input);
+    const autoHn = !patientData.patientHn;
     let signatureFileKey: string | null = null;
 
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.requirePublishedConsent(tx, hospitalId);
+        if (autoHn) {
+          await lockAutoHn(tx, hospitalId);
+          patientData.patientHn = await nextAutoHn(tx, hospitalId);
+        }
         await this.assertHnAvailable(tx, hospitalId, patientData.patientHn);
 
         const duplicates = await tx.patient.findMany({
@@ -827,6 +833,12 @@ export class PatientsService {
     }
   }
 
+  /** Preview of the HN the next new patient will get if none is typed. */
+  async nextHn(context: AuthContext) {
+    const hospitalId = requireHospital(context);
+    return { patientHn: await nextAutoHn(this.prisma, hospitalId) };
+  }
+
   private async assertHnAvailable(
     tx: Prisma.TransactionClient,
     hospitalId: string,
@@ -986,7 +998,7 @@ function requireHospital(context: AuthContext): string {
 
 function toPatientData(input: CreatePatientDto) {
   return {
-    patientHn: input.patientHn.trim(),
+    patientHn: input.patientHn?.trim() ?? '',
     firstName: input.firstName.trim(),
     lastName: input.lastName.trim(),
     gender: input.gender ?? null,
