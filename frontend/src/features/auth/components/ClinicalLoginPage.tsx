@@ -227,12 +227,12 @@ export default function ClinicalLoginPage() {
                 />
                 Keep me logged in
               </label>
-              <button
+              <Link
                 className="text-[14px] font-semibold text-[#d64c00] transition hover:text-[#ae3e00] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:text-[15px]"
-                type="button"
+                href="/forgot-password?from=login"
               >
                 Forgot password?
-              </button>
+              </Link>
             </div>
 
             {error && (

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import AuthSplitLayout from "@/features/auth/components/AuthSplitLayout";
@@ -206,12 +207,12 @@ export default function HospitalAdminLoginPage() {
                   />
                   Keep me logged in on this device
                 </label>
-                <button
+                <Link
                   className="shrink-0 text-[12px] font-semibold text-[#c95708] hover:text-[#a84400] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-                  type="button"
+                  href="/forgot-password?from=hospital-admin"
                 >
                   Forgot password?
-                </button>
+                </Link>
               </div>
 
               <button
