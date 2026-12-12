@@ -19,7 +19,6 @@ import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import { ConsentService } from '../consent/consent.service';
 import { applyPhotoEdits } from '../media/image-processing';
-import { photoExtension, photoFileName } from '../media/photo-file-name';
 import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PatientReportQueryDto } from './dto/patient-report-query.dto';
@@ -1079,6 +1078,7 @@ export class PatientReportsService {
         takenAt: true,
         capturedBy: true,
         originalFileKey: true,
+        fileName: true,
         contentType: true,
         capturer: { select: { firstName: true, lastName: true } },
       },
@@ -1095,21 +1095,9 @@ export class PatientReportsService {
       if (size === null) throw new NotFoundException('Photo object not found');
       totalBytes += size;
       if (totalBytes > this.zipMaxBytes) throw reportTooLarge();
-      const extension = photoExtension(
-        photo.contentType,
-        photo.originalFileKey,
-      );
       files.push({
         objectKey: photo.originalFileKey,
-        archiveName: photoFileName({
-          id: photo.id,
-          patientHn: patient.patientHn,
-          area: photo.area,
-          digit: photo.digit,
-          mode: photo.mode,
-          takenAt: photo.takenAt,
-          extension,
-        }),
+        archiveName: photo.fileName,
         area: photo.area,
         digit: photo.digit,
         mode: photo.mode,

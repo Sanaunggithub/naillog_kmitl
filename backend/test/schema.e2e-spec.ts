@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { hashIdentityDocument } from '../src/common/identity-hash';
+import { photoFixture } from './photo-fixture';
 
 if (!process.env.DATABASE_URL) {
   throw new Error(
@@ -329,7 +330,7 @@ describe('Database schema acceptance rules', () => {
 
     await expect(
       prisma.photo.create({
-        data: {
+        data: await photoFixture(prisma, {
           hospitalId: hospitalAId,
           patientId: patient.id,
           photoLogId: photoLog.id,
@@ -341,7 +342,7 @@ describe('Database schema acceptance rules', () => {
           capturedBy: originalUserId,
           capturedByRole: 'doctor',
           originalFileKey: 'schema-test/photo.jpg',
-        },
+        }),
       }),
     ).rejects.toThrow(/photos_digit_check/);
 

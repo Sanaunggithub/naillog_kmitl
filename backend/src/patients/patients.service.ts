@@ -20,6 +20,7 @@ import type { ListPatientsDto } from './dto/list-patients.dto';
 import type { UpdatePatientDto } from './dto/update-patient.dto';
 import { PatientProfileService } from './patient-profile.service';
 import { lockAutoHn, nextAutoHn } from './patient-hn';
+import { photoExtension, photoFileName } from '../media/photo-file-name';
 
 type PatientSort = NonNullable<ListPatientsDto['sort']>;
 
@@ -659,6 +660,14 @@ export class PatientsService {
           data: { ...updates, updatedAt: new Date() },
           select: patientSelect,
         });
+        if (updated.patientHn !== current.patientHn) {
+          await renamePatientPhotos(
+            tx,
+            hospitalId,
+            patientId,
+            updated.patientHn,
+          );
+        }
         await this.audit.record(
           {
             ...buildAuditContext(context, request),
@@ -1150,4 +1159,41 @@ function cursorAfter(
     OR (p."lastVisit" = ${cursor.lastVisit} AND p.id > ${cursor.id}::uuid)
     OR p."lastVisit" IS NULL
   )`;
+}
+
+/**
+ * Stored photo file names start with the HN, so an HN change renames every
+ * photo of the patient (deleted ones too) in the same transaction. The patient
+ * row is locked by the update, so uploads and corrections wait for it.
+ */
+async function renamePatientPhotos(
+  tx: Prisma.TransactionClient,
+  hospitalId: string,
+  patientId: string,
+  patientHn: string,
+): Promise<void> {
+  const photos = await tx.photo.findMany({
+    where: { hospitalId, patientId },
+    select: {
+      id: true,
+      area: true,
+      digit: true,
+      mode: true,
+      takenAt: true,
+      contentType: true,
+      originalFileKey: true,
+    },
+  });
+  for (const photo of photos) {
+    await tx.photo.update({
+      where: { id: photo.id },
+      data: {
+        fileName: photoFileName({
+          ...photo,
+          patientHn,
+          extension: photoExtension(photo.contentType, photo.originalFileKey),
+        }),
+      },
+    });
+  }
 }

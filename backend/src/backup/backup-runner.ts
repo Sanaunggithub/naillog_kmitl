@@ -21,5 +21,6 @@ export interface BackupExecutionResult {
 }
 
 export interface BackupRunner {
-  run(runId: string): Promise<BackupExecutionResult>;
+  /** startedAt names the run's folder, e.g. 2026-12-12_21-28-36_b56f4669. */
+  run(runId: string, startedAt: Date): Promise<BackupExecutionResult>;
 }

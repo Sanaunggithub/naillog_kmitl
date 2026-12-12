@@ -438,6 +438,8 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
     });
     expect(photoRow.contentType).toBe('image/png');
     expect(photoRow.originalWidthPixels).toBe(32);
+    // The readable name is stored with the photo (photos.file_name).
+    expect(photoRow.fileName).toBe(doctorPhoto.fileName);
     expect(photoRow.originalHeightPixels).toBe(24);
     expect(photoRow.deviceType).toBe('e2e-device');
     expect(photoRow.cropSettings).toEqual({
@@ -949,6 +951,15 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
       mode: { old: 'clinical', new: 'dermoscope' },
       rotationDegrees: { old: 0, new: 90 },
     });
+    // Correcting the digit and mode renames the stored file name.
+    const renamed = await prisma.photo.findUniqueOrThrow({
+      where: { id: photo.id },
+      select: { fileName: true },
+    });
+    expect(photo.fileName).toContain('_LH-D1_Clinical_');
+    expect(renamed.fileName).toBe(
+      photo.fileName.replace('_LH-D1_Clinical_', '_LH-D4_Dermoscope_'),
+    );
 
     await staffBrowser
       .delete(`${API}/photos/${photo.id}`)
@@ -999,6 +1010,51 @@ describe('Photo logs and gallery (real PostgreSQL; BR-02/09/10/11; FR-OFF-01/FR-
         .expect(200),
     );
     expect(restoredDetails.notes.map(({ id }) => id)).toContain(note.id);
+  });
+
+  it('renames stored photo file names when the patient HN changes', async () => {
+    const doctorBrowser = await login(doctor);
+    const photo = trackPhoto(
+      await upload(doctorBrowser, patientId, {
+        startNewLog: 'true',
+        clientSessionId: randomUUID(),
+      }).expect(201),
+    );
+    const before = await prisma.patient.findUniqueOrThrow({
+      where: { id: patientId },
+      select: { patientHn: true, updatedAt: true },
+    });
+    expect(photo.fileName.startsWith(`${before.patientHn}_`)).toBe(true);
+    const newHn = `RN-${randomUUID().slice(0, 6)}`;
+    const changed = await doctorBrowser
+      .patch(`${API}/patients/${patientId}`)
+      .send({
+        expectedUpdatedAt: before.updatedAt.toISOString(),
+        patientHn: newHn,
+      })
+      .expect(200);
+    try {
+      const row = await prisma.photo.findUniqueOrThrow({
+        where: { id: photo.id },
+        select: { fileName: true },
+      });
+      expect(row.fileName).toBe(
+        `${newHn}${photo.fileName.slice(before.patientHn.length)}`,
+      );
+      // Downloads use the stored name.
+      const gallery = await doctorBrowser
+        .get(`${API}/patients/${patientId}/photos`)
+        .expect(200);
+      expect(JSON.stringify(gallery.body)).toContain(row.fileName);
+    } finally {
+      await doctorBrowser
+        .patch(`${API}/patients/${patientId}`)
+        .send({
+          expectedUpdatedAt: (changed.body as { updatedAt: string }).updatedAt,
+          patientHn: before.patientHn,
+        })
+        .expect(200);
+    }
   });
 
   it('returns 404 for every cross-hospital photo, log, note, and recently-deleted action', async () => {

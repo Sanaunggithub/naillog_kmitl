@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  backupDumpFileName,
+  backupFolderName,
+} from '../src/common/backup-folder';
 import type {
   BackupExecutionResult,
   BackupRunner,
@@ -34,7 +38,7 @@ export class FakeBackupRunner implements BackupRunner {
     this.nextError = error;
   }
 
-  async run(runId: string): Promise<BackupExecutionResult> {
+  async run(runId: string, startedAt: Date): Promise<BackupExecutionResult> {
     this.startedSignal?.();
     if (this.releasePromise) await this.releasePromise;
     this.startedSignal = null;
@@ -43,6 +47,7 @@ export class FakeBackupRunner implements BackupRunner {
     const error = this.nextError;
     this.nextError = null;
     if (error) throw error;
+    const folder = backupFolderName(runId, startedAt);
 
     return {
       status: 'completed',
@@ -52,7 +57,7 @@ export class FakeBackupRunner implements BackupRunner {
         {
           component: 'database',
           status: 'completed',
-          storageLocation: `${runId}/database.dump`,
+          storageLocation: `${folder}/${backupDumpFileName(folder)}`,
           sizeBytes: 12n,
           checksum: 'a'.repeat(64),
           errorSummary: null,
@@ -60,7 +65,7 @@ export class FakeBackupRunner implements BackupRunner {
         {
           component: 'photo_storage',
           status: 'completed',
-          storageLocation: `${runId}/objects`,
+          storageLocation: `${folder}/objects`,
           sizeBytes: 15n,
           checksum: 'b'.repeat(64),
           errorSummary: null,

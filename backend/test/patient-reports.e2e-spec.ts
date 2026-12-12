@@ -11,6 +11,7 @@ import { AuditService } from '../src/audit/audit.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { StorageService } from '../src/media/storage.service';
 import { InMemoryStorageFake } from './storage.fake';
+import { photoFixture } from './photo-fixture';
 
 const API = '/api/v1';
 const PASSWORD = 'PatientReportsE2e123';
@@ -562,7 +563,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
       });
       logIds.push(log.id);
       const photo = await prisma.photo.create({
-        data: {
+        data: await photoFixture(prisma, {
           hospitalId: hospitalAId,
           patientId: reportPatient.id,
           photoLogId: log.id,
@@ -575,7 +576,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
           capturedByRole: 'doctor',
           originalFileKey: `report-fixture/photo-${id}-${index}.png`,
           contentType: 'image/png',
-        },
+        }),
         select: { id: true },
       });
       photoIds.push(photo.id);
@@ -583,7 +584,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
 
       if (index === 0) {
         const deletedPhoto = await prisma.photo.create({
-          data: {
+          data: await photoFixture(prisma, {
             hospitalId: hospitalAId,
             patientId: reportPatient.id,
             photoLogId: log.id,
@@ -599,7 +600,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
             deletedAt: new Date(),
             deletedBy: doctor.id,
             deletionReason: 'report fixture',
-          },
+          }),
           select: { id: true },
         });
         photoIds.push(deletedPhoto.id);
@@ -622,7 +623,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
     });
     logIds.push(deletedLog.id);
     const deletedLogPhoto = await prisma.photo.create({
-      data: {
+      data: await photoFixture(prisma, {
         hospitalId: hospitalAId,
         patientId: reportPatient.id,
         photoLogId: deletedLog.id,
@@ -634,7 +635,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
         capturedBy: doctor.id,
         capturedByRole: 'doctor',
         originalFileKey: `report-fixture/deleted-log-photo-${id}.png`,
-      },
+      }),
       select: { id: true },
     });
     photoIds.push(deletedLogPhoto.id);
@@ -699,7 +700,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
       const log = await at(createdAt, patientId);
       logIds.push(log.id);
       const photo = await prisma.photo.create({
-        data: {
+        data: await photoFixture(prisma, {
           hospitalId,
           patientId,
           photoLogId: log.id,
@@ -720,7 +721,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
                 deletionReason: 'upload activity fixture',
               }
             : {}),
-        },
+        }),
         select: { id: true },
       });
       photoIds.push(photo.id);
@@ -806,7 +807,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
       logIds.push(log.id);
       const key = `upload-activity/zip-${randomUUID()}.png`;
       const photo = await prisma.photo.create({
-        data: {
+        data: await photoFixture(prisma, {
           hospitalId: hospitalAId,
           patientId: uploadActivityPatientId,
           photoLogId: log.id,
@@ -818,7 +819,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
           capturedBy: doctor.id,
           capturedByRole: 'doctor',
           originalFileKey: key,
-        },
+        }),
         select: { id: true, originalFileKey: true },
       });
       photoIds.push(photo.id);
@@ -965,7 +966,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
     });
     logIds.push(otherLog.id);
     const otherPhoto = await prisma.photo.create({
-      data: {
+      data: await photoFixture(prisma, {
         hospitalId: hospitalBId,
         patientId: otherHospitalPatient.id,
         photoLogId: otherLog.id,
@@ -977,7 +978,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
         capturedBy: doctor.id,
         capturedByRole: 'doctor',
         originalFileKey: `upload-activity/${randomUUID()}.png`,
-      },
+      }),
       select: { id: true },
     });
     photoIds.push(otherPhoto.id);
@@ -1162,7 +1163,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
     ];
     for (const [index, position] of positions.entries()) {
       const photo = await prisma.photo.create({
-        data: {
+        data: await photoFixture(prisma, {
           hospitalId: hospitalAId,
           patientId: reportPatient.id,
           photoLogId: reportLog.id,
@@ -1179,7 +1180,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
                 rotationDegrees: 90,
               }
             : {}),
-        },
+        }),
         select: { id: true, originalFileKey: true },
       });
       fixturePhotos.push(photo);
@@ -1336,7 +1337,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
     logIds.push(capLog.id);
     for (let index = 0; index < 41; index += 1) {
       const photo = await prisma.photo.create({
-        data: {
+        data: await photoFixture(prisma, {
           hospitalId: hospitalAId,
           patientId: reportPatient.id,
           photoLogId: capLog.id,
@@ -1348,7 +1349,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
           capturedBy: doctor.id,
           capturedByRole: 'doctor',
           originalFileKey: `report-fixture/capped-${capLog.id}-${index}.heic`,
-        },
+        }),
         select: { id: true },
       });
       photoIds.push(photo.id);
@@ -1517,7 +1518,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
         });
         logIds.push(log.id);
         const photo = await prisma.photo.create({
-          data: {
+          data: await photoFixture(prisma, {
             hospitalId: hospitalBId,
             patientId: otherHospitalPatient.id,
             photoLogId: log.id,
@@ -1529,7 +1530,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
             capturedBy: doctor.id,
             capturedByRole: 'doctor',
             originalFileKey: `report-fixture/other-hospital-${log.id}.png`,
-          },
+          }),
           select: { id: true },
         });
         photoIds.push(photo.id);

@@ -8,9 +8,9 @@
  * - Time: when the photo was taken, in Asia/Bangkok (BR-16), so files sort by date.
  * - The short photo id keeps names unique for repeat shots of the same digit.
  *
- * Storage keys stay ID-based: the name is built from the current HN at read
- * time, so correcting an HN never leaves stale stored names and the HN never
- * appears in storage paths or backups.
+ * The name is stored in photos.file_name and kept in step with the HN, area,
+ * digit and mode by every write (lockedPatientHn below). Storage keys stay
+ * ID-based, so a corrected HN never moves files. Backups name files with it.
  */
 
 const AREA_CODES: Record<string, string> = {
@@ -34,7 +34,7 @@ const EXTENSIONS: Record<string, string> = {
 };
 
 /** Keeps a name part to ASCII letters, digits and hyphens (safe in headers and ZIPs). */
-function safePart(value: string, fallback: string): string {
+export function safePart(value: string, fallback: string): string {
   return (
     value
       .normalize('NFKD')
@@ -92,4 +92,25 @@ export function photoFileName(photo: {
   ]
     .join('_')
     .concat(`.${safePart(photo.extension, 'bin').toLowerCase()}`);
+}
+
+/**
+ * The patient's HN, read with a share lock so a concurrent HN change waits for
+ * this transaction (and this one waits for it): a photo's stored file name
+ * can then never keep an old HN.
+ */
+export async function lockedPatientHn(
+  tx: {
+    $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+  },
+  hospitalId: string,
+  patientId: string,
+): Promise<string> {
+  const rows = await tx.$queryRaw<Array<{ patient_hn: string }>>`
+    SELECT patient_hn FROM patients
+    WHERE hospital_id = ${hospitalId}::uuid AND id = ${patientId}::uuid
+    FOR SHARE
+  `;
+  if (!rows[0]) throw new Error('Patient not found.');
+  return rows[0].patient_hn;
 }

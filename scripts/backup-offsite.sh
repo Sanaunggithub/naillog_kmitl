@@ -47,13 +47,18 @@ shopt -s nullglob
 copied=0
 for run_dir in "$backup_root"/*; do
   [[ -d "$run_dir" && ! -L "$run_dir" ]] || continue
-  run_id="${run_dir##*/}"
-  [[ "$run_id" =~ ^[0-9a-fA-F-]{36}$ ]] || continue
+  folder="${run_dir##*/}"
+  # Completed runs only (.tmp and .incomplete are skipped): new readable names like
+  # 2026-12-12_21-28-36_b56f4669, or the full run ID used by older backups.
+  [[ "$folder" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}_[0-9a-f]{8}$ \
+    || "$folder" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] \
+    || continue
 
-  log "Copying completed backup run $run_id."
-  rsync --archive --no-owner --no-group --human-readable --itemize-changes \
+  log "Copying completed backup folder $folder."
+  # File names contain patient HNs, so log totals only, never per-file lines.
+  rsync --archive --no-owner --no-group --human-readable --stats \
     --rsh="$ssh_command" -- "$run_dir/" \
-    "$OFFSITE_HOST:$OFFSITE_PATH/$run_id/"
+    "$OFFSITE_HOST:$OFFSITE_PATH/$folder/"
   copied=$((copied + 1))
 done
 

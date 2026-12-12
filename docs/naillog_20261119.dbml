@@ -643,6 +643,7 @@ Table photos {
   original_file_key varchar(500) [not null]
   display_file_key varchar(500) [note: '[NEW] Rendered copy with crop and rotation applied']
   thumbnail_file_key varchar(500) [note: '[NEW] Small image for galleries and thumbnails']
+  file_name varchar(255) [not null, note: '[NEW] Readable name for downloads, ZIP exports and backups: {HN}_{LH|RH|LF|RF}-D{digit}_{Clinical|Dermoscope}_{yyyyMMdd-HHmmss Asia/Bangkok}_{first 8 of id}.{ext}, e.g. 000001-69_LH-D5_Clinical_20261212-153842_d1b7cbd3.jpg. Kept in step with patient_hn, area, digit and mode; storage keys stay ID-based.']
   content_type varchar(100)
   file_size_bytes bigint
   original_width_pixels integer

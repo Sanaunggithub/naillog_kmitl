@@ -128,7 +128,8 @@ async function populate(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRaw(Prisma.sql`
     INSERT INTO photos (
       id, hospital_id, patient_id, photo_log_id, area, digit, mode,
-      taken_at, source, captured_by, captured_by_role, original_file_key
+      taken_at, source, captured_by, captured_by_role, original_file_key,
+      file_name
     )
     SELECT
       gen_random_uuid(),
@@ -142,7 +143,8 @@ async function populate(prisma: PrismaClient): Promise<void> {
       'camera',
       ${userId}::uuid,
       'doctor',
-      'perf-search/' || log.id::text || '.jpg'
+      'perf-search/' || log.id::text || '.jpg',
+      'perf-search_' || left(replace(log.id::text, '-', ''), 8) || '.jpg'
     FROM photo_logs log
     WHERE log.hospital_id = ${hospitalId}::uuid
   `);
