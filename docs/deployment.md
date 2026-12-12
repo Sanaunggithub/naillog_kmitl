@@ -6,10 +6,12 @@ encryption at rest, and a PDPA review are complete.
 ## Requirements
 
 - A Linux server with Docker Engine and the Docker Compose plugin.
-- A domain you control, with `app`, `api`, and `files` DNS records pointing to
-  the server's public IP (for example, `app.example.com`).
-- An SMTP account or relay. The current backend sends SMTP without SMTP AUTH;
-  use a relay that accepts mail from the server and supports your network policy.
+- A domain you control, with `app` and `files` DNS records pointing to the
+  server's public IP (for example, `app.example.com` and `files.example.com`).
+  The API is served from the app subdomain under `/api`, so the browser and the
+  Next.js server share the same host-only login cookies.
+- An SMTP account (username/password over STARTTLS or implicit TLS), or a
+  trusted internal relay.
 - A firewall that allows only SSH (22), HTTP (80), and HTTPS (443). With UFW:
 
   ```bash
@@ -43,18 +45,11 @@ encryption at rest, and a PDPA review are complete.
    `SMTP_SECURE=false` and `SMTP_REQUIRE_TLS=true` for STARTTLS. Leave both
    credentials blank only if the SMTP server is a trusted internal relay, and
    then explicitly set `ALLOW_UNAUTHENTICATED_SMTP=true`.
-   Update `FRONTEND_URL`, `ADMIN_WEB_URL`, and `MINIO_PUBLIC_ENDPOINT` to use
-   the same domain.
+   Update `FRONTEND_URL`, `ADMIN_WEB_URL` (the `/hospital-admin` page), and
+   `MINIO_PUBLIC_ENDPOINT` to use the same domain.
    `MINIO_ROOT_USER` must be at most 20 characters; generate it with
    `openssl rand -hex 10`. Do not commit `.env.production`.
-3. Before the first build, ask the frontend team to make the build-time API
-   setting work. `frontend/src/lib/api-client.ts` reads
-   `NEXT_PUBLIC_API_URL` in browser code, but the current `frontend/Dockerfile`
-   does not declare the build argument. In its `builder` stage, add
-   `ARG NEXT_PUBLIC_API_URL` before `RUN npm run build`. Compose already passes
-   `https://api.${DOMAIN}` as that argument. Do not set a public browser API URL
-   to `backend:3001`; browsers cannot resolve Docker service names.
-4. Validate and start the services:
+3. Validate and start the services:
 
    ```bash
    docker compose -f compose.prod.yaml --env-file .env.production config
@@ -63,18 +58,18 @@ encryption at rest, and a PDPA review are complete.
    docker compose -f compose.prod.yaml --env-file .env.production ps
    ```
 
-   Caddy obtains HTTPS certificates automatically when all three DNS records
+   Caddy obtains HTTPS certificates automatically when both DNS records
    point to this server and ports 80/443 are reachable. It accepts a 30 MB
    request body so multipart overhead fits around the API's 25 MiB per-photo
    limit.
-5. Create the first system administrator. The command prompts for name, email,
+4. Create the first system administrator. The command prompts for name, email,
    and password; enter a strong password twice:
 
    ```bash
    docker compose -f compose.prod.yaml --env-file .env.production run --rm -it backend npm run bootstrap:admin
    ```
 
-6. Open `https://app.<your-domain>/system-admin` and sign in. Create a hospital,
+5. Open `https://app.<your-domain>/system-admin` and sign in. Create a hospital,
    invite its hospital administrator, then sign in as that administrator and
    create and publish the hospital's consent statement before adding patients.
 
