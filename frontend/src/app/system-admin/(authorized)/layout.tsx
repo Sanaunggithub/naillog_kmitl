@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import SessionRefresh from "@/components/auth/SessionRefresh";
 import type { ReactNode } from "react";
 
 const API_BASE_URL =
@@ -69,7 +69,7 @@ export default async function SystemAdminAuthorizationLayout({
   const accessToken = (await cookies()).get("naillog_access_token")?.value;
 
   if (!accessToken) {
-    redirect("/system-admin");
+    return <SessionRefresh loginPath="/system-admin" />;
   }
 
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
@@ -80,7 +80,7 @@ export default async function SystemAdminAuthorizationLayout({
   });
 
   if (response.status === 401) {
-    redirect("/system-admin");
+    return <SessionRefresh loginPath="/system-admin" />;
   }
 
   if (!response.ok) {

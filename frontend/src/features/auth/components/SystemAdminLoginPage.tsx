@@ -13,6 +13,7 @@ export default function SystemAdminLoginPage() {
   const router = useRouter();
   const submitting = useRef(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [keepLoggedIn, setKeepLoggedIn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -30,7 +31,7 @@ export default function SystemAdminLoginPage() {
     setLoading(true);
 
     try {
-      await systemAdminLogin(email, password);
+      await systemAdminLogin(email, password, keepLoggedIn);
       router.push("/system-admin/hospitals");
     } catch (caught) {
       if (caught instanceof ApiClientError) {
@@ -126,7 +127,17 @@ export default function SystemAdminLoginPage() {
             </div>
           </div>
 
-          <div className="mt-3 flex justify-end">
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[#39332f]">
+              <input
+                checked={keepLoggedIn}
+                className="size-[18px] cursor-pointer accent-[#c95708]"
+                name="remember"
+                onChange={(event) => setKeepLoggedIn(event.target.checked)}
+                type="checkbox"
+              />
+              Keep me logged in on this device
+            </label>
             <Link
               className="shrink-0 text-[12px] font-semibold text-[#c95708] hover:text-[#a84400] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
               href="/forgot-password?from=system-admin"

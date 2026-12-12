@@ -42,9 +42,10 @@ means the request is not authenticated or its session/context is no longer
 valid. After an expired access token, try refresh and retry the request once;
 if refresh fails, return to login. Removing the active role invalidates that
 session on its next request (401): do not repeatedly retry refresh.
-`POST /auth/logout` revokes the session. A persistent refresh session lasts up
-to 30 days when `keepLoggedIn` is selected; otherwise it is a browser-session
-cookie with a 30-minute inactivity limit.
+`POST /auth/logout` revokes the session. A session ends 3 days after login when
+`keepLoggedIn` is selected, otherwise 24 hours after login; activity and refresh
+do not extend it, and there is no inactivity timeout. All three logins (system
+admin, hospital admin, clinical app) accept `keepLoggedIn`.
 
 ## Errors
 

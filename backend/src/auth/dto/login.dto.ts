@@ -22,6 +22,10 @@ export class SystemAdminLoginDto {
   @IsString()
   @MinLength(1)
   password!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  keepLoggedIn?: boolean;
 }
 
 export class SelectHospitalDto {

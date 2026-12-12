@@ -14,6 +14,9 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
+vi.mock("@/components/auth/SessionRefresh", () => ({
+  default: ({ loginPath }: { loginPath: string }) => <p>{`SESSION_REFRESH:${loginPath}`}</p>,
+}));
 
 const originalFetch = globalThis.fetch;
 
@@ -61,14 +64,14 @@ describe("Hospital admin route authorization", () => {
     );
   });
 
-  it("redirects unauthenticated users to the hospital-admin login", async () => {
+  it("tries a session refresh (unauthenticated users to the hospital-admin login)", async () => {
     mocks.cookies.mockResolvedValue({ get: () => undefined });
 
-    await expect(
-      HospitalAdminProtectedLayout({
+    render(await HospitalAdminProtectedLayout({
         children: <p>Protected hospital admin page</p>,
-      }),
-    ).rejects.toThrow("REDIRECT:/hospital-admin");
+      }));
+    expect(screen.getByText("SESSION_REFRESH:/hospital-admin")).toBeTruthy();
+    cleanup();
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -95,15 +98,15 @@ describe("Hospital admin route authorization", () => {
     ).toBeTruthy();
   });
 
-  it("redirects when the session is no longer valid", async () => {
+  it("tries a session refresh (when the session is no longer valid)", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(null, { status: 401 }),
     );
 
-    await expect(
-      HospitalAdminProtectedLayout({
+    render(await HospitalAdminProtectedLayout({
         children: <p>Protected hospital admin page</p>,
-      }),
-    ).rejects.toThrow("REDIRECT:/hospital-admin");
+      }));
+    expect(screen.getByText("SESSION_REFRESH:/hospital-admin")).toBeTruthy();
+    cleanup();
   });
 });

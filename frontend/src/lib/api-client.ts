@@ -1,3 +1,5 @@
+import { refreshSession, shouldRefreshFor } from "./session-refresh";
+
 export type ApiErrorKind =
   | "network"
   | "validation"
@@ -41,21 +43,33 @@ function getErrorMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
-async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
+/**
+ * Sends the request with the session cookies. When the 15-minute access cookie
+ * has expired (401), renews it once through /auth/refresh and retries.
+ */
+export async function fetchWithSession(
+  path: string,
+  options: RequestInit,
+): Promise<Response> {
   const baseUrl = API_BASE_URL.replace(/\/+$/, "");
-  let response: Response;
+  const send = () =>
+    fetch(`${baseUrl}/api/v1${path}`, { ...options, credentials: "include" });
 
   try {
-    response = await fetch(`${baseUrl}/api/v1${path}`, {
-      ...options,
-      credentials: "include",
-    });
+    const response = await send();
+    if (response.status !== 401 || !shouldRefreshFor(path)) return response;
+    if (!(await refreshSession())) return response;
+    return await send();
   } catch {
     throw new ApiClientError(
       "Can't reach the server. Check your connection and try again.",
       "network",
     );
   }
+}
+
+async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
+  const response = await fetchWithSession(path, options);
 
   let responseBody: unknown;
   try {
@@ -140,20 +154,7 @@ export async function apiDelete<T>(path: string, body?: unknown): Promise<T> {
 export async function apiGetFile(
   path: string,
 ): Promise<{ blob: Blob; filename: string | null }> {
-  const baseUrl = API_BASE_URL.replace(/\/+$/, "");
-  let response: Response;
-
-  try {
-    response = await fetch(`${baseUrl}/api/v1${path}`, {
-      method: "GET",
-      credentials: "include",
-    });
-  } catch {
-    throw new ApiClientError(
-      "Can't reach the server. Check your connection and try again.",
-      "network",
-    );
-  }
+  const response = await fetchWithSession(path, { method: "GET" });
 
   if (!response.ok) {
     let responseBody: unknown;
