@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import {
+  clearLoginChoice,
+  parseLoginChoice,
+  saveLoginChoice,
+} from "@/features/auth/api/clinical-login-choice";
 
 // Backend address. Set NEXT_PUBLIC_API_URL in .env.local (then restart the dev server).
 const API_URL = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001"}/api/v1`;
@@ -118,6 +123,15 @@ export default function ClinicalLoginPage() {
 
       if (!res.ok) {
         setError("Login failed. Check your details and try again.");
+        return;
+      }
+
+      // FR-AUTH-05: several hospitals means no session yet; choose one first.
+      clearLoginChoice();
+      const choice = parseLoginChoice(await res.json().catch(() => null));
+      if (choice) {
+        saveLoginChoice(choice);
+        router.push("/choose-hospital");
         return;
       }
 
