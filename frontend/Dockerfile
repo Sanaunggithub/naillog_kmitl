@@ -16,6 +16,8 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
+# Browser API base URL; inlined into client code at build time.
+ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_TERMS_VERSION
 ARG NEXT_PUBLIC_TERMS_URL
 ARG NEXT_PUBLIC_PRIVACY_URL

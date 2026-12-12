@@ -12,17 +12,21 @@
 	}
 }
 
+# The API shares the app's origin because auth cookies are host-only:
+# the Next.js server must receive the same cookies the API sets.
 app.{$DOMAIN} {
 	import security_headers
-	reverse_proxy frontend:3000
-}
 
-api.{$DOMAIN} {
-	import security_headers
-	request_body {
-		max_size 30MB
+	handle /api/* {
+		request_body {
+			max_size 30MB
+		}
+		reverse_proxy backend:3001
 	}
-	reverse_proxy backend:3001
+
+	handle {
+		reverse_proxy frontend:3000
+	}
 }
 
 files.{$DOMAIN} {
