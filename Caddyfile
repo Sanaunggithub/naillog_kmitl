@@ -1,5 +1,9 @@
 {
 	email {$ACME_EMAIL:admin@example.com}
+	# Set CADDY_LOCAL_CERTS=local_certs for servers the internet cannot reach
+	# (campus/VPN only): Caddy then signs certificates with its own local CA
+	# instead of Let's Encrypt. Empty keeps public Let's Encrypt certificates.
+	{$CADDY_LOCAL_CERTS}
 }
 
 (security_headers) {
