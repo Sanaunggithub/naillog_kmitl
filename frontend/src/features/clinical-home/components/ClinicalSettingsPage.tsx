@@ -21,7 +21,7 @@ import {
 } from "@/features/account/api/account";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import ClinicalBottomNavigation from "@/features/clinical-home/components/ClinicalBottomNavigation";
-import { CLINICAL_SETTINGS_TAGS } from "@/features/clinical-home/data/clinical-settings";
+import MyTagsSection from "@/features/clinical-home/components/MyTagsSection";
 import useClinicalIdentity, {
   getClinicalDisplayName,
   getClinicalInitials,
@@ -1220,40 +1220,7 @@ export default function ClinicalSettingsPage() {
                 </p>
               </section>
 
-              <section
-                aria-labelledby="my-tags-heading"
-                className="mt-[20px] rounded-[19px] border border-[#e5dfdb] bg-white p-[16px] sm:p-[18px]"
-              >
-                <div className="flex items-center gap-[13px]">
-                  <span className="flex size-[42px] shrink-0 items-center justify-center rounded-[13px] bg-[#fde9e1] text-[#d94b00]">
-                    <ClinicalIcon className="size-[18px]" name="tag" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h2
-                      className="text-[15px] font-semibold text-[#211b17]"
-                      id="my-tags-heading"
-                    >
-                      My tags
-                    </h2>
-                    <p className="mt-[2px] text-[12px] text-[#716a65]">
-                      Personal tags for organizing patient records
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[12px] font-medium text-[#716a65]">
-                    {CLINICAL_SETTINGS_TAGS.length} tags
-                  </span>
-                </div>
-                <ul className="mt-[13px] flex flex-wrap gap-[6px]">
-                  {CLINICAL_SETTINGS_TAGS.map((tag) => (
-                    <li
-                      className="rounded-full bg-[#fde9e1] px-[10px] py-[5px] text-[11px] font-semibold text-[#c44700]"
-                      key={tag}
-                    >
-                      {tag}
-                    </li>
-                  ))}
-                </ul>
-              </section>
+              <MyTagsSection />
             </>
           ) : null}
         </div>

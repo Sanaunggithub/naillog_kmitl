@@ -17,16 +17,22 @@ import {
   type PatientDetail,
   type PatientUpdateInput,
 } from "@/features/patients/api/patients";
-import {
-  CLINICAL_PATIENT_TAG_PRESENTATION,
-  CLINICAL_PATIENT_TAG_FILTERS,
-  type ClinicalPatient,
-  type ClinicalPatientTagId,
-} from "@/features/patients/data/clinical-patients";
-import { PATIENT_TAG_PRESENTATION } from "@/features/patients/data/patient-tag-presentation";
+import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import type { PatientListTag } from "@/features/patients/api/patients";
 import type { ClinicalPatientProfile } from "@/features/patients/data/clinical-patient-profiles";
 import { ApiClientError } from "@/lib/api-client";
+import PatientTagsSection from "@/features/patients/components/PatientTagsSection";
+import { PATIENT_LIST_URL_KEY } from "@/features/patients/data/patient-list-url";
+import NationalityOptions from "@/features/patients/components/NationalityOptions";
+import { nationalityLabel } from "@/features/patients/data/nationalities";
+import {
+  hospitalNumberError,
+  NATIONALITY_ERROR,
+  NATIONALITY_HINT,
+  nameError,
+  phoneError,
+  toNationalityCode,
+} from "@/features/patients/patient-draft-validation";
 
 type ProfileFieldKey =
   | keyof Omit<ClinicalPatientProfile, "ageLabel" | "diagnosis">
@@ -72,7 +78,7 @@ function getEditValue(
     case "dateOfBirth":
       return patientRecord.dateOfBirth?.slice(0, 10) ?? "";
     case "nationality":
-      return patientRecord.nationality ?? "";
+      return patientRecord.nationality ? nationalityLabel(patientRecord.nationality) : "";
     case "mobilePhone":
       return patientRecord.mobilePhone ?? "";
     case "emailAddress":
@@ -84,12 +90,19 @@ function getUpdateFields(
   key: (typeof PROFILE_FIELDS)[number]["key"],
   value: string,
 ): Omit<PatientUpdateInput, "expectedUpdatedAt"> {
+  // Same rules as the API (UpdatePatientDto), so the user sees a clear message instead of a regex.
+  const invalid = (message: string | undefined) => {
+    if (message) throw new Error(message);
+  };
   switch (key) {
     case "hospitalNumber":
+      invalid(hospitalNumberError(value));
       return { patientHn: value };
     case "firstName":
+      invalid(nameError(value, "first name"));
       return { firstName: value };
     case "lastName":
+      invalid(nameError(value, "last name"));
       return { lastName: value };
     case "gender":
       if (!value) return { gender: null };
@@ -99,9 +112,13 @@ function getUpdateFields(
       throw new Error("Choose a valid gender.");
     case "dateOfBirth":
       return { dateOfBirth: value || null };
-    case "nationality":
-      return { nationality: value || null };
+    case "nationality": {
+      const nationality = toNationalityCode(value);
+      if (nationality === undefined) throw new Error(NATIONALITY_ERROR);
+      return { nationality };
+    }
     case "mobilePhone":
+      invalid(phoneError(value));
       return { mobilePhone: value || null };
     case "emailAddress":
       return { email: value || null };
@@ -182,6 +199,7 @@ function ProfileEditDialog({
             <input
               autoFocus
               className="mt-2 h-[48px] w-full rounded-[12px] border border-[#e5dfdb] px-3 text-[15px] text-[#211b17] outline-none focus:border-[#d94b00] focus:ring-2 focus:ring-[#d94b00]/15"
+              list={fieldKey === "nationality" ? "profile-nationality-options" : undefined}
               onChange={(event) => setNextValue(event.target.value)}
               type={
                 fieldKey === "dateOfBirth"
@@ -195,6 +213,14 @@ function ProfileEditDialog({
               value={nextValue}
             />
           )}
+          {fieldKey === "nationality" ? (
+            <>
+              <NationalityOptions id="profile-nationality-options" />
+              <span className="mt-2 block text-[12px] font-normal text-[#827a74]">
+                {NATIONALITY_HINT}
+              </span>
+            </>
+          ) : null}
         </label>
         {error ? (
           <p className="mt-3 text-[13px] text-[#b42318]" role="alert">
@@ -240,12 +266,19 @@ export default function PatientProfilePage({
   patientTags?: PatientListTag[];
 }) {
   const router = useRouter();
+  const [patientListHref, setPatientListHref] = useState("/doctor/patients");
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(PATIENT_LIST_URL_KEY);
+      if (saved?.startsWith("/doctor/patients")) setPatientListHref(saved);
+    } catch {
+      // Keep the plain list link.
+    }
+  }, []);
   const [patientRecord, setPatientRecord] = useState(initialPatientRecord);
-  const [tags, setTags] = useState<ClinicalPatientTagId[]>(patient.tags);
   const [editTarget, setEditTarget] = useState<
     (typeof PROFILE_FIELDS)[number]["key"] | null
   >(null);
-  const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState("");
@@ -264,7 +297,7 @@ export default function PatientProfilePage({
     ...initialProfile,
     gender: patientRecord.gender ?? "—",
     dateOfBirth: formatProfileDate(patientRecord.dateOfBirth),
-    nationality: patientRecord.nationality ?? "—",
+    nationality: nationalityLabel(patientRecord.nationality),
     mobilePhone: patientRecord.mobilePhone ?? "—",
     emailAddress: patientRecord.email ?? "—",
   };
@@ -274,10 +307,6 @@ export default function PatientProfilePage({
     return () => URL.revokeObjectURL(avatarUrl);
   }, [avatarUrl]);
 
-  const missingTags = CLINICAL_PATIENT_TAG_FILTERS.filter(
-    (tag): tag is { id: ClinicalPatientTagId; label: string } =>
-      tag.id !== "all" && !tags.includes(tag.id),
-  );
   const editValue = editTarget
     ? getEditValue(editTarget, patientRecord)
     : "";
@@ -358,11 +387,6 @@ export default function PatientProfilePage({
     }
   }
 
-  function selectTag(tagId: ClinicalPatientTagId) {
-    setTags((current) => [...current, tagId]);
-    setShowTagPicker(false);
-  }
-
   function openEditField(key: ProfileFieldKey) {
     setSaveError("");
     setEditTarget(key);
@@ -380,7 +404,7 @@ export default function PatientProfilePage({
           <Link
             aria-label="Back to patients"
             className="flex size-[42px] shrink-0 items-center justify-center rounded-full border border-[#e5dfdb] bg-white text-[#625b56] transition hover:bg-[#f4f0ed] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
-            href="/doctor/patients"
+            href={patientListHref}
           >
             <ClinicalIcon className="size-[20px]" name="back" />
           </Link>
@@ -491,92 +515,10 @@ export default function PatientProfilePage({
           </p>
         ) : null}
 
-        <section
-          aria-label="Personal tags"
-          className="relative mt-[18px] rounded-[18px] border border-[#e5dfdb] bg-white px-[14px] py-[13px] sm:mt-[22px] sm:px-[18px] sm:py-[15px]"
-        >
-          <h2 className="flex items-center gap-[7px] text-[12px] font-medium text-[#827a74] sm:text-[13px]">
-            <svg
-              aria-hidden="true"
-              className="size-[14px]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              viewBox="0 0 24 24"
-            >
-              <rect height="10" rx="2" width="14" x="5" y="11" />
-              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-            </svg>
-            My tags · only you see these
-          </h2>
-          <ul className="mt-[8px] flex flex-wrap items-center gap-[7px]">
-            {patientTags
-              ? patientTags.map((tag) => {
-                  const presentation = PATIENT_TAG_PRESENTATION[tag.color];
-                  return (
-                    <li key={tag.id}>
-                      <span
-                        className={`inline-flex items-center gap-[6px] rounded-full px-[10px] py-[6px] text-[12px] font-semibold ${presentation.badge}`}
-                      >
-                        <span
-                          className={`size-[9px] rounded-full ${presentation.dot}`}
-                        />
-                        {tag.name}
-                      </span>
-                    </li>
-                  );
-                })
-              : tags.map((tagId) => {
-                  const tag = CLINICAL_PATIENT_TAG_PRESENTATION[tagId];
-                  return (
-                    <li key={tagId}>
-                      <span
-                        className={`inline-flex items-center gap-[6px] rounded-full px-[10px] py-[6px] text-[12px] font-semibold ${tag.badge}`}
-                      >
-                        <span className={`size-[9px] rounded-full ${tag.dot}`} />
-                        {tag.label}
-                      </span>
-                    </li>
-                  );
-                })}
-            {!patientTags && (
-              <li>
-                <button
-                  aria-expanded={showTagPicker}
-                  className="inline-flex h-[31px] items-center gap-[5px] rounded-full border border-dashed border-[#d9d3cf] px-[10px] text-[12px] font-semibold text-[#625b56] hover:border-[#c95708] hover:text-[#c95708]"
-                  onClick={() => setShowTagPicker((current) => !current)}
-                  type="button"
-                >
-                  <ClinicalIcon className="size-[14px]" name="plus" />
-                  Tag
-                </button>
-              </li>
-            )}
-          </ul>
-          {showTagPicker && !patientTags && (
-            <div className="absolute left-[12px] top-full z-20 mt-2 w-[220px] rounded-[14px] border border-[#e5dfdb] bg-white p-2 shadow-lg">
-              {missingTags.length ? (
-                missingTags.map((tag) => (
-                  <button
-                    className="flex w-full items-center gap-2 rounded-[9px] px-2.5 py-2 text-left text-[13px] text-[#211b17] hover:bg-[#faf8f5]"
-                    key={tag.id}
-                    onClick={() => selectTag(tag.id)}
-                    type="button"
-                  >
-                    <span
-                      className={`size-[9px] rounded-full ${CLINICAL_PATIENT_TAG_PRESENTATION[tag.id].dot}`}
-                    />
-                    {tag.label}
-                  </button>
-                ))
-              ) : (
-                <p className="px-2.5 py-2 text-[12px] text-[#827a74]">
-                  All available tags are added.
-                </p>
-              )}
-            </div>
-          )}
-        </section>
+        <PatientTagsSection
+          initialTags={patientTags ?? []}
+          patientId={patientRecord.id}
+        />
 
         <section
           aria-label="Patient photo statistics"

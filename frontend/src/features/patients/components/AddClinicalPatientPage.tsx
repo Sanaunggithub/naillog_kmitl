@@ -5,11 +5,50 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import { usePatientCreation } from "@/features/patients/components/PatientCreationProvider";
+import { getNextPatientHn } from "@/features/patients/api/patients";
+import NationalityOptions from "@/features/patients/components/NationalityOptions";
+import {
+  hasPatientDraftErrors,
+  validatePatientDraft,
+  type PatientDraftErrors,
+  type PatientDraftField,
+} from "@/features/patients/patient-draft-validation";
 
 const GENDER_OPTIONS = ["Male", "Female", "Other"] as const;
 
+const FIELD_ORDER: PatientDraftField[] = [
+  "hospitalNumber",
+  "firstName",
+  "lastName",
+  "nationality",
+  "phone",
+];
+
+const FIELD_IDS: Record<PatientDraftField, string> = {
+  hospitalNumber: "patient-hn",
+  firstName: "patient-first-name",
+  lastName: "patient-last-name",
+  nationality: "patient-nationality",
+  phone: "patient-phone",
+};
+
 const FIELD_CLASS =
   "h-[62px] w-full rounded-[17px] border border-[#e5dfdb] bg-white px-[17px] text-[16px] text-[#211b17] outline-none transition placeholder:text-[#aaa39d] focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15 sm:h-[66px]";
+
+function fieldClass(error?: string) {
+  return error
+    ? `${FIELD_CLASS} border-[#d92d20] focus:border-[#d92d20] focus:ring-[#d92d20]/15`
+    : FIELD_CLASS;
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p className="mt-[6px] text-[13px] leading-[1.4] text-[#b42318]" id={id}>
+      {message}
+    </p>
+  );
+}
 
 function FieldLabel({
   children,
@@ -40,6 +79,37 @@ export default function AddClinicalPatientPage() {
   const router = useRouter();
   const { draft, updateDraft } = usePatientCreation();
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [errors, setErrors] = useState<PatientDraftErrors>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [nextHn, setNextHn] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getNextPatientHn()
+      .then((hn) => {
+        if (active) setNextHn(hn);
+      })
+      .catch(() => {
+        // The server still assigns an HN on save; only the preview is missing.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // After the first attempt, re-check as the user types so errors clear.
+  useEffect(() => {
+    if (submitted) setErrors(validatePatientDraft(draft));
+  }, [draft, submitted]);
+
+  function fieldProps(field: PatientDraftField) {
+    const message = errors[field];
+    return {
+      "aria-invalid": message ? true : undefined,
+      "aria-describedby": message ? `${FIELD_IDS[field]}-error` : undefined,
+      className: fieldClass(message),
+    };
+  }
 
   useEffect(() => {
     if (!draft.profilePhoto) {
@@ -54,6 +124,14 @@ export default function AddClinicalPatientPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const nextErrors = validatePatientDraft(draft);
+    setSubmitted(true);
+    setErrors(nextErrors);
+    if (hasPatientDraftErrors(nextErrors)) {
+      const firstInvalid = FIELD_ORDER.find((field) => nextErrors[field]);
+      if (firstInvalid) document.getElementById(FIELD_IDS[firstInvalid])?.focus();
+      return;
+    }
     router.push("/doctor/patients/new/consent");
   }
 
@@ -82,6 +160,7 @@ export default function AddClinicalPatientPage() {
         <form
           className="mt-[24px] space-y-[27px] sm:mt-[28px] sm:space-y-[31px]"
           id="add-clinical-patient-form"
+          noValidate
           onSubmit={handleSubmit}
         >
           <section
@@ -142,21 +221,44 @@ export default function AddClinicalPatientPage() {
             </h2>
 
             <div>
-              <FieldLabel htmlFor="patient-hn" required>
+              <FieldLabel htmlFor="patient-hn">
                 Patient ID (HN)
               </FieldLabel>
               <input
                 autoComplete="off"
-                className={FIELD_CLASS}
+                {...fieldProps("hospitalNumber")}
+                aria-describedby={
+                  errors.hospitalNumber ? "patient-hn-error" : "patient-hn-hint"
+                }
                 id="patient-hn"
+                maxLength={20}
                 name="hospitalNumber"
                 onChange={(event) =>
                   updateDraft({ hospitalNumber: event.target.value })
                 }
-                placeholder="HN-000000"
-                required
+                placeholder={nextHn ? `${nextHn} (automatic)` : "Automatic"}
                 value={draft.hospitalNumber}
               />
+              {errors.hospitalNumber ? (
+                <FieldError id="patient-hn-error" message={errors.hospitalNumber} />
+              ) : (
+                <p className="mt-[6px] text-[12px] leading-[1.45] text-[#827a74]" id="patient-hn-hint">
+                  {draft.hospitalNumber.trim() ? (
+                    <>
+                      Using the HN you typed.{" "}
+                      <button
+                        className="font-semibold text-[#d94b00] underline underline-offset-2"
+                        onClick={() => updateDraft({ hospitalNumber: "" })}
+                        type="button"
+                      >
+                        Use automatic HN
+                      </button>
+                    </>
+                  ) : (
+                    "Leave empty to assign the next HN automatically when the patient is saved. Type an HN only if the patient already has one."
+                  )}
+                </p>
+              )}
             </div>
 
             <div className="mt-[18px] grid grid-cols-2 gap-[13px] sm:mt-[20px] sm:gap-[16px]">
@@ -166,7 +268,7 @@ export default function AddClinicalPatientPage() {
                 </FieldLabel>
                 <input
                   autoComplete="given-name"
-                  className={FIELD_CLASS}
+                  {...fieldProps("firstName")}
                   id="patient-first-name"
                   name="firstName"
                   onChange={(event) =>
@@ -176,6 +278,7 @@ export default function AddClinicalPatientPage() {
                   required
                   value={draft.firstName}
                 />
+                <FieldError id="patient-first-name-error" message={errors.firstName} />
               </div>
               <div>
                 <FieldLabel htmlFor="patient-last-name" required>
@@ -183,7 +286,7 @@ export default function AddClinicalPatientPage() {
                 </FieldLabel>
                 <input
                   autoComplete="family-name"
-                  className={FIELD_CLASS}
+                  {...fieldProps("lastName")}
                   id="patient-last-name"
                   name="lastName"
                   onChange={(event) =>
@@ -193,6 +296,7 @@ export default function AddClinicalPatientPage() {
                   required
                   value={draft.lastName}
                 />
+                <FieldError id="patient-last-name-error" message={errors.lastName} />
               </div>
             </div>
 
@@ -246,14 +350,17 @@ export default function AddClinicalPatientPage() {
                   Nationality
                 </FieldLabel>
                 <input
-                  className={FIELD_CLASS}
+                  {...fieldProps("nationality")}
                   id="patient-nationality"
+                  list="patient-nationality-options"
                   name="nationality"
                   onChange={(event) =>
                     updateDraft({ nationality: event.target.value })
                   }
                   value={draft.nationality}
                 />
+                <NationalityOptions id="patient-nationality-options" />
+                <FieldError id="patient-nationality-error" message={errors.nationality} />
               </div>
             </div>
           </section>
@@ -277,7 +384,7 @@ export default function AddClinicalPatientPage() {
                 </div>
                 <input
                   autoComplete="tel-national"
-                  className={FIELD_CLASS}
+                  {...fieldProps("phone")}
                   id="patient-phone"
                   name="phone"
                   onChange={(event) =>
@@ -288,6 +395,7 @@ export default function AddClinicalPatientPage() {
                   value={draft.phone}
                 />
               </div>
+              <FieldError id="patient-phone-error" message={errors.phone} />
             </div>
 
             <div className="mt-[18px] sm:mt-[20px]">

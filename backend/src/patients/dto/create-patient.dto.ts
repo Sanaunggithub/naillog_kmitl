@@ -13,9 +13,11 @@ import {
 import { ObtainConsentDto } from '../../consent/dto/obtain-consent.dto';
 
 export class PatientFieldsDto {
+  /** Leave out (or blank) to have the server assign the next HN, e.g. 000123-69. */
+  @IsOptional()
   @IsString()
-  @Matches(/^[A-Za-z0-9-]{1,20}$/)
-  patientHn!: string;
+  @Matches(/^([A-Za-z0-9-]{1,20}|\s*)$/)
+  patientHn?: string;
 
   @IsString()
   @MaxLength(60)

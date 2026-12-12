@@ -14,8 +14,30 @@ import {
   type PatientTag,
 } from "@/features/patients/api/patients";
 import { PATIENT_TAG_PRESENTATION } from "@/features/patients/data/patient-tag-presentation";
+import { PATIENT_LIST_URL_KEY } from "@/features/patients/data/patient-list-url";
 
 const PAGE_SIZE = 20;
+const TAGS_PARAM = "tags";
+
+/** Tag ids kept in the URL (?tags=a,b) so the filter survives opening a patient and coming back. */
+function readTagIdsFromUrl(): string[] {
+  if (typeof window === "undefined") return [];
+  const value = new URLSearchParams(window.location.search).get(TAGS_PARAM);
+  return value ? [...new Set(value.split(",").filter(Boolean))] : [];
+}
+
+
+function writeTagIdsToUrl(tagIds: string[]) {
+  const url = new URL(window.location.href);
+  if (tagIds.length) url.searchParams.set(TAGS_PARAM, tagIds.join(","));
+  else url.searchParams.delete(TAGS_PARAM);
+  window.history.replaceState(window.history.state, "", url);
+  try {
+    sessionStorage.setItem(PATIENT_LIST_URL_KEY, `${url.pathname}${url.search}`);
+  } catch {
+    // Storage can be unavailable (private mode); Back then shows the full list.
+  }
+}
 
 function getPatientInitials(name: string) {
   const initials = name
@@ -113,7 +135,9 @@ export default function ClinicalPatientsPage() {
   const { snapshot: identitySnapshot } = useClinicalIdentity();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState("all");
+  // Empty means "All". Several tags show patients with any of them.
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [urlRead, setUrlRead] = useState(false);
   const [patients, setPatients] = useState<PatientListItem[]>([]);
   const [tags, setTags] = useState<PatientTag[]>([]);
   const [listStatus, setListStatus] = useState<
@@ -133,6 +157,23 @@ export default function ClinicalPatientsPage() {
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setSelectedTagIds(readTagIdsFromUrl());
+    setUrlRead(true);
+  }, []);
+
+  useEffect(() => {
+    if (urlRead) writeTagIdsToUrl(selectedTagIds);
+  }, [selectedTagIds, urlRead]);
+
+  function toggleTag(tagId: string) {
+    setSelectedTagIds((current) =>
+      current.includes(tagId)
+        ? current.filter((id) => id !== tagId)
+        : [...current, tagId],
+    );
+  }
+
+  useEffect(() => {
     const timeout = window.setTimeout(() => {
       setDebouncedQuery(query.trim());
     }, 300);
@@ -148,11 +189,11 @@ export default function ClinicalPatientsPage() {
         if (!active) return;
         setTags(result);
         setTagsStatus("ready");
-        setActiveFilter((current) =>
-          current !== "all" && !result.some((tag) => tag.id === current)
-            ? "all"
-            : current,
-        );
+        // Drop tags from an old link that were deleted since.
+        setSelectedTagIds((current) => {
+          const known = current.filter((id) => result.some((tag) => tag.id === id));
+          return known.length === current.length ? current : known;
+        });
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -168,7 +209,12 @@ export default function ClinicalPatientsPage() {
     };
   }, [router, tagsRetry]);
 
+  // With tags from a link, wait for the tag list so deleted tags are dropped first
+  // (the API rejects unknown tag ids).
+  const waitingForTags = selectedTagIds.length > 0 && tagsStatus === "loading";
+
   useEffect(() => {
+    if (!urlRead || waitingForTags) return;
     let active = true;
     const requestId = ++listRequestId.current;
     loadMoreInProgress.current = false;
@@ -182,7 +228,7 @@ export default function ClinicalPatientsPage() {
     getPatients({
       search: debouncedQuery || undefined,
       limit: PAGE_SIZE,
-      tagIds: activeFilter === "all" ? undefined : [activeFilter],
+      tagIds: selectedTagIds.length ? selectedTagIds : undefined,
     })
       .then((result) => {
         if (!active || requestId !== listRequestId.current) return;
@@ -204,7 +250,7 @@ export default function ClinicalPatientsPage() {
       active = false;
       if (listRequestId.current === requestId) listRequestId.current += 1;
     };
-  }, [activeFilter, debouncedQuery, listRetry, router]);
+  }, [selectedTagIds, debouncedQuery, listRetry, router, urlRead, waitingForTags]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadMoreInProgress.current) return;
@@ -218,7 +264,7 @@ export default function ClinicalPatientsPage() {
         search: debouncedQuery || undefined,
         limit: PAGE_SIZE,
         cursor: nextCursor,
-        tagIds: activeFilter === "all" ? undefined : [activeFilter],
+        tagIds: selectedTagIds.length ? selectedTagIds : undefined,
       });
       if (requestId !== listRequestId.current) return;
       setPatients((current) => [...current, ...result.items]);
@@ -236,7 +282,7 @@ export default function ClinicalPatientsPage() {
         setIsLoadingMore(false);
       }
     }
-  }, [activeFilter, debouncedQuery, nextCursor, router]);
+  }, [selectedTagIds, debouncedQuery, nextCursor, router]);
 
   useEffect(() => {
     const sentinel = loadMoreRef.current;
@@ -315,7 +361,7 @@ export default function ClinicalPatientsPage() {
             className="flex size-[40px] shrink-0 items-center justify-center rounded-full border border-[#e5dfdb] bg-white text-[#625b56] transition hover:border-[#d1c8c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708]"
             onClick={() => {
               setQuery("");
-              setActiveFilter("all");
+              setSelectedTagIds([]);
             }}
             title="Clear search and tag filters"
             type="button"
@@ -323,21 +369,22 @@ export default function ClinicalPatientsPage() {
             <ClinicalIcon className="size-[17px]" name="filter" />
           </button>
           <button
-            aria-pressed={activeFilter === "all"}
+            aria-pressed={selectedTagIds.length === 0}
             className={`inline-flex h-[40px] shrink-0 items-center gap-[7px] rounded-full border px-[14px] text-[13px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:px-[15px] sm:text-[14px] ${
-              activeFilter === "all"
+              selectedTagIds.length === 0
                 ? "border-[#211b17] bg-[#211b17] text-white"
                 : "border-[#e5dfdb] bg-white text-[#625b56] hover:border-[#d1c8c2]"
             }`}
-            onClick={() => setActiveFilter("all")}
+            onClick={() => setSelectedTagIds([])}
             type="button"
           >
             All
           </button>
           {tagsStatus === "ready" &&
             tags.map((tag) => {
-              const isActive = activeFilter === tag.id;
-              const tagStyle = PATIENT_TAG_PRESENTATION[tag.color];
+              const isActive = selectedTagIds.includes(tag.id);
+              const tagStyle =
+                PATIENT_TAG_PRESENTATION[tag.color] ?? PATIENT_TAG_PRESENTATION.grey;
               return (
                 <button
                   aria-pressed={isActive}
@@ -347,7 +394,7 @@ export default function ClinicalPatientsPage() {
                       : "border-[#e5dfdb] bg-white text-[#625b56] hover:border-[#d1c8c2]"
                   }`}
                   key={tag.id}
-                  onClick={() => setActiveFilter(tag.id)}
+                  onClick={() => toggleTag(tag.id)}
                   type="button"
                 >
                   <span
@@ -359,7 +406,15 @@ export default function ClinicalPatientsPage() {
               );
             })}
           {tagsStatus === "ready" && tags.length === 0 && (
-            <span>No tags yet</span>
+            <span className="shrink-0 px-[4px] text-[13px] text-[#716a65]">
+              No tags yet.{" "}
+              <Link
+                className="font-semibold text-[#d94b00] underline underline-offset-2"
+                href="/doctor/settings"
+              >
+                Create tags in Settings
+              </Link>
+            </span>
           )}
           {tagsStatus === "error" && (
             <button
@@ -371,6 +426,12 @@ export default function ClinicalPatientsPage() {
             </button>
           )}
         </div>
+
+        {selectedTagIds.length > 1 && (
+          <p className="mt-[10px] text-[12px] text-[#716a65]">
+            Showing patients with any of the selected tags.
+          </p>
+        )}
 
         <section
           aria-label="Patient records"
@@ -398,8 +459,10 @@ export default function ClinicalPatientsPage() {
             <p className="rounded-[17px] border border-[#e5dfdb] bg-white px-5 py-7 text-center text-[14px] text-[#716a65]">
               {debouncedQuery
                 ? "No patients match your search and filters."
-                : activeFilter !== "all"
-                  ? "No patients match this tag."
+                : selectedTagIds.length
+                  ? selectedTagIds.length === 1
+                    ? "No patients have this tag."
+                    : "No patients have any of these tags."
                   : "No patients yet. Use Add to create one."}
             </p>
           )}
