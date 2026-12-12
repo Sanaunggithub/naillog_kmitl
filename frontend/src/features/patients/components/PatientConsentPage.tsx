@@ -9,6 +9,12 @@ import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import useClinicalIdentity from "@/features/clinical-home/hooks/useClinicalIdentity";
 import { usePatientCreation } from "@/features/patients/components/PatientCreationProvider";
 import {
+  hasPatientDraftErrors,
+  NATIONALITY_ERROR,
+  toNationalityCode,
+  validatePatientDraft,
+} from "@/features/patients/patient-draft-validation";
+import {
   createPatient,
   uploadPatientPhoto,
 } from "@/features/patients/api/patients";
@@ -38,11 +44,9 @@ function getSignatureImage(signaturePaths: string[], activePath: string) {
 }
 
 function getNationalityCode(value: string) {
-  const nationality = value.trim();
-  if (!nationality) return undefined;
-  if (nationality.toLocaleLowerCase() === "thai") return "TH";
-  if (/^[a-z]{2}$/i.test(nationality)) return nationality.toUpperCase();
-  throw new Error("Enter nationality as a 2-letter country code, such as TH.");
+  const code = toNationalityCode(value);
+  if (code === undefined) throw new Error(NATIONALITY_ERROR);
+  return code ?? undefined;
 }
 
 function getMobilePhone(value: string) {
@@ -64,7 +68,7 @@ function getErrorMessage(
 export default function PatientConsentPage() {
   const router = useRouter();
   const { snapshot, retry: retryIdentity } = useClinicalIdentity();
-  const { draft } = usePatientCreation();
+  const { draft, restored, clearDraft } = usePatientCreation();
   const [signaturePaths, setSignaturePaths] = useState<string[]>([]);
   const [activePath, setActivePath] = useState("");
   const [isDrawing, setIsDrawing] = useState(false);
@@ -129,6 +133,9 @@ export default function PatientConsentPage() {
   const hasSignature =
     signaturePaths.length > 0 || activePath.includes(" L ");
   const identityReady = snapshot.status === "ready";
+  // A reload or a direct visit can arrive without step 1's details; never
+  // send an empty or invalid patient to the API.
+  const draftValid = !hasPatientDraftErrors(validatePatientDraft(draft));
   const currentDate = new Date();
   const displayedDate = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -191,7 +198,15 @@ export default function PatientConsentPage() {
   }
 
   async function submitConsent() {
-    if (!statement || !hasSignature || isSubmitting || savedPatientId) return;
+    if (
+      !statement ||
+      !hasSignature ||
+      !draftValid ||
+      isSubmitting ||
+      savedPatientId
+    ) {
+      return;
+    }
 
     setSubmitError("");
     setIsSubmitting(true);
@@ -217,7 +232,9 @@ export default function PatientConsentPage() {
               ? "other"
               : undefined;
       const createdPatient = await createPatient({
-        patientHn: draft.hospitalNumber.trim(),
+        ...(draft.hospitalNumber.trim()
+          ? { patientHn: draft.hospitalNumber.trim() }
+          : {}),
         firstName: draft.firstName.trim(),
         lastName: draft.lastName.trim(),
         ...(gender ? { gender } : {}),
@@ -230,10 +247,11 @@ export default function PatientConsentPage() {
         consent: {
           language: "en",
           signatureImage: getSignatureImage(signaturePaths, activePath),
-          signerName: patientName,
+          signerName: `${draft.firstName.trim()} ${draft.lastName.trim()}`,
           signerRole: "patient",
         },
       });
+      clearDraft();
       if (draft.profilePhoto) {
         try {
           await uploadPatientPhoto(createdPatient.id, draft.profilePhoto);
@@ -298,11 +316,27 @@ export default function PatientConsentPage() {
               {patientName || "New patient"}
             </span>
             <span className="mt-[2px] block text-[13px] leading-[1.35] text-[#827a74] sm:text-[14px]">
-              {hospitalNumber || "No HN"}{" "}
+              {hospitalNumber || "HN assigned on save"}{" "}
               <span className="mx-[4px]">·</span> New patient
             </span>
           </span>
         </section>
+
+        {restored && !draftValid && (
+          <div
+            className="mt-[14px] rounded-[14px] border border-[#f1c7c1] bg-[#fff7f5] px-4 py-3 text-[14px] leading-[1.5] text-[#a12d20]"
+            role="alert"
+          >
+            The patient&apos;s details are missing or incomplete.{" "}
+            <Link
+              className="font-semibold underline"
+              href="/doctor/patients/new"
+            >
+              Go back to step 1
+            </Link>{" "}
+            to check the HN and name before signing.
+          </div>
+        )}
 
         <article className="mt-[18px] rounded-[23px] border border-[#e5dfdb] bg-white px-[18px] py-[19px] sm:mt-[20px] sm:px-[23px] sm:py-[22px]">
           <h2 className="text-[19px] font-semibold leading-[1.35] text-[#211b17] sm:text-[21px]">
@@ -440,6 +474,7 @@ export default function PatientConsentPage() {
               isSubmitting ||
               (!savedPatientId &&
                 (!hasSignature ||
+                  !draftValid ||
                   !statement ||
                   statementLoading ||
                   Boolean(statementError) ||

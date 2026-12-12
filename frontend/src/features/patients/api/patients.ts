@@ -1,8 +1,10 @@
 import {
+  apiDelete,
   apiGet,
   apiPatch,
   apiPost,
   apiPostMultipart,
+  apiPut,
 } from "@/lib/api-client";
 
 export type PatientTagColor =
@@ -84,7 +86,8 @@ export interface PatientConsentInput {
 }
 
 export interface CreatePatientInput {
-  patientHn: string;
+  /** Leave out to have the server assign the next HN, e.g. 000123-69. */
+  patientHn?: string;
   firstName: string;
   lastName: string;
   gender?: "male" | "female" | "other";
@@ -180,8 +183,56 @@ export async function getPatients(
   );
 }
 
+/** Preview of the HN the next new patient gets when none is typed (e.g. 000123-69). */
+export async function getNextPatientHn(): Promise<string> {
+  return (await apiGet<{ patientHn: string }>("/patients/next-hn", { cache: "no-store" }))
+    .patientHn;
+}
+
 export async function getPatientTags(): Promise<PatientTag[]> {
   return apiGet<PatientTag[]>("/tags");
+}
+
+export const PATIENT_TAG_COLORS: PatientTagColor[] = [
+  "orange",
+  "red",
+  "yellow",
+  "green",
+  "teal",
+  "blue",
+  "purple",
+  "grey",
+];
+
+/** Personal tags belong to the current user in the current hospital (BR-06). */
+export async function createPatientTag(input: {
+  name: string;
+  color: PatientTagColor;
+}): Promise<PatientTag> {
+  return apiPost<PatientTag>("/tags", input);
+}
+
+export async function updatePatientTag(
+  id: string,
+  input: { name?: string; color?: PatientTagColor },
+): Promise<PatientTag> {
+  return apiPatch<PatientTag>(`/tags/${encodeURIComponent(id)}`, input);
+}
+
+/** Sets exactly which of the current user's tags are on a patient. */
+export async function replacePatientTags(
+  patientId: string,
+  tagIds: string[],
+): Promise<{ tags: PatientListTag[] }> {
+  return apiPut<{ tags: PatientListTag[] }>(
+    `/patients/${encodeURIComponent(patientId)}/tags`,
+    { tagIds },
+  );
+}
+
+/** Deleting a tag also removes it from every patient it was on. */
+export async function deletePatientTag(id: string): Promise<{ success: true }> {
+  return apiDelete<{ success: true }>(`/tags/${encodeURIComponent(id)}`);
 }
 
 export async function getPatient(id: string): Promise<PatientDetail> {

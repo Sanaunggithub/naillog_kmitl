@@ -8,6 +8,7 @@ import { ApiClientError } from "@/lib/api-client";
 import { getPatient, type PatientDetail } from "@/features/patients/api/patients";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import type { ClinicalPatientProfile } from "@/features/patients/data/clinical-patient-profiles";
+import { nationalityLabel } from "@/features/patients/data/nationalities";
 
 function formatDate(value: string | null, locale = "en-US") {
   if (!value) return "—";
@@ -37,7 +38,7 @@ function toProfileData(detail: PatientDetail) {
   const profile: ClinicalPatientProfile = {
     gender: detail.gender ?? "—",
     dateOfBirth: formatDate(detail.dateOfBirth, "en-GB"),
-    nationality: detail.nationality ?? "—",
+    nationality: nationalityLabel(detail.nationality),
     mobilePhone: detail.mobilePhone ?? "—",
     emailAddress: detail.email ?? "—",
     diagnosis: detail.diagnosisLabel ?? "No diagnosis recorded",
