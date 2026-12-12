@@ -6,10 +6,11 @@ encryption at rest, and a PDPA review are complete.
 ## Requirements
 
 - A Linux server with Docker Engine and the Docker Compose plugin.
-- A domain you control, with `app` and `files` DNS records pointing to the
-  server's public IP (for example, `app.example.com` and `files.example.com`).
-  The API is served from the app subdomain under `/api`, so the browser and the
-  Next.js server share the same host-only login cookies.
+- One public address: a DNS name pointing to the server (for example
+  `app.example.com`) or, without a domain, the server's IP address. The app,
+  the API (`/api`) and photo files (`/<MINIO_BUCKET>`) are all served from this
+  address, so the browser and the Next.js server share the same host-only login
+  cookies and no other DNS records are needed.
 - An SMTP account (username/password over STARTTLS or implicit TLS), or a
   trusted internal relay.
 - A firewall that allows only SSH (22), HTTP (80), and HTTPS (443). With UFW:
@@ -39,14 +40,14 @@ encryption at rest, and a PDPA review are complete.
    ```
 
    Replace every `REPLACE_` value with a separately generated secret. Set
-   `DOMAIN`, `SMTP_HOST`, `SMTP_PORT`, and `MAIL_FROM` to your real values.
+   `PUBLIC_HOST`, `SMTP_HOST`, `SMTP_PORT`, and `MAIL_FROM` to your real values.
    Set `SMTP_USER` and `SMTP_PASSWORD` to the relay credentials. For implicit
    TLS (commonly port 465), set `SMTP_SECURE=true`; otherwise keep
    `SMTP_SECURE=false` and `SMTP_REQUIRE_TLS=true` for STARTTLS. Leave both
    credentials blank only if the SMTP server is a trusted internal relay, and
    then explicitly set `ALLOW_UNAUTHENTICATED_SMTP=true`.
-   Update `FRONTEND_URL`, `ADMIN_WEB_URL` (the `/hospital-admin` page), and
-   `MINIO_PUBLIC_ENDPOINT` to use the same domain.
+   Set `FRONTEND_URL` and `ADMIN_WEB_URL` (the `/hospital-admin` page) to the
+   same address. Presigned photo URLs use `FRONTEND_URL` automatically.
    `MINIO_ROOT_USER` must be at most 20 characters; generate it with
    `openssl rand -hex 10`. Do not commit `.env.production`.
 3. Validate and start the services:
@@ -58,8 +59,8 @@ encryption at rest, and a PDPA review are complete.
    docker compose -f compose.prod.yaml --env-file .env.production ps
    ```
 
-   Caddy obtains HTTPS certificates automatically when both DNS records
-   point to this server and ports 80/443 are reachable. It accepts a 30 MB
+   Caddy obtains HTTPS certificates automatically when the DNS record points
+   to this server and ports 80/443 are reachable. It accepts a 30 MB
    request body so multipart overhead fits around the API's 25 MiB per-photo
    limit.
 4. Create the first system administrator. The command prompts for name, email,
@@ -69,7 +70,7 @@ encryption at rest, and a PDPA review are complete.
    docker compose -f compose.prod.yaml --env-file .env.production run --rm -it backend npm run bootstrap:admin
    ```
 
-5. Open `https://app.<your-domain>/system-admin` and sign in. Create a hospital,
+5. Open `<FRONTEND_URL>/system-admin` and sign in. Create a hospital,
    invite its hospital administrator, then sign in as that administrator and
    create and publish the hospital's consent statement before adding patients.
 
@@ -80,18 +81,23 @@ encryption at rest, and a PDPA review are complete.
 > `ssh -N -L 9001:<MINIO_CONTAINER_IP>:9001 <SERVER_USER>@<SERVER_HOST>`, then
 > visit `http://localhost:9001`. Close the tunnel when finished.
 
-## Campus or VPN-only server (no Let's Encrypt)
+## Campus or VPN-only server, or no domain yet
 
-Let's Encrypt can only issue certificates for servers the internet can reach.
-For a server reachable only on campus or through a VPN:
+Let's Encrypt can only issue certificates for DNS names the internet can reach.
+For a server reachable only on campus or through a VPN, or before a domain
+exists:
 
-1. Find the server's private IP with `hostname -I` (use the first address).
-2. Without a real domain, use sslip.io, which resolves any name containing an
-   IP to that IP. In `.env.production`, set `DOMAIN=<IP>.sslip.io` (for example
-   `DOMAIN=10.20.30.40.sslip.io`) and update `FRONTEND_URL`, `ADMIN_WEB_URL`
-   and `MINIO_PUBLIC_ENDPOINT` to match it.
-3. Set `CADDY_LOCAL_CERTS=local_certs`. Caddy then issues certificates from
-   its own local certificate authority (CA).
+1. Find the server's IP with `hostname -I` (the first address; `172.17.x.x`
+   and `172.18.x.x` are Docker's own networks).
+2. In `.env.production`, set `PUBLIC_HOST` to that IP and
+   `CADDY_LOCAL_CERTS=local_certs`, then set `FRONTEND_URL` and `ADMIN_WEB_URL`
+   to `https://<IP>` (plus the port, see below). Caddy then issues
+   certificates from its own local certificate authority (CA).
+3. If another web server on the host already uses port 80 or 443 (Docker
+   reports `failed to bind host port ... address already in use`), set free
+   ports such as `HTTP_PORT=8080` and `HTTPS_PORT=8443` and include the HTTPS
+   port in the URLs, for example `FRONTEND_URL=https://10.20.30.40:8443`.
+   Check that the campus firewall allows the chosen HTTPS port.
 4. After the first start, copy Caddy's root certificate off the server:
 
    ```bash
@@ -101,21 +107,24 @@ For a server reachable only on campus or through a VPN:
    Install `naillog-root.crt` as a trusted root on every device that uses
    Naillog (macOS: Keychain Access, System, "Always Trust"; Windows: "Trusted
    Root Certification Authorities"; iOS/Android: install the profile, then
-   enable full trust). Without it, browsers show a warning and photos from
-   `files.<domain>` fail to load. Keep this file; it stays valid while the
-   `caddy_data` volume exists.
+   enable full trust). Without it, browsers show a warning. Keep this file; it
+   stays valid while the `caddy_data` volume exists.
 
-If another web server on the host already uses port 80 or 443 (Docker reports
-`failed to bind host port ... address already in use`), set free ports such as
-`HTTP_PORT=8080` and `HTTPS_PORT=8443`, and add the HTTPS port to the public
-URLs, for example `FRONTEND_URL=https://app.<IP>.sslip.io:8443` and
-`MINIO_PUBLIC_ENDPOINT=https://files.<IP>.sslip.io:8443`. Let's Encrypt needs
-ports 80/443, so non-standard ports require `CADDY_LOCAL_CERTS=local_certs`.
-Check that the campus firewall allows the chosen HTTPS port.
+### Moving to a domain later
 
-If campus DNS refuses to resolve sslip.io names to private addresses, add
-`<IP> app.<IP>.sslip.io files.<IP>.sslip.io` to each device's hosts file, or
-ask IT to create DNS records for the app and files names.
+When a DNS name (for example `naillog.kmitl.ac.th`) points to the server, set
+`PUBLIC_HOST` to it and update `FRONTEND_URL` and `ADMIN_WEB_URL`. If the
+server is reachable from the internet on ports 80/443, also set
+`HTTP_PORT=80`, `HTTPS_PORT=443` and an empty `CADDY_LOCAL_CERTS` to switch to
+Let's Encrypt. Then rebuild, because the frontend embeds its API address at
+build time:
+
+```bash
+docker compose -f compose.prod.yaml --env-file .env.production up -d --build
+```
+
+Data, photos and accounts are unchanged. Users who signed in at the old
+address sign in again at the new one.
 
 ## Backups
 
