@@ -37,9 +37,16 @@ export class InMemoryStorageFake {
     return Promise.resolve();
   }
 
-  presignedGetUrl(key: string): Promise<string> {
+  presignedGetUrl(
+    key: string,
+    _expirySeconds?: number,
+    downloadName?: string,
+  ): Promise<string> {
+    const url = `https://object-storage.test/presigned/${encodeURIComponent(key)}`;
     return Promise.resolve(
-      `https://object-storage.test/presigned/${encodeURIComponent(key)}`,
+      downloadName
+        ? `${url}?filename=${encodeURIComponent(downloadName)}`
+        : url,
     );
   }
 }

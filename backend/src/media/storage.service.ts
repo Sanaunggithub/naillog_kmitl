@@ -95,11 +95,28 @@ export class StorageService {
     }
   }
 
-  async presignedGetUrl(key: string, expirySeconds = 300): Promise<string> {
+  /**
+   * @param downloadName optional ASCII file name; the browser shows the file
+   *   inline and uses this name for "Save as" and downloads.
+   */
+  async presignedGetUrl(
+    key: string,
+    expirySeconds = 300,
+    downloadName?: string,
+  ): Promise<string> {
+    if (!downloadName) {
+      return this.presigningClient.presignedGetObject(
+        this.bucket,
+        key,
+        expirySeconds,
+      );
+    }
+    const safeName = downloadName.replace(/[^A-Za-z0-9._-]/g, '_');
     return this.presigningClient.presignedGetObject(
       this.bucket,
       key,
       expirySeconds,
+      { 'response-content-disposition': `inline; filename="${safeName}"` },
     );
   }
 

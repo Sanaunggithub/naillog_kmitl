@@ -876,7 +876,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
     expect(imageNames).toHaveLength(2);
     for (const name of imageNames) {
       expect(name).toMatch(
-        /^[a-z_-]+-d[1-5]-(clinical|dermoscope)-\d{8}-\d{6}-[a-f0-9]{8}\.png$/,
+        /^UA-[A-Za-z0-9-]+_(LH|RH|LF|RF)-D[1-5]_(Clinical|Dermoscope)_\d{8}-\d{6}_[a-f0-9]{8}\.png$/,
       );
       expect(name).not.toContain('Upload');
       expect(entries.get(name)).toEqual(png);

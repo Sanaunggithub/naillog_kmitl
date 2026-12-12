@@ -54,7 +54,7 @@ function PhotoFrame({
           <img
             alt={`${image.mode} nail photo for ${areaLabel}, ${digitName}, ${image.dateLabel}`}
             className="size-full object-contain"
-            src={image.thumbnailUrl ?? image.originalUrl}
+            src={image.thumbnailUrl ?? image.displayUrl}
           />
           <span className="absolute bottom-[12px] left-[12px] flex flex-wrap gap-[6px] sm:bottom-[15px] sm:left-[15px]">
             <span className="rounded-full bg-[#211b17]/75 px-[11px] py-[6px] text-[11px] font-semibold text-white sm:text-[12px]">
@@ -398,7 +398,7 @@ export default function PatientPhotoGalleryPage({
                               <img
                                 alt={`${photo.mode} nail photo from ${log.dateLabel}`}
                                 className="size-full object-cover"
-                                src={photo.thumbnailUrl ?? photo.originalUrl}
+                                src={photo.thumbnailUrl ?? photo.displayUrl}
                               />
                               <span className="absolute bottom-[5px] left-[5px] flex size-[21px] items-center justify-center rounded-full bg-[#211b17]/70 text-[10px] font-bold text-white">
                                 {photo.mode === "clinical" ? "C" : "D"}

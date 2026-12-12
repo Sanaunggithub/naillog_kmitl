@@ -30,6 +30,8 @@ export interface PatientPhotoGalleryPhoto {
   dateLabel: string;
   time: string;
   originalUrl: string;
+  /** The photo as saved by the user (crop and rotation applied). */
+  displayUrl: string;
   thumbnailUrl: string | null;
 }
 
@@ -71,6 +73,7 @@ export function mapPatientPhotoGallery(response: PatientPhotoGalleryResponse) {
       dateLabel: log.dateLabel,
       time: log.time,
       originalUrl: photo.originalUrl,
+      displayUrl: photo.displayUrl ?? photo.originalUrl,
       thumbnailUrl: photo.thumbnailUrl,
     }));
   });

@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ApiClientError } from "@/lib/api-client";
 import { ClinicalIcon, type ClinicalIconName } from "@/features/clinical-home/components/ClinicalIcon";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import {
@@ -19,6 +21,8 @@ export type PatientPhotoLogNoteView = {
   role: string;
   time: string;
   text: string;
+  /** e.g. "Edited 15:30 by Dr. Doctor A"; null when never edited. */
+  edited?: string | null;
 };
 
 export type PatientPhotoLogDetailView = {
@@ -37,7 +41,40 @@ export type PatientPhotoLogPhotoView = {
   mode: PhotoLogMode;
 };
 
-function NoteCard({ note }: { note: PatientPhotoLogNoteView }) {
+function NoteCard({
+  note,
+  onEdit,
+  onDelete,
+}: {
+  note: PatientPhotoLogNoteView;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function close(event: MouseEvent | KeyboardEvent) {
+      if (event instanceof KeyboardEvent) {
+        if (event.key === "Escape") setMenuOpen(false);
+        return;
+      }
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menuOpen]);
+
+  function choose(action: () => void) {
+    setMenuOpen(false);
+    action();
+  }
+
   return (
     <article className="rounded-[18px] border border-[#e5dfdb] bg-white p-[14px] sm:p-[17px]">
       <header className="flex items-start gap-[10px]">
@@ -50,15 +87,44 @@ function NoteCard({ note }: { note: PatientPhotoLogNoteView }) {
           </h3>
           <p className="mt-[2px] text-[12px] text-[#827a74] sm:text-[13px]">
             {note.role} · {note.time}
+            {note.edited && <span className="italic"> · {note.edited}</span>}
           </p>
         </div>
-        <button
-          aria-label={`More options for note by ${note.author}`}
-          className="flex size-[30px] items-center justify-center rounded-full text-[19px] font-semibold text-[#827a74] hover:bg-[#faf8f5]"
-          type="button"
-        >
-          ···
-        </button>
+        <div className="relative" ref={menuRef}>
+          <button
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-label={`More options for note by ${note.author}`}
+            className="flex size-[30px] items-center justify-center rounded-full text-[19px] font-semibold text-[#827a74] hover:bg-[#faf8f5]"
+            onClick={() => setMenuOpen((open) => !open)}
+            type="button"
+          >
+            ···
+          </button>
+          {menuOpen && (
+            <div
+              className="absolute right-0 top-[34px] z-10 w-[150px] overflow-hidden rounded-[13px] border border-[#e5dfdb] bg-white py-[4px] shadow-lg"
+              role="menu"
+            >
+              <button
+                className="block w-full px-[14px] py-[9px] text-left text-[13px] font-medium text-[#211b17] hover:bg-[#faf8f5]"
+                onClick={() => choose(onEdit)}
+                role="menuitem"
+                type="button"
+              >
+                Edit note
+              </button>
+              <button
+                className="block w-full px-[14px] py-[9px] text-left text-[13px] font-medium text-[#b42318] hover:bg-[#fef3f2]"
+                onClick={() => choose(onDelete)}
+                role="menuitem"
+                type="button"
+              >
+                Delete note
+              </button>
+            </div>
+          )}
+        </div>
       </header>
       <p className="mt-[10px] whitespace-pre-wrap text-[14px] leading-[1.55] text-[#211b17] sm:text-[15px]">
         {note.text}
@@ -120,36 +186,117 @@ export default function PatientPhotoLogDetailPage({
   log,
   initialMode,
   photos,
+  onAddNote,
+  onEditNote,
+  onDeleteNote,
 }: {
   patient: ClinicalPatient;
   log: PatientPhotoLogDetailView;
   initialMode: PhotoLogMode;
   photos: PatientPhotoLogPhotoView[];
+  /** Saves a note and resolves with the log's notes as stored on the server. */
+  onAddNote: (text: string) => Promise<PatientPhotoLogNoteView[]>;
+  /** Edits a note (old text kept in version history) and resolves with the stored notes. */
+  onEditNote: (noteId: string, text: string) => Promise<PatientPhotoLogNoteView[]>;
+  /** Soft-deletes a note and resolves with the stored notes. */
+  onDeleteNote: (noteId: string, reason?: string) => Promise<PatientPhotoLogNoteView[]>;
 }) {
+  const router = useRouter();
   const [mode, setMode] = useState<PhotoLogMode>(initialMode);
   const [notes, setNotes] = useState(log.notes);
-  const [showAddNote, setShowAddNote] = useState(false);
+  // null: closed; { note: null }: adding; { note }: editing that note.
+  const [noteDialog, setNoteDialog] = useState<{
+    note: PatientPhotoLogNoteView | null;
+  } | null>(null);
   const [noteText, setNoteText] = useState("");
+  const [deletingNote, setDeletingNote] = useState<PatientPhotoLogNoteView | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState("");
   const clinicalCount = log.clinicalPhotoCount;
   const dermoscopeCount = log.dermoscopePhotoCount;
+  const editingNote = noteDialog?.note ?? null;
+  const trimmedNote = noteText.trim();
+  const noteUnchanged = editingNote !== null && trimmedNote === editingNote.text.trim();
 
-  function saveNote() {
-    const text = noteText.trim();
-    if (!text) return;
-    const note: PatientPhotoLogNoteView = {
-      id: `local-note-${Date.now()}`,
-      author: "You",
-      initials: "Y",
-      role: "Doctor",
-      time: new Intl.DateTimeFormat("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date()),
-      text,
-    };
-    setNotes((current) => [...current, note]);
+  function openNoteDialog(note: PatientPhotoLogNoteView | null) {
+    setNoteDialog({ note });
+    setNoteText(note?.text ?? "");
+    setNoteError("");
+  }
+
+  function closeNoteDialog() {
+    if (savingNote) return;
+    setNoteDialog(null);
     setNoteText("");
-    setShowAddNote(false);
+    setNoteError("");
+  }
+
+  function openDeleteDialog(note: PatientPhotoLogNoteView) {
+    setDeletingNote(note);
+    setDeleteReason("");
+    setNoteError("");
+  }
+
+  function closeDeleteDialog() {
+    if (savingNote) return;
+    setDeletingNote(null);
+    setDeleteReason("");
+    setNoteError("");
+  }
+
+  /** Runs a note change; on failure keeps the dialog open with what was typed. */
+  async function runNoteChange(
+    change: () => Promise<PatientPhotoLogNoteView[]>,
+    fallback: string,
+  ) {
+    setSavingNote(true);
+    setNoteError("");
+    try {
+      setNotes(await change());
+      return true;
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return false;
+      }
+      setNoteError(error instanceof Error && error.message ? error.message : fallback);
+      return false;
+    } finally {
+      setSavingNote(false);
+    }
+  }
+
+  async function saveNote() {
+    if (!trimmedNote || savingNote || noteUnchanged) return;
+    if (trimmedNote.length > 5000) {
+      setNoteError("Notes can be up to 5,000 characters.");
+      return;
+    }
+    const saved = await runNoteChange(
+      () =>
+        editingNote
+          ? onEditNote(editingNote.id, trimmedNote)
+          : onAddNote(trimmedNote),
+      "Couldn't save the note. Please try again.",
+    );
+    if (saved) {
+      setNoteDialog(null);
+      setNoteText("");
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deletingNote || savingNote) return;
+    const reason = deleteReason.trim();
+    const deleted = await runNoteChange(
+      () => onDeleteNote(deletingNote.id, reason || undefined),
+      "Couldn't delete the note. Please try again.",
+    );
+    if (deleted) {
+      setDeletingNote(null);
+      setDeleteReason("");
+    }
   }
 
   return (
@@ -257,7 +404,7 @@ export default function PatientPhotoLogDetailPage({
             </h2>
             <button
               className="inline-flex h-[43px] items-center gap-[7px] rounded-[13px] bg-[#d94b00] px-[15px] text-[13px] font-semibold text-white transition hover:bg-[#c94300] sm:h-[48px] sm:px-[17px] sm:text-[14px]"
-              onClick={() => setShowAddNote(true)}
+              onClick={() => openNoteDialog(null)}
               type="button"
             >
               <ClinicalIcon className="size-[16px]" name="plus" />
@@ -266,51 +413,117 @@ export default function PatientPhotoLogDetailPage({
           </div>
           <div className="space-y-[9px] sm:space-y-[11px]">
             {notes.map((note) => (
-              <NoteCard key={note.id} note={note} />
+              <NoteCard
+                key={note.id}
+                note={note}
+                onDelete={() => openDeleteDialog(note)}
+                onEdit={() => openNoteDialog(note)}
+              />
             ))}
           </div>
         </section>
       </div>
 
-      {showAddNote && (
+      {noteDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-5 py-6">
           <section
-            aria-labelledby="add-note-title"
+            aria-labelledby="note-dialog-title"
             aria-modal="true"
             className="w-full max-w-[480px] rounded-[21px] bg-white p-[20px] text-[#211b17] shadow-2xl sm:p-[24px]"
             role="dialog"
           >
-            <h2 className="text-[18px] font-semibold" id="add-note-title">
-              Add a note
+            <h2 className="text-[18px] font-semibold" id="note-dialog-title">
+              {editingNote ? "Edit note" : "Add a note"}
             </h2>
             <p className="mt-[5px] text-[12px] leading-[1.5] text-[#827a74]">
-              This prototype keeps new notes in this page only.
+              {editingNote
+                ? "The previous text is kept in the note's history."
+                : "Saved to this photo log with your name and role."}
             </p>
             <textarea
+              aria-label="Note"
               autoFocus
+              disabled={savingNote}
+              maxLength={5000}
               className="mt-[14px] min-h-[118px] w-full resize-y rounded-[13px] border border-[#e5dfdb] p-[12px] text-[14px] outline-none focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
               onChange={(event) => setNoteText(event.target.value)}
               placeholder="Write a note about this visit..."
               value={noteText}
             />
+            {noteError && (
+              <p className="mt-[8px] text-[13px] text-[#b42318]" role="alert">
+                {noteError}
+              </p>
+            )}
             <div className="mt-[12px] grid grid-cols-2 gap-[9px]">
               <button
                 className="h-[44px] rounded-[13px] border border-[#e5dfdb] bg-[#faf8f5] text-[13px] font-semibold"
-                onClick={() => {
-                  setShowAddNote(false);
-                  setNoteText("");
-                }}
+                disabled={savingNote}
+                onClick={closeNoteDialog}
                 type="button"
               >
                 Cancel
               </button>
               <button
                 className="h-[44px] rounded-[13px] bg-[#d94b00] text-[13px] font-semibold text-white disabled:opacity-50"
-                disabled={!noteText.trim()}
-                onClick={saveNote}
+                disabled={!trimmedNote || noteUnchanged || savingNote}
+                onClick={() => void saveNote()}
                 type="button"
               >
-                Add note
+                {savingNote ? "Saving..." : editingNote ? "Save changes" : "Add note"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {deletingNote && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-5 py-6">
+          <section
+            aria-labelledby="delete-note-title"
+            aria-modal="true"
+            className="w-full max-w-[440px] rounded-[21px] bg-white p-[20px] text-[#211b17] shadow-2xl sm:p-[24px]"
+            role="alertdialog"
+          >
+            <h2 className="text-[18px] font-semibold" id="delete-note-title">
+              Delete this note?
+            </h2>
+            <p className="mt-[5px] text-[13px] leading-[1.5] text-[#625b56]">
+              The note by {deletingNote.author} will be removed from this photo log. A
+              hospital admin can restore it.
+            </p>
+            <label className="mt-[14px] block text-[12px] font-semibold text-[#625b56]" htmlFor="delete-note-reason">
+              Reason (optional)
+            </label>
+            <input
+              className="mt-[6px] h-[42px] w-full rounded-[12px] border border-[#e5dfdb] px-[12px] text-[14px] outline-none focus:border-[#c95708] focus:ring-2 focus:ring-[#c95708]/15"
+              disabled={savingNote}
+              id="delete-note-reason"
+              maxLength={500}
+              onChange={(event) => setDeleteReason(event.target.value)}
+              value={deleteReason}
+            />
+            {noteError && (
+              <p className="mt-[8px] text-[13px] text-[#b42318]" role="alert">
+                {noteError}
+              </p>
+            )}
+            <div className="mt-[14px] grid grid-cols-2 gap-[9px]">
+              <button
+                className="h-[44px] rounded-[13px] border border-[#e5dfdb] bg-[#faf8f5] text-[13px] font-semibold"
+                disabled={savingNote}
+                onClick={closeDeleteDialog}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="h-[44px] rounded-[13px] bg-[#b42318] text-[13px] font-semibold text-white disabled:opacity-50"
+                disabled={savingNote}
+                onClick={() => void confirmDelete()}
+                type="button"
+              >
+                {savingNote ? "Deleting..." : "Delete note"}
               </button>
             </div>
           </section>

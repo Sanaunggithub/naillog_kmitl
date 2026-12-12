@@ -16,7 +16,14 @@ import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import { diffObjects } from '../audit/diff-objects';
 import { ConsentService } from '../consent/consent.service';
-import { detectImageType, imageDetails } from '../media/image-processing';
+import {
+  detectImageType,
+  hasPhotoEdits,
+  imageDetails,
+  readPhotoCrop,
+  renderDisplayImage,
+} from '../media/image-processing';
+import { photoExtension, photoFileName } from '../media/photo-file-name';
 import { StorageService } from '../media/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -104,11 +111,22 @@ export class PhotoLogsService {
     }
 
     const details = await imageDetails(file.buffer, image);
+    // The original is stored untouched; the user's crop/rotation is applied to
+    // a separate display copy, which the app and its thumbnail show.
+    const display = await renderDisplayImage(
+      file.buffer,
+      image,
+      fields.rotationDegrees,
+      fields.cropSettings,
+    );
     const photoId = randomUUID();
-    const originalFileKey = `hospitals/${hospitalId}/patients/${patientId}/photos/${photoId}/original.${image.extension}`;
-    const thumbnailFileKey = details.thumbnail
-      ? `hospitals/${hospitalId}/patients/${patientId}/photos/${photoId}/thumbnail.jpg`
+    const photoPrefix = `hospitals/${hospitalId}/patients/${patientId}/photos/${photoId}`;
+    const originalFileKey = `${photoPrefix}/original.${image.extension}`;
+    const displayFileKey = display
+      ? `${photoPrefix}/display.${display.extension}`
       : null;
+    const thumbnail = display?.thumbnail ?? details.thumbnail;
+    const thumbnailFileKey = thumbnail ? `${photoPrefix}/thumbnail.jpg` : null;
     const uploadedKeys: string[] = [];
     let created: Photo;
 
@@ -119,12 +137,16 @@ export class PhotoLogsService {
         image.contentType,
       );
       uploadedKeys.push(originalFileKey);
-      if (details.thumbnail && thumbnailFileKey) {
+      if (display && displayFileKey) {
         await this.storage.putObject(
-          thumbnailFileKey,
-          details.thumbnail,
-          'image/jpeg',
+          displayFileKey,
+          display.buffer,
+          display.contentType,
         );
+        uploadedKeys.push(displayFileKey);
+      }
+      if (thumbnail && thumbnailFileKey) {
+        await this.storage.putObject(thumbnailFileKey, thumbnail, 'image/jpeg');
         uploadedKeys.push(thumbnailFileKey);
       }
 
@@ -154,6 +176,7 @@ export class PhotoLogsService {
             clientPhotoId: fields.idempotencyKey,
             uploadStatus: 'uploaded',
             originalFileKey,
+            displayFileKey,
             thumbnailFileKey,
             contentType: image.contentType,
             fileSizeBytes: BigInt(file.size),
@@ -409,6 +432,7 @@ export class PhotoLogsService {
   ) {
     const hospitalId = requireHospital(context);
     await this.requireActivePatient(patientId, hospitalId);
+    const patientHn = await this.patientHn(patientId);
     const filters = parseGalleryFilters(query);
     const photos = await this.prisma.photo.findMany({
       where: {
@@ -447,7 +471,7 @@ export class PhotoLogsService {
         capturedAt: photo.photoLog.capturedAt,
         photos: [],
       };
-      group.photos.push(await this.toGalleryPhoto(photo));
+      group.photos.push(await this.toGalleryPhoto(photo, patientHn));
       groups.set(photo.photoLogId, group);
     }
     return { groups: [...groups.values()] };
@@ -464,70 +488,182 @@ export class PhotoLogsService {
     if (!keys.length)
       throw new BadRequestException('At least one field is required');
 
-    return this.prisma.$transaction(async (tx) => {
-      const current = await tx.photo.findFirst({
-        where: {
-          id: photoId,
-          hospitalId,
-          status: 'active',
-          deletedAt: null,
-          photoLog: {
+    const rendered =
+      input.cropSettings !== undefined || input.rotationDegrees !== undefined
+        ? await this.renderEditedFiles(hospitalId, photoId, input)
+        : null;
+
+    let previousKeys: (string | null)[] = [];
+    let result: Awaited<ReturnType<PhotoLogsService['toPhotoResponse']>>;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        const current = await tx.photo.findFirst({
+          where: {
+            id: photoId,
+            hospitalId,
             status: 'active',
             deletedAt: null,
-            patient: { status: 'active', deletedAt: null },
+            photoLog: {
+              status: 'active',
+              deletedAt: null,
+              patient: { status: 'active', deletedAt: null },
+            },
           },
-        },
-      });
-      if (!current) throw new NotFoundException('Photo not found');
+        });
+        if (!current) throw new NotFoundException('Photo not found');
 
-      const data: Prisma.PhotoUpdateInput = {
-        ...(input.area !== undefined ? { area: input.area } : {}),
-        ...(input.digit !== undefined ? { digit: input.digit } : {}),
-        ...(input.mode !== undefined ? { mode: input.mode } : {}),
-        ...(input.cropSettings !== undefined
-          ? {
-              cropSettings:
-                input.cropSettings === null
-                  ? Prisma.DbNull
-                  : (input.cropSettings as Prisma.InputJsonObject),
-            }
-          : {}),
-        ...(input.rotationDegrees !== undefined
-          ? { rotationDegrees: input.rotationDegrees }
-          : {}),
-      };
-      const updated = await tx.photo.update({
-        where: { id: current.id },
-        data,
+        const data: Prisma.PhotoUpdateInput = {
+          ...(input.area !== undefined ? { area: input.area } : {}),
+          ...(input.digit !== undefined ? { digit: input.digit } : {}),
+          ...(input.mode !== undefined ? { mode: input.mode } : {}),
+          ...(input.cropSettings !== undefined
+            ? {
+                cropSettings:
+                  input.cropSettings === null
+                    ? Prisma.DbNull
+                    : (input.cropSettings as Prisma.InputJsonObject),
+              }
+            : {}),
+          ...(input.rotationDegrees !== undefined
+            ? { rotationDegrees: input.rotationDegrees }
+            : {}),
+          ...(rendered
+            ? {
+                displayFileKey: rendered.displayFileKey,
+                thumbnailFileKey: rendered.thumbnailFileKey,
+              }
+            : {}),
+        };
+        if (rendered) {
+          previousKeys = [current.displayFileKey, current.thumbnailFileKey];
+        }
+        const updated = await tx.photo.update({
+          where: { id: current.id },
+          data,
+        });
+        await this.audit.record(
+          {
+            ...buildAuditContext(context, request),
+            action: AuditAction.UPDATED,
+            itemType: AuditItemType.PHOTO,
+            itemId: current.id,
+            patientId: current.patientId,
+            changes: diffObjects(
+              {
+                area: current.area,
+                digit: current.digit,
+                mode: current.mode,
+                cropSettings: current.cropSettings,
+                rotationDegrees: current.rotationDegrees,
+              },
+              {
+                area: updated.area,
+                digit: updated.digit,
+                mode: updated.mode,
+                cropSettings: updated.cropSettings,
+                rotationDegrees: updated.rotationDegrees,
+              },
+            ),
+          },
+          tx,
+        );
+        return this.toPhotoResponse(updated);
       });
-      await this.audit.record(
-        {
-          ...buildAuditContext(context, request),
-          action: AuditAction.UPDATED,
-          itemType: AuditItemType.PHOTO,
-          itemId: current.id,
-          patientId: current.patientId,
-          changes: diffObjects(
-            {
-              area: current.area,
-              digit: current.digit,
-              mode: current.mode,
-              cropSettings: current.cropSettings,
-              rotationDegrees: current.rotationDegrees,
-            },
-            {
-              area: updated.area,
-              digit: updated.digit,
-              mode: updated.mode,
-              cropSettings: updated.cropSettings,
-              rotationDegrees: updated.rotationDegrees,
-            },
-          ),
-        },
-        tx,
-      );
-      return this.toPhotoResponse(updated);
+    } catch (error) {
+      if (rendered) {
+        await this.removeUploadedObjects(rendered.uploadedKeys, error);
+      }
+      throw error;
+    }
+
+    // The old display copy and thumbnail are no longer referenced.
+    for (const key of previousKeys) {
+      if (key && !rendered?.uploadedKeys.includes(key)) {
+        await this.storage.removeObject(key).catch(() => undefined);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Re-renders the display copy and thumbnail from the untouched original for
+   * a crop/rotation change. New objects get unique keys so a failed update
+   * never overwrites the files the current row points to.
+   */
+  private async renderEditedFiles(
+    hospitalId: string,
+    photoId: string,
+    input: UpdatePhotoDto,
+  ): Promise<{
+    displayFileKey: string | null;
+    thumbnailFileKey: string | null;
+    uploadedKeys: string[];
+  }> {
+    const current = await this.prisma.photo.findFirst({
+      where: { id: photoId, hospitalId, status: 'active', deletedAt: null },
+      select: {
+        originalFileKey: true,
+        thumbnailFileKey: true,
+        cropSettings: true,
+        rotationDegrees: true,
+      },
     });
+    if (!current) throw new NotFoundException('Photo not found');
+    const original = await this.storage.getObject(current.originalFileKey);
+    const image = original ? detectImageType(original) : null;
+    if (!original || !image) {
+      // Nothing to re-render from; keep the current thumbnail.
+      return {
+        displayFileKey: null,
+        thumbnailFileKey: current.thumbnailFileKey,
+        uploadedKeys: [],
+      };
+    }
+
+    const rotationDegrees = input.rotationDegrees ?? current.rotationDegrees;
+    const cropSettings =
+      input.cropSettings !== undefined
+        ? input.cropSettings
+        : current.cropSettings;
+    if (readPhotoCrop(cropSettings).kind === 'invalid') {
+      throw new BadRequestException('cropSettings is not a valid crop');
+    }
+    const display = hasPhotoEdits(rotationDegrees, cropSettings)
+      ? await renderDisplayImage(original, image, rotationDegrees, cropSettings)
+      : null;
+    const thumbnail =
+      display?.thumbnail ?? (await imageDetails(original, image)).thumbnail;
+
+    const prefix = current.originalFileKey.slice(
+      0,
+      current.originalFileKey.lastIndexOf('/'),
+    );
+    const version = randomUUID();
+    const displayFileKey = display
+      ? `${prefix}/display-${version}.${display.extension}`
+      : null;
+    const thumbnailFileKey = thumbnail
+      ? `${prefix}/thumbnail-${version}.jpg`
+      : null;
+    const uploadedKeys: string[] = [];
+    try {
+      if (display && displayFileKey) {
+        await this.storage.putObject(
+          displayFileKey,
+          display.buffer,
+          display.contentType,
+        );
+        uploadedKeys.push(displayFileKey);
+      }
+      if (thumbnail && thumbnailFileKey) {
+        await this.storage.putObject(thumbnailFileKey, thumbnail, 'image/jpeg');
+        uploadedKeys.push(thumbnailFileKey);
+      }
+    } catch (error) {
+      await this.removeUploadedObjects(uploadedKeys, error);
+      throw error;
+    }
+    return { displayFileKey, thumbnailFileKey, uploadedKeys };
   }
 
   async deletePhoto(
@@ -1346,11 +1482,18 @@ export class PhotoLogsService {
   }
 
   private async toPhotoResponse(photo: Photo) {
-    const [originalUrl, thumbnailUrl] = await Promise.all([
+    const fileName = photoFileName({
+      ...photo,
+      patientHn: await this.patientHn(photo.patientId),
+      extension: photoExtension(photo.contentType, photo.originalFileKey),
+    });
+    const [originalUrl, displayUrl, thumbnailUrl] = await Promise.all([
       this.storage.presignedGetUrl(
         photo.originalFileKey,
         PRESIGNED_URL_SECONDS,
+        fileName,
       ),
+      this.displayUrl(photo, fileName),
       photo.thumbnailFileKey
         ? this.storage.presignedGetUrl(
             photo.thumbnailFileKey,
@@ -1361,6 +1504,7 @@ export class PhotoLogsService {
     return {
       id: photo.id,
       photoLogId: photo.photoLogId,
+      fileName,
       area: photo.area,
       digit: photo.digit,
       mode: photo.mode,
@@ -1375,6 +1519,7 @@ export class PhotoLogsService {
       originalHeightPixels: photo.originalHeightPixels,
       rotationDegrees: photo.rotationDegrees,
       originalUrl,
+      displayUrl,
       thumbnailUrl,
       thumbnailAvailable: thumbnailUrl !== null,
       thumbnailWarning:
@@ -1387,12 +1532,20 @@ export class PhotoLogsService {
       photoLog: { id: string; capturedAt: Date };
       capturer: { id: string; firstName: string; lastName: string };
     },
+    patientHn: string,
   ) {
-    const [originalUrl, thumbnailUrl] = await Promise.all([
+    const fileName = photoFileName({
+      ...photo,
+      patientHn,
+      extension: photoExtension(photo.contentType, photo.originalFileKey),
+    });
+    const [originalUrl, displayUrl, thumbnailUrl] = await Promise.all([
       this.storage.presignedGetUrl(
         photo.originalFileKey,
         PRESIGNED_URL_SECONDS,
+        fileName,
       ),
+      this.displayUrl(photo, fileName),
       photo.thumbnailFileKey
         ? this.storage.presignedGetUrl(
             photo.thumbnailFileKey,
@@ -1402,16 +1555,38 @@ export class PhotoLogsService {
     ]);
     return {
       id: photo.id,
+      fileName,
       area: photo.area,
       digit: photo.digit,
       mode: photo.mode,
       takenAt: photo.takenAt,
       capturedBy: photo.capturer,
       originalUrl,
+      displayUrl,
       thumbnailUrl,
       thumbnailWarning:
         thumbnailUrl === null ? 'HEIC_THUMBNAIL_UNAVAILABLE' : null,
     };
+  }
+
+  /** The edited (cropped/rotated) copy; falls back to the original when unedited. */
+  private displayUrl(photo: Photo, fileName: string): Promise<string> {
+    const key = photo.displayFileKey ?? photo.originalFileKey;
+    const extension = photoExtension(null, key);
+    return this.storage.presignedGetUrl(
+      key,
+      PRESIGNED_URL_SECONDS,
+      fileName.replace(/\.[a-z0-9]+$/, `.${extension}`),
+    );
+  }
+
+  /** The current HN, so download names follow HN corrections. */
+  private async patientHn(patientId: string): Promise<string> {
+    const patient = await this.prisma.patient.findUnique({
+      where: { id: patientId },
+      select: { patientHn: true },
+    });
+    return patient?.patientHn ?? 'HN';
   }
 
   private async removeUploadedObjects(
