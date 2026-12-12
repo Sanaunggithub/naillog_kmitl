@@ -476,9 +476,28 @@ describe('Calendar and patient history (BR-02/06/07/16; FR-HIST)', () => {
         tagName: `Calendar-${randomUUID().slice(0, 6)}`,
         color: 'blue',
       },
-      select: { id: true },
+      select: { id: true, tagName: true },
     });
     tagIds.push(tag.id);
+    // Another user's tag on the same patient must never show up (BR-06).
+    const otherUsersTag = await prisma.userTag.create({
+      data: {
+        userId: secondActor.id,
+        hospitalId: hospitalAId,
+        tagName: `Other-${randomUUID().slice(0, 6)}`,
+        color: 'red',
+      },
+      select: { id: true },
+    });
+    tagIds.push(otherUsersTag.id);
+    await prisma.userTagAssignment.create({
+      data: {
+        tagId: otherUsersTag.id,
+        userId: secondActor.id,
+        hospitalId: hospitalAId,
+        patientId: visiblePatient,
+      },
+    });
     await prisma.userTagAssignment.create({
       data: {
         tagId: tag.id,
@@ -563,7 +582,12 @@ describe('Calendar and patient history (BR-02/06/07/16; FR-HIST)', () => {
       .expect(200);
     const dayItems = body<{
       items: Array<{
-        patient: { id: string; name: string; patientHn: string };
+        patient: {
+          id: string;
+          name: string;
+          patientHn: string;
+          tags: Array<{ id: string; name: string; color: string }>;
+        };
         capturedBy: { name: string };
         photoCount: number;
       }>;
@@ -585,6 +609,11 @@ describe('Calendar and patient history (BR-02/06/07/16; FR-HIST)', () => {
       ]),
     );
     expect(dayItems.map(({ photoCount }) => photoCount)).toEqual([0, 0]);
+    for (const { patient } of dayItems) {
+      expect(patient.tags).toEqual([
+        { id: tag.id, name: tag.tagName, color: 'blue' },
+      ]);
+    }
 
     const mineDay = await actorBrowser
       .get(`${API}/calendar/day?date=2026-12-01&scope=mine`)

@@ -19,6 +19,17 @@ export class CalendarMonthResponse {
   dates: CalendarDate[];
 }
 
+class CalendarPatientTag {
+  @ApiProperty({ example: '<uuid>' })
+  id: string;
+
+  @ApiProperty({ example: 'Follow-up' })
+  name: string;
+
+  @ApiProperty({ example: 'orange' })
+  color: string;
+}
+
 class CalendarPatient {
   @ApiProperty({ example: '<uuid>' })
   id: string;
@@ -28,6 +39,12 @@ class CalendarPatient {
 
   @ApiProperty({ example: 'HN001' })
   patientHn: string;
+
+  @ApiProperty({
+    type: [CalendarPatientTag],
+    description: "The current user's personal tags for this patient.",
+  })
+  tags: CalendarPatientTag[];
 }
 
 class CalendarCapturer {
