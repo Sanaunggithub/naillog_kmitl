@@ -1,4 +1,4 @@
-import { apiGet, ApiClientError } from "@/lib/api-client";
+import { apiGet, ApiClientError, fetchWithSession } from "@/lib/api-client";
 
 export interface AuditEntry {
   id: string;
@@ -46,15 +46,7 @@ export function listAuditLogs(filters: AuditFilters): Promise<{ items: AuditEntr
 }
 
 export async function exportAuditLogs(filters: AuditFilters): Promise<void> {
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/\/+$/, "");
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/api/v1${BASE}/export?${query(filters)}`, {
-      credentials: "include",
-    });
-  } catch {
-    throw new ApiClientError("Can't reach the server. Check your connection and try again.", "network");
-  }
+  const response = await fetchWithSession(`${BASE}/export?${query(filters)}`, { method: "GET" });
   if (!response.ok) {
     const message = response.status === 413
       ? "Too many rows. Narrow the date range or filters."

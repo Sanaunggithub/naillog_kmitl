@@ -13,7 +13,6 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthenticatedRequest } from './request.types';
 
 const ACCESS_COOKIE = 'naillog_access_token';
-const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
 
 interface AccessTokenPayload {
   sub: string;
@@ -60,19 +59,12 @@ export class JwtAuthGuard implements CanActivate {
     if (!session) throw new UnauthorizedException();
 
     const now = new Date();
-    // FR-SES-01: every session has a 30-day absolute expiry.
+    // FR-SES-01: every session ends at its fixed expiry (24 hours after login,
+    // or 3 days with "Keep me logged in"); activity does not extend it.
     if (session.revokedAt || session.expiresAt <= now) {
       if (!session.revokedAt) {
         await this.revoke(session.id, 'session_expired');
       }
-      throw new UnauthorizedException();
-    }
-    // FR-AUTH-07: non-persistent sessions expire after 30 minutes without activity.
-    if (
-      !session.keepLoggedIn &&
-      now.getTime() - session.lastActiveAt.getTime() > INACTIVITY_LIMIT_MS
-    ) {
-      await this.revoke(session.id, 'inactive_timeout');
       throw new UnauthorizedException();
     }
     // FR-SES-03, FR-ACC-05, BR-02: re-check current hospital scope and role on every request.

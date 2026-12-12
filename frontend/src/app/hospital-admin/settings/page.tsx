@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import SessionRefresh from "@/components/auth/SessionRefresh";
 import HospitalSettingsPage from "@/features/hospital-settings/components/HospitalSettingsPage";
 
 const API_BASE_URL = process.env.BACKEND_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
@@ -17,11 +17,11 @@ function AccessDenied() {
 
 export default async function HospitalSettingsRoute() {
   const token = (await cookies()).get("naillog_access_token")?.value;
-  if (!token) redirect("/hospital-admin");
+  if (!token) return <SessionRefresh loginPath="/hospital-admin" />;
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
     headers: { Cookie: `naillog_access_token=${token}` }, cache: "no-store",
   });
-  if (response.status === 401) redirect("/hospital-admin");
+  if (response.status === 401) return <SessionRefresh loginPath="/hospital-admin" />;
   if (response.status === 403) return <AccessDenied />;
   if (!response.ok) throw new Error(`Unable to verify hospital admin access (authentication service returned ${response.status}).`);
   const context: unknown = await response.json();

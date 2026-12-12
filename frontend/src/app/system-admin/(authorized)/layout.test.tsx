@@ -14,6 +14,9 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
+vi.mock("@/components/auth/SessionRefresh", () => ({
+  default: ({ loginPath }: { loginPath: string }) => <p>{`SESSION_REFRESH:${loginPath}`}</p>,
+}));
 
 const originalFetch = globalThis.fetch;
 const systemAdminUser = {
@@ -95,26 +98,26 @@ describe("System admin route authorization", () => {
     },
   );
 
-  it("redirects users without a valid session to the system admin login", async () => {
+  it("tries a session refresh (users without a valid session to the system admin login)", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(null, { status: 401 }),
     );
 
-    await expect(
-      SystemAdminAuthorizationLayout({
+    render(await SystemAdminAuthorizationLayout({
         children: <p>Protected system admin page</p>,
-      }),
-    ).rejects.toThrow("REDIRECT:/system-admin");
+      }));
+    expect(screen.getByText("SESSION_REFRESH:/system-admin")).toBeTruthy();
+    cleanup();
   });
 
-  it("redirects users without an access cookie to the system admin login", async () => {
+  it("tries a session refresh (users without an access cookie to the system admin login)", async () => {
     mocks.cookies.mockResolvedValue({ get: () => undefined });
 
-    await expect(
-      SystemAdminAuthorizationLayout({
+    render(await SystemAdminAuthorizationLayout({
         children: <p>Protected system admin page</p>,
-      }),
-    ).rejects.toThrow("REDIRECT:/system-admin");
+      }));
+    expect(screen.getByText("SESSION_REFRESH:/system-admin")).toBeTruthy();
+    cleanup();
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });

@@ -475,7 +475,9 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
     }
   });
 
-  it('sets persistent versus browser-session cookies and expires idle sessions (FR-AUTH-07)', async () => {
+  it('gives keep-me-logged-in sessions 3 days and others 24 hours, with no idle logout (FR-SES-01)', async () => {
+    const HOUR_MS = 60 * 60 * 1000;
+    const loginAt = Date.now();
     const persistent = await request(app.getHttpServer())
       .post(`${API}/app/login`)
       .send({
@@ -490,14 +492,23 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
         value.startsWith('naillog_access_token='),
       ),
     ).toContain('Max-Age=900');
-    expect(cookie(persistent, 'naillog_refresh_token')).toBeDefined();
-    expect(
-      persistentCookies.find((value) =>
-        value.startsWith('naillog_refresh_token='),
-      ),
-    ).toContain('Max-Age=2592000');
+    const persistentRefresh = persistentCookies.find((value) =>
+      value.startsWith('naillog_refresh_token='),
+    );
+    expect(persistentRefresh).toContain('Path=/api/v1/auth;');
+    expect(maxAgeSeconds(persistentRefresh)).toBeGreaterThan(72 * 3600 - 60);
+    expect(maxAgeSeconds(persistentRefresh)).toBeLessThanOrEqual(72 * 3600);
+    const persistentSession = await prisma.userSession.findUniqueOrThrow({
+      where: { id: await sessionIdOf(persistent, jwt) },
+    });
+    expect(persistentSession.expiresAt.getTime() - loginAt).toBeGreaterThan(
+      72 * HOUR_MS - 60_000,
+    );
+    expect(persistentSession.expiresAt.getTime() - loginAt).toBeLessThan(
+      72 * HOUR_MS + 60_000,
+    );
 
-    const transient = await request(app.getHttpServer())
+    const standard = await request(app.getHttpServer())
       .post(`${API}/app/login`)
       .send({
         identifier: staff.email,
@@ -505,29 +516,84 @@ describe('Authentication (e2e; FR-AUTH-04 through FR-AUTH-12)', () => {
         keepLoggedIn: false,
       })
       .expect(200);
-    expect(
-      cookieLines(transient).find((value) =>
-        value.startsWith('naillog_refresh_token='),
-      ),
-    ).not.toContain('Max-Age=');
-    expect(cookieLines(transient).join(';')).toContain('HttpOnly');
-    expect(cookieLines(transient).join(';')).toContain('SameSite=Lax');
-
-    const accessCookie = cookie(transient, 'naillog_access_token');
-    const claims = await jwt.verifyAsync<{ sid: string }>(
-      accessCookie.split('=').slice(1).join('='),
+    const standardRefresh = cookieLines(standard).find((value) =>
+      value.startsWith('naillog_refresh_token='),
     );
+    // Persistent cookie: closing the browser does not end a 24-hour session.
+    expect(standardRefresh).toContain('Path=/api/v1/auth;');
+    expect(maxAgeSeconds(standardRefresh)).toBeGreaterThan(24 * 3600 - 60);
+    expect(maxAgeSeconds(standardRefresh)).toBeLessThanOrEqual(24 * 3600);
+    expect(cookieLines(standard).join(';')).toContain('HttpOnly');
+    expect(cookieLines(standard).join(';')).toContain('SameSite=Lax');
+
+    const accessCookie = cookie(standard, 'naillog_access_token');
+    const sessionId = await sessionIdOf(standard, jwt);
+    const standardSession = await prisma.userSession.findUniqueOrThrow({
+      where: { id: sessionId },
+    });
+    expect(standardSession.expiresAt.getTime() - loginAt).toBeGreaterThan(
+      24 * HOUR_MS - 60_000,
+    );
+    expect(standardSession.expiresAt.getTime() - loginAt).toBeLessThan(
+      24 * HOUR_MS + 60_000,
+    );
+
+    // Hours without activity no longer log the user out.
     await prisma.userSession.update({
-      where: { id: claims.sid },
-      data: { lastActiveAt: new Date(Date.now() - 31 * 60 * 1000) },
+      where: { id: sessionId },
+      data: { lastActiveAt: new Date(Date.now() - 5 * HOUR_MS) },
+    });
+    await request(app.getHttpServer())
+      .get(`${API}/me`)
+      .set('Cookie', accessCookie)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`${API}/refresh`)
+      .set('Cookie', cookie(standard, 'naillog_refresh_token'))
+      .expect(200);
+
+    // Once the fixed expiry passes, the session ends even for an active user.
+    await prisma.userSession.update({
+      where: { id: sessionId },
+      data: { expiresAt: new Date(Date.now() - 1000) },
     });
     await request(app.getHttpServer())
       .get(`${API}/me`)
       .set('Cookie', accessCookie)
       .expect(401);
     await expect(
-      prisma.userSession.findUniqueOrThrow({ where: { id: claims.sid } }),
-    ).resolves.toMatchObject({ revokedReason: 'inactive_timeout' });
+      prisma.userSession.findUniqueOrThrow({ where: { id: sessionId } }),
+    ).resolves.toMatchObject({ revokedReason: 'session_expired' });
+  });
+
+  it('refresh keeps the original expiry and its cookie runs out with the session', async () => {
+    const login = await request(app.getHttpServer())
+      .post(`${API}/app/login`)
+      .send({
+        identifier: doctor.email,
+        password: PASSWORD,
+        keepLoggedIn: false,
+      })
+      .expect(200);
+    const sessionId = await sessionIdOf(login, jwt);
+    const fixedExpiry = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    await prisma.userSession.update({
+      where: { id: sessionId },
+      data: { expiresAt: fixedExpiry },
+    });
+    const refreshed = await request(app.getHttpServer())
+      .post(`${API}/refresh`)
+      .set('Cookie', cookie(login, 'naillog_refresh_token'))
+      .expect(200);
+    const refreshLine = cookieLines(refreshed).find((value) =>
+      value.startsWith('naillog_refresh_token='),
+    );
+    expect(refreshLine).toContain('Path=/api/v1/auth;');
+    expect(maxAgeSeconds(refreshLine)).toBeLessThanOrEqual(2 * 3600);
+    expect(maxAgeSeconds(refreshLine)).toBeGreaterThan(2 * 3600 - 60);
+    await expect(
+      prisma.userSession.findUniqueOrThrow({ where: { id: sessionId } }),
+    ).resolves.toMatchObject({ expiresAt: fixedExpiry });
   });
 
   it('rotates refresh tokens and revokes a session when a rotated token is reused', async () => {
@@ -740,6 +806,23 @@ function cookie(response: SetCookieResponse, name: string): string {
   );
   if (!found) throw new Error(`Missing ${name} cookie`);
   return found.split(';')[0];
+}
+
+function maxAgeSeconds(line: string | undefined): number {
+  const match = /Max-Age=(\d+)/.exec(line ?? '');
+  if (!match) throw new Error(`Missing Max-Age in ${line}`);
+  return Number(match[1]);
+}
+
+async function sessionIdOf(
+  response: SetCookieResponse,
+  jwt: JwtService,
+): Promise<string> {
+  const accessCookie = cookie(response, 'naillog_access_token');
+  const claims = await jwt.verifyAsync<{ sid: string }>(
+    accessCookie.split('=').slice(1).join('='),
+  );
+  return claims.sid;
 }
 
 function cookieLines(response: SetCookieResponse): string[] {

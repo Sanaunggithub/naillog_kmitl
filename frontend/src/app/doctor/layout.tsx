@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import SessionRefresh from "@/components/auth/SessionRefresh";
 import type { ReactNode } from "react";
 
 const API_BASE_URL =
@@ -52,7 +52,7 @@ export default async function DoctorLayout({
   const accessToken = (await cookies()).get("naillog_access_token")?.value;
 
   if (!accessToken) {
-    redirect("/login");
+    return <SessionRefresh loginPath="/login" />;
   }
 
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
@@ -63,7 +63,7 @@ export default async function DoctorLayout({
   });
 
   if (response.status === 401) {
-    redirect("/login");
+    return <SessionRefresh loginPath="/login" />;
   }
 
   if (!response.ok) {

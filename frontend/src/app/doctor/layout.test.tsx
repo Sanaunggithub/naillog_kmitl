@@ -14,6 +14,9 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
+vi.mock("@/components/auth/SessionRefresh", () => ({
+  default: ({ loginPath }: { loginPath: string }) => <p>{`SESSION_REFRESH:${loginPath}`}</p>,
+}));
 
 const originalFetch = globalThis.fetch;
 
@@ -74,13 +77,13 @@ describe("Doctor route authorization", () => {
     expect(screen.getByRole("heading", { name: "Doctor access required" })).toBeTruthy();
   });
 
-  it("redirects users without a valid session to login", async () => {
+  it("tries a session refresh (users without a valid session to login)", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(null, { status: 401 }),
     );
 
-    await expect(
-      DoctorLayout({ children: <p>Protected doctor page</p> }),
-    ).rejects.toThrow("REDIRECT:/login");
+    render(await DoctorLayout({ children: <p>Protected doctor page</p> }));
+    expect(screen.getByText("SESSION_REFRESH:/login")).toBeTruthy();
+    cleanup();
   });
 });

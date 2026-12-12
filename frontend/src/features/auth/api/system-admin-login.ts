@@ -7,10 +7,11 @@ export interface SystemAdminLoginResponse {
 export async function systemAdminLogin(
   email: string,
   password: string,
+  keepLoggedIn = false,
 ): Promise<SystemAdminLoginResponse> {
   const response = await apiPost<SystemAdminLoginResponse>(
     "/auth/system-admin/login",
-    { identifier: email, password },
+    { identifier: email, password, keepLoggedIn },
   );
 
   if (response.requiresHospitalChoice !== false) {

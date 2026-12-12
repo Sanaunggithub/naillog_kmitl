@@ -133,9 +133,11 @@ Authentication routes are globally versioned under `/api/v1/auth`:
 
 Access and refresh tokens are sent only as `HttpOnly`, `SameSite=Lax` cookies.
 The access cookie expires with the configured `JWT_ACCESS_TTL` (15 minutes by
-default). The refresh cookie is scoped to the auth route. With
-`keepLoggedIn=true`, it persists for up to 30 days; otherwise it is a browser
-session cookie and expires after 30 minutes of inactivity. Set `COOKIE_SECURE`
+default). The refresh cookie is scoped to `/api/v1/auth`, so `/auth/refresh` and
+`/auth/logout` receive it whichever login created it. A session ends at a fixed
+time after login, whatever the activity: 3 days with `keepLoggedIn=true`,
+otherwise 24 hours. Refreshing never extends it, and in both cases the refresh
+cookie survives a browser restart until the session ends. Set `COOKIE_SECURE`
 to `true` when serving the application over HTTPS. Browser clients must send
 credentials and use the explicit `FRONTEND_URL` CORS origin.
 During hospital selection, a separate five-minute, HTTP-only binding cookie

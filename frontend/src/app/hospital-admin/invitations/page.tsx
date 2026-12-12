@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import SessionRefresh from "@/components/auth/SessionRefresh";
 import InvitationsPage from "@/features/invitations/components/InvitationsPage";
 
 const API_BASE_URL =
@@ -26,13 +26,13 @@ export default async function HospitalInvitationsRoute({
   searchParams: Promise<{ invite?: string }>;
 }) {
   const token = (await cookies()).get("naillog_access_token")?.value;
-  if (!token) redirect("/hospital-admin");
+  if (!token) return <SessionRefresh loginPath="/hospital-admin" />;
 
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
     headers: { Cookie: `naillog_access_token=${token}` },
     cache: "no-store",
   });
-  if (response.status === 401) redirect("/hospital-admin");
+  if (response.status === 401) return <SessionRefresh loginPath="/hospital-admin" />;
   if (response.status === 403) return <AccessDenied />;
   if (!response.ok) {
     throw new Error(`Unable to verify hospital admin access (authentication service returned ${response.status}).`);

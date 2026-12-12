@@ -35,7 +35,13 @@ import { LoginDto } from './dto/login.dto';
 import { SwitchContextDto } from './dto/switch-context.dto';
 
 const BCRYPT_COST = 12;
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// FR-SES-01 (team decision 2026-12-13): sessions end at a fixed time after login,
+// whatever the activity: 3 days with "Keep me logged in", otherwise 24 hours.
+const KEEP_LOGGED_IN_SESSION_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+const STANDARD_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+// One fixed path so the browser sends the refresh cookie to /auth/refresh and
+// /auth/logout whichever login endpoint created it.
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
 const ACCESS_COOKIE = 'naillog_access_token';
 const REFRESH_COOKIE = 'naillog_refresh_token';
 const LOGIN_CHOICE_COOKIE = 'naillog_login_choice';
@@ -106,6 +112,7 @@ interface SessionCredentials {
   sessionId: string;
   refreshToken: string;
   keepLoggedIn: boolean;
+  expiresAt: Date;
 }
 
 @Injectable()
@@ -402,7 +409,7 @@ export class AuthService {
         } satisfies LoginChoiceBinding,
         { expiresIn: 300 },
       );
-      this.clearCookies(response, request);
+      this.clearCookies(response);
       this.setLoginChoiceCookie(response, request, bindingToken);
       return {
         requiresHospitalChoice: true,
@@ -552,8 +559,6 @@ export class AuthService {
     if (
       session.revokedAt ||
       session.expiresAt <= now ||
-      (!session.keepLoggedIn &&
-        now.getTime() - session.lastActiveAt.getTime() > 30 * 60 * 1000) ||
       session.user.status !== 'active' ||
       !(await this.users.isSessionRoleActive(
         session.userId,
@@ -587,13 +592,7 @@ export class AuthService {
       session.userId,
       session.id,
     );
-    this.setCookies(
-      response,
-      request,
-      accessToken,
-      nextToken,
-      session.keepLoggedIn,
-    );
+    this.setCookies(response, accessToken, nextToken, session.expiresAt);
   }
 
   async logout(context: AuthContext, request: Request, response: Response) {
@@ -603,7 +602,7 @@ export class AuthService {
       'auth.logout',
       buildAuditContext(context, request),
     );
-    this.clearCookies(response, request);
+    this.clearCookies(response);
     return { success: true };
   }
 
@@ -650,7 +649,7 @@ export class AuthService {
       'auth.password.changed',
       buildAuditContext(context, request),
     );
-    this.clearCookies(response, request);
+    this.clearCookies(response);
     return { success: true };
   }
 
@@ -990,9 +989,7 @@ export class AuthService {
         sourceSession.membership.status !== 'active' ||
         sourceSession.membership.hospital.status !== 'active' ||
         sourceSession.membership.hospital.deletedAt ||
-        sourceSession.membership.roles.length === 0 ||
-        (!sourceSession.keepLoggedIn &&
-          now.getTime() - sourceSession.lastActiveAt.getTime() > 30 * 60 * 1000)
+        sourceSession.membership.roles.length === 0
       ) {
         throw new UnauthorizedException(GENERIC_HANDOFF_ERROR);
       }
@@ -1005,6 +1002,8 @@ export class AuthService {
         'hospital_admin',
         sourceSession.keepLoggedIn,
         metadata,
+        // The admin session must not outlive the app session it came from.
+        sourceSession.expiresAt,
       );
       await this.audit.record(
         {
@@ -1030,10 +1029,9 @@ export class AuthService {
     );
     this.setCookies(
       response,
-      request,
       accessToken,
       credentials.refreshToken,
-      credentials.keepLoggedIn,
+      credentials.expiresAt,
     );
     return { success: true };
   }
@@ -1292,10 +1290,9 @@ export class AuthService {
     );
     this.setCookies(
       response,
-      request,
       accessToken,
       credentials.refreshToken,
-      keepLoggedIn,
+      credentials.expiresAt,
     );
     return credentials.sessionId;
   }
@@ -1308,8 +1305,16 @@ export class AuthService {
     role: AuthRole,
     keepLoggedIn: boolean,
     metadata: { ip: string | undefined; device: string | null },
+    latestExpiresAt?: Date,
   ): Promise<SessionCredentials> {
     const now = new Date();
+    const ttlMs = keepLoggedIn
+      ? KEEP_LOGGED_IN_SESSION_TTL_MS
+      : STANDARD_SESSION_TTL_MS;
+    let expiresAt = new Date(now.getTime() + ttlMs);
+    if (latestExpiresAt && latestExpiresAt < expiresAt) {
+      expiresAt = latestExpiresAt;
+    }
     const sessionId = randomUUID();
     const refreshToken = this.createRefreshToken(sessionId);
     const sessionRole = authInterface === 'system_admin_web' ? null : role;
@@ -1326,14 +1331,14 @@ export class AuthService {
         ipAddress: metadata.ip,
         createdAt: now,
         lastActiveAt: now,
-        expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+        expiresAt,
       },
     });
     await client.user.update({
       where: { id: userId },
       data: { lastLoginAt: now },
     });
-    return { sessionId, refreshToken, keepLoggedIn };
+    return { sessionId, refreshToken, keepLoggedIn, expiresAt };
   }
 
   private async createAccessToken(
@@ -1385,10 +1390,9 @@ export class AuthService {
 
   private setCookies(
     response: Response,
-    request: RequestMetadata,
     accessToken: string,
     refreshToken: string,
-    persistent: boolean,
+    sessionExpiresAt: Date,
   ): void {
     const shared = {
       httpOnly: true,
@@ -1402,8 +1406,10 @@ export class AuthService {
     });
     response.cookie(REFRESH_COOKIE, refreshToken, {
       ...shared,
-      path: getAuthCookiePath(request),
-      ...(persistent ? { maxAge: SESSION_TTL_MS } : {}),
+      path: REFRESH_COOKIE_PATH,
+      // Persistent for both session kinds, so closing the browser does not log
+      // the user out before the session's own expiry.
+      maxAge: Math.max(0, sessionExpiresAt.getTime() - Date.now()),
     });
   }
 
@@ -1430,7 +1436,7 @@ export class AuthService {
     });
   }
 
-  private clearCookies(response: Response, request: RequestMetadata): void {
+  private clearCookies(response: Response): void {
     const shared = {
       httpOnly: true,
       secure: this.cookieSecure,
@@ -1439,7 +1445,7 @@ export class AuthService {
     response.clearCookie(ACCESS_COOKIE, { ...shared, path: '/' });
     response.clearCookie(REFRESH_COOKIE, {
       ...shared,
-      path: getAuthCookiePath(request),
+      path: REFRESH_COOKIE_PATH,
     });
   }
 
@@ -1747,12 +1753,4 @@ function advisoryLockId(value: string): bigint {
   return BigInt(
     `0x${createHash('sha256').update(value).digest('hex').slice(0, 15)}`,
   );
-}
-
-function getAuthCookiePath(request: RequestMetadata): string {
-  const baseUrl = (request as Request).baseUrl;
-  if (baseUrl) return baseUrl;
-  const originalUrl = (request as Request).originalUrl ?? '';
-  const path = originalUrl.split('?')[0];
-  return path.slice(0, path.lastIndexOf('/')) || '/';
 }

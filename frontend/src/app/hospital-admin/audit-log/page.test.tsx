@@ -5,6 +5,9 @@ import HospitalAuditRoute from "./page";
 const mocks = vi.hoisted(() => ({ cookies: vi.fn(), redirect: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: mocks.cookies }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("@/components/auth/SessionRefresh", () => ({
+  default: ({ loginPath }: { loginPath: string }) => <p>{`SESSION_REFRESH:${loginPath}`}</p>,
+}));
 vi.mock("@/features/audit/components/HospitalAuditLogPage", () => ({
   default: ({ hospitalName }: { hospitalName: string }) => <p>Audit for {hospitalName}</p>,
 }));
@@ -31,11 +34,15 @@ describe("hospital audit authorization", () => {
     render(await HospitalAuditRoute());
     expect(screen.getByRole("heading", { name: "Hospital admin access required" })).toBeTruthy();
   });
-  it("redirects missing and expired sessions", async () => {
+  it("renews missing and expired sessions before going to login", async () => {
     mocks.cookies.mockResolvedValueOnce({ get: () => undefined });
-    await expect(HospitalAuditRoute()).rejects.toThrow("REDIRECT:/hospital-admin");
+    render(await HospitalAuditRoute());
+    expect(screen.getByText("SESSION_REFRESH:/hospital-admin")).toBeTruthy();
+    cleanup();
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
-    await expect(HospitalAuditRoute()).rejects.toThrow("REDIRECT:/hospital-admin");
+    render(await HospitalAuditRoute());
+    expect(screen.getByText("SESSION_REFRESH:/hospital-admin")).toBeTruthy();
+    cleanup();
   });
   it("denies a 403 response", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
