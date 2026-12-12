@@ -61,16 +61,16 @@ describe("AddClinicalPatientPage", () => {
     );
   });
 
-  it("leaves HN empty for automatic assignment and previews the next HN", async () => {
+  it("fills the next HN as the field's value and can switch back to it", async () => {
     renderPage();
     const hn = screen.getByLabelText(/Patient ID \(HN\)/) as HTMLInputElement;
-    await waitFor(() => expect(hn.placeholder).toBe("000124-69 (automatic)"));
-    expect(screen.getByText(/assign the next HN automatically/)).toBeTruthy();
+    await waitFor(() => expect(hn.value).toBe("000124-69"));
+    expect(screen.getByText(/filled in automatically/)).toBeTruthy();
 
     fireEvent.change(hn, { target: { value: "OLD-77" } });
     expect(screen.getByText(/Using the HN you typed/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use automatic HN" }));
-    expect(hn.value).toBe("");
+    expect(hn.value).toBe("000124-69");
 
     fireEvent.change(screen.getByLabelText(/First name/), { target: { value: "Ann" } });
     fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: "Lee" } });
@@ -90,5 +90,19 @@ describe("AddClinicalPatientPage", () => {
       expect((screen.getByLabelText(/Patient ID \(HN\)/) as HTMLInputElement).value).toBe("HN-9"),
     );
     expect((screen.getByLabelText(/Last name/) as HTMLInputElement).value).toBe("Lee");
+  });
+
+  it("refreshes an automatic HN restored from this tab", async () => {
+    sessionStorage.setItem(
+      "naillog.newPatientDraft",
+      JSON.stringify({ hospitalNumber: "000120-69", autoHospitalNumber: "000120-69" }),
+    );
+    renderPage();
+
+    await waitFor(() =>
+      expect((screen.getByLabelText(/Patient ID \(HN\)/) as HTMLInputElement).value).toBe(
+        "000124-69",
+      ),
+    );
   });
 });

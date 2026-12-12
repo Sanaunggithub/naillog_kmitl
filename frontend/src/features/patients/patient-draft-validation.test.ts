@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { PatientDraft } from "@/features/patients/components/PatientCreationProvider";
-import { toNationalityCode, validatePatientDraft } from "./patient-draft-validation";
+import {
+  patientHnToSend,
+  toNationalityCode,
+  validatePatientDraft,
+} from "./patient-draft-validation";
 import { nationalityLabel } from "./data/nationalities";
 
 const valid: PatientDraft = {
   hospitalNumber: "HN-000123",
+  autoHospitalNumber: "",
   firstName: "Somchai",
   lastName: "Jaidee",
   gender: "",
@@ -75,5 +80,23 @@ describe("nationalityLabel", () => {
     expect(nationalityLabel("TH")).toBe("Thailand");
     expect(nationalityLabel("jp")).toBe("Japan");
     expect(nationalityLabel(null)).toBe("—");
+  });
+});
+
+describe("patientHnToSend", () => {
+  it("leaves out an unchanged automatic HN so the server allocates it", () => {
+    expect(
+      patientHnToSend({ hospitalNumber: "000124-69", autoHospitalNumber: "000124-69" }),
+    ).toBeUndefined();
+  });
+
+  it("sends an HN the user typed", () => {
+    expect(
+      patientHnToSend({ hospitalNumber: " OLD-77 ", autoHospitalNumber: "000124-69" }),
+    ).toBe("OLD-77");
+  });
+
+  it("leaves out a blank HN", () => {
+    expect(patientHnToSend({ hospitalNumber: "  ", autoHospitalNumber: "" })).toBeUndefined();
   });
 });

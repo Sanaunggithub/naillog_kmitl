@@ -81,3 +81,15 @@ export function validatePatientDraft(draft: PatientDraft): PatientDraftErrors {
 export function hasPatientDraftErrors(errors: PatientDraftErrors): boolean {
   return Object.keys(errors).length > 0;
 }
+
+/**
+ * The HN to send when creating the patient. An unchanged automatic HN (the
+ * next-HN preview) is left out so the server allocates the number under its
+ * per-hospital lock; another user may have taken the previewed one (BR-12).
+ */
+export function patientHnToSend(
+  draft: Pick<PatientDraft, "hospitalNumber" | "autoHospitalNumber">,
+): string | undefined {
+  const hn = draft.hospitalNumber.trim();
+  return hn && hn !== draft.autoHospitalNumber ? hn : undefined;
+}
