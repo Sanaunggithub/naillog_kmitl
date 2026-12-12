@@ -105,6 +105,14 @@ For a server reachable only on campus or through a VPN:
    `files.<domain>` fail to load. Keep this file; it stays valid while the
    `caddy_data` volume exists.
 
+If another web server on the host already uses port 80 or 443 (Docker reports
+`failed to bind host port ... address already in use`), set free ports such as
+`HTTP_PORT=8080` and `HTTPS_PORT=8443`, and add the HTTPS port to the public
+URLs, for example `FRONTEND_URL=https://app.<IP>.sslip.io:8443` and
+`MINIO_PUBLIC_ENDPOINT=https://files.<IP>.sslip.io:8443`. Let's Encrypt needs
+ports 80/443, so non-standard ports require `CADDY_LOCAL_CERTS=local_certs`.
+Check that the campus firewall allows the chosen HTTPS port.
+
 If campus DNS refuses to resolve sslip.io names to private addresses, add
 `<IP> app.<IP>.sslip.io files.<IP>.sslip.io` to each device's hosts file, or
 ask IT to create DNS records for the app and files names.
