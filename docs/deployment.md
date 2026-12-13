@@ -110,6 +110,21 @@ exists:
    enable full trust). Without it, browsers show a warning. Keep this file; it
    stays valid while the `caddy_data` volume exists.
 
+### Behind another web server
+
+If an existing web server on the host (for example a university proxy on
+ports 80/443) receives the domain and forwards it to Caddy's `HTTPS_PORT`:
+
+- keep `PUBLIC_HOST` set to the address that proxy connects to (often the
+  server IP) and keep `HTTP_PORT`/`HTTPS_PORT`;
+- set `FRONTEND_URL` and `ADMIN_WEB_URL` to the domain users open;
+- set `PUBLIC_URL_HOST` to that domain (host[:port] of `FRONTEND_URL`).
+  Photo links are signed for it, and the proxy may forward a different host
+  name, which MinIO would otherwise reject with 403.
+
+Rebuild after changing `FRONTEND_URL`. Audit IP addresses show the proxy's
+address unless it forwards the client IP and Caddy is configured to trust it.
+
 ### Moving to a domain later
 
 When a DNS name (for example `naillog.kmitl.ac.th`) points to the server, set
