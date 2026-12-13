@@ -10,6 +10,9 @@ services:
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST in .env.production}
       MINIO_BUCKET: ${MINIO_BUCKET:?Set MINIO_BUCKET in .env.production}
+      # Host[:port] of FRONTEND_URL, for photo links when another proxy forwards
+      # to Caddy. Unset: Caddy passes on the host the browser used.
+      PUBLIC_URL_HOST: ${PUBLIC_URL_HOST:-{http.request.hostport}}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
       CADDY_LOCAL_CERTS: ${CADDY_LOCAL_CERTS:-}
       HTTP_PORT: ${HTTP_PORT:-80}

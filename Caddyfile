@@ -44,8 +44,10 @@
 
 	handle /{$MINIO_BUCKET}/* {
 		reverse_proxy minio:9000 {
-			# hostport keeps a non-standard port, which presigned URLs are signed with.
-			header_up Host {http.request.hostport}
+			# Presigned URLs are signed for FRONTEND_URL's host[:port]. Send MinIO
+			# that host even when another proxy in front of Caddy rewrote it.
+			# PUBLIC_URL_HOST defaults to the incoming host[:port] (see compose).
+			header_up Host {$PUBLIC_URL_HOST}
 			# App session cookies are never sent on to storage.
 			header_up -Cookie
 		}
