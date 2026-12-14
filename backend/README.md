@@ -802,6 +802,36 @@ browser can reach MinIO; configure this to the public MinIO address when it is
 not running locally. URLs expire after five minutes, and API responses never
 expose raw object keys.
 
+### Regenerate existing thumbnails
+
+Back up the database and MinIO first. Stop photo uploads, edits, and other
+writers (including other regeneration jobs) for the duration; run a single
+instance against the intended database and bucket. Supply `DATABASE_URL`,
+`MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` and `MINIO_BUCKET`
+in the environment. The command also runs inside the backend container:
+
+```sh
+npm run photos:regenerate-thumbnails -- --dry-run --limit 100
+npm run photos:regenerate-thumbnails -- --limit 100
+npm run photos:regenerate-thumbnails
+```
+
+`--limit` is a positive maximum number of rows examined, not a batch offset;
+each invocation starts from the beginning. Omit it to process all rows.
+Dry-run reads and renders originals and checks database references but performs
+no writes. The command includes soft-deleted photos (for later restoration).
+Rows without a thumbnail reference, missing thumbnail objects and missing
+originals are skipped and counted separately. It replaces only existing
+thumbnail keys, renders clinical crops/rotation from the original,
+checks collisions and revalidates each row under a database lock before writing.
+It does not update database rows, originals or display copies. Invalid keys,
+changed rows, storage errors, undecodable originals and failed renders are
+counted as failures, not replaced with unedited photos. Database row locks
+cannot prevent direct MinIO writes or all application-side races, hence the
+maintenance window. Results are aggregate counts only; any failure yields a
+nonzero exit. The operation is safe to rerun after resolving failures; already
+processed rows are processed again.
+
 `JWT_SECRET` and `NATIONAL_ID_HASH_KEY` must each be long, random secrets. Keep
 `NATIONAL_ID_HASH_KEY` stable: changing it makes existing identity-document
 hashes unsearchable unless the hashes are recomputed. Never commit production

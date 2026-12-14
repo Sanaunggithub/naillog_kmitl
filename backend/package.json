@@ -26,6 +26,7 @@
     "db:seed": "prisma db seed",
     "bootstrap:admin": "tsx prisma/bootstrap-admin.ts",
     "db:verify-storage": "ts-node --transpile-only prisma/verify-storage.ts",
+    "photos:regenerate-thumbnails": "ts-node --transpile-only scripts/regenerate-thumbnails.ts",
     "backup:verify": "ts-node --transpile-only prisma/backup-verify.ts",
     "docs:openapi": "npm run build && node dist/src/openapi/export.js",
     "docs:check": "npm run build && node dist/scripts/docs-check.js",

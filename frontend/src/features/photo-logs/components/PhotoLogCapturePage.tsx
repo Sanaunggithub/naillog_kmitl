@@ -509,7 +509,7 @@ export default function PhotoLogCapturePage({
             else reject(new Error("Could not create an image from the preview."));
           },
           "image/jpeg",
-          0.92,
+          1,
         );
       });
       const file = new File(

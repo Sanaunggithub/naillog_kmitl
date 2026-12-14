@@ -18,7 +18,7 @@ import { AuditAction, AuditItemType } from '../audit/audit.constants';
 import { buildAuditContext } from '../audit/audit-context';
 import { AuditService } from '../audit/audit.service';
 import { ConsentService } from '../consent/consent.service';
-import { applyPhotoEdits } from '../media/image-processing';
+import { applyPhotoEdits, autoOrientImage } from '../media/image-processing';
 import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PatientReportQueryDto } from './dto/patient-report-query.dto';
@@ -1203,7 +1203,7 @@ export class PatientReportsService {
     const object = await this.storage.getObject(key);
     if (!object) return null;
     try {
-      return await sharp(object)
+      return await autoOrientImage(object)
         .resize({
           width: this.imageMaxPixels,
           height: this.imageMaxPixels,
@@ -1248,7 +1248,7 @@ export class PatientReportsService {
       if (!object) continue;
       try {
         const transformed = source.edited
-          ? await sharp(object).rotate().toBuffer()
+          ? await autoOrientImage(object).toBuffer()
           : await applyPhotoEdits(
               object,
               photo.rotationDegrees,

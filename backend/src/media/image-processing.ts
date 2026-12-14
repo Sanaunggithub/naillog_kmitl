@@ -1,6 +1,10 @@
 import { UnsupportedMediaTypeException } from '@nestjs/common';
 import sharp from 'sharp';
 
+export function autoOrientImage(buffer: Buffer): sharp.Sharp {
+  return sharp(buffer).rotate();
+}
+
 export interface SupportedImage {
   extension: 'jpg' | 'png' | 'heic';
   contentType: 'image/jpeg' | 'image/png' | 'image/heic';
@@ -58,7 +62,7 @@ export async function imageDetails(
   }
   if (metadata) {
     try {
-      const thumbnail = await sharp(buffer)
+      const thumbnail = await autoOrientImage(buffer)
         .resize({
           width: 400,
           height: 400,
@@ -187,7 +191,7 @@ export async function applyPhotoEdits(
   const crop = readPhotoCrop(cropSettings);
   if (crop.kind === 'invalid') return null;
 
-  let edited = await sharp(buffer).rotate().toBuffer();
+  let edited = await autoOrientImage(buffer).toBuffer();
   if (((rotationDegrees % 360) + 360) % 360 !== 0) {
     edited = await sharp(edited).rotate(rotationDegrees).toBuffer();
   }
