@@ -21,7 +21,7 @@ export class ApiClientError extends Error {
 }
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "https://e1db-161-246-149-207.ngrok-free.app";
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
 function getErrorKind(status: number): ApiErrorKind {
   if (status === 400 || status === 422) return "validation";

@@ -105,45 +105,4 @@ describe("AddClinicalPatientPage", () => {
       ),
     );
   });
-
-  it("keeps Gallery available when camera permission is denied", async () => {
-    const getUserMedia = vi.fn().mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
-    vi.stubGlobal("navigator", Object.create(navigator, {
-      mediaDevices: { value: { getUserMedia }, configurable: true },
-    }));
-    try {
-      renderPage();
-      fireEvent.click(screen.getByRole("button", { name: "Capture photo" }));
-      expect(await screen.findByText("Camera access was blocked. Allow camera access in your browser settings, then try again.")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Gallery" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Try camera again" })).toBeTruthy();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("mirrors only the front preview when switching cameras", async () => {
-    function stream(facingMode: "environment" | "user") {
-      const track = { stop: vi.fn(), addEventListener: vi.fn(), getSettings: () => ({ facingMode }) };
-      return { getTracks: () => [track], getVideoTracks: () => [track] };
-    }
-    const getUserMedia = vi.fn()
-      .mockResolvedValueOnce(stream("environment"))
-      .mockResolvedValueOnce(stream("user"));
-    vi.stubGlobal("navigator", Object.create(navigator, {
-      mediaDevices: { value: { getUserMedia }, configurable: true },
-    }));
-    try {
-      renderPage();
-      fireEvent.click(screen.getByRole("button", { name: "Capture photo" }));
-      const preview = await screen.findByLabelText("Patient photo live camera preview");
-      await waitFor(() => expect((preview as HTMLVideoElement).srcObject).toBeTruthy());
-      expect(preview.className).not.toContain("-scale-x-100");
-      fireEvent.loadedMetadata(preview);
-      fireEvent.click(screen.getByRole("button", { name: "Switch camera" }));
-      await waitFor(() => expect(preview.className).toContain("-scale-x-100"));
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 });

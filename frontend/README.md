@@ -1,16 +1,4 @@
-# Frontend
-
-## Clinical camera
-
-Patient profile photos and clinical photo capture request the rear camera by
-default, with ideal 4096 x 2160 resolution and no audio. Switch camera changes
-the preferred facing direction for this browser tab's session. When a device
-does not have the requested camera, the browser may use another one. The live
-front-camera preview is mirrored; captured files are not. Gallery remains
-available when camera access is blocked or unavailable. Live preview requires
-HTTPS or localhost.
-
-## Invitation configuration
+# Frontend invitation configuration
 
 The public invitation preview does not return the invited email address. New
 users may leave the email field blank to use that address, or enter a different
