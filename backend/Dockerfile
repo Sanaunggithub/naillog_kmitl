@@ -59,6 +59,8 @@ COPY prisma ./prisma
 COPY assets ./assets
 COPY tsconfig.json ./
 COPY --from=build /app/src/common ./src/common
+COPY --from=build /app/src/media/image-processing.ts ./src/media/image-processing.ts
+COPY --from=build /app/scripts/regenerate-thumbnails.ts /app/scripts/regenerate-thumbnails-core.ts ./scripts/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
