@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
+import { captureCameraFile, useCamera } from "@/lib/use-camera";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import { ApiClientError } from "@/lib/api-client";
 import PhotoLogPhotoEditor from "@/features/photo-logs/components/PhotoLogPhotoEditor";
@@ -21,22 +22,6 @@ import {
   type PhotoLogAreaId,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
-
-function getCameraErrorMessage(error: unknown) {
-  if (error instanceof DOMException) {
-    if (error.name === "NotAllowedError" || error.name === "SecurityError") {
-      return "Camera access was blocked. Allow camera access in your browser settings, then try again.";
-    }
-    if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
-      return "No camera was found. Connect a camera or add a photo from Gallery.";
-    }
-    if (error.name === "NotReadableError" || error.name === "TrackStartError") {
-      return "The camera is in use by another app. Close it and try again.";
-    }
-  }
-
-  return "Could not start the camera. Check your camera connection and try again.";
-}
 
 function SessionPhotoThumbnail({
   index,
@@ -335,7 +320,6 @@ export default function PhotoLogCapturePage({
 }) {
   const router = useRouter();
   const galleryInputRef = useRef<HTMLInputElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const {
     photos,
     addPhotos,
@@ -349,11 +333,6 @@ export default function PhotoLogCapturePage({
   const [showChangeDialog, setShowChangeDialog] = useState(false);
   const [showFilterAll, setShowFilterAll] = useState(false);
   const [flashOn, setFlashOn] = useState(false);
-  const [cameraAttempt, setCameraAttempt] = useState(0);
-  const [cameraStatus, setCameraStatus] = useState<
-    "loading" | "ready" | "error"
-  >("loading");
-  const [cameraError, setCameraError] = useState("");
   const [isCapturing, setIsCapturing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -364,73 +343,8 @@ export default function PhotoLogCapturePage({
   const [fileError, setFileError] = useState("");
   const [announcement, setAnnouncement] = useState("");
 
-  useEffect(() => {
-    if (editingPhoto) return;
-
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-
-    async function startCamera() {
-      setCameraStatus("loading");
-      setCameraError("");
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError(
-          "Live camera preview requires camera access over HTTPS or localhost. You can still add a photo from Gallery.",
-        );
-        setCameraStatus("error");
-        return;
-      }
-
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: { ideal: "environment" },
-            height: { ideal: 1080 },
-            width: { ideal: 1920 },
-          },
-        });
-
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-
-        const video = videoRef.current;
-        if (!video) {
-          stream.getTracks().forEach((track) => track.stop());
-          throw new Error("Camera preview is not available on this page.");
-        }
-
-        video.srcObject = stream;
-        stream.getVideoTracks().forEach((track) => {
-          track.addEventListener(
-            "ended",
-            () => {
-              if (!cancelled) {
-                setCameraError("The camera stopped. Try starting the preview again.");
-                setCameraStatus("error");
-              }
-            },
-            { once: true },
-          );
-        });
-      } catch (error) {
-        if (cancelled) return;
-        setCameraError(getCameraErrorMessage(error));
-        setCameraStatus("error");
-      }
-    }
-
-    void startCamera();
-
-    return () => {
-      cancelled = true;
-      stream?.getTracks().forEach((track) => track.stop());
-      if (videoRef.current) videoRef.current.srcObject = null;
-    };
-  }, [cameraAttempt, editingPhoto]);
+  const camera = useCamera(!editingPhoto);
+  const { videoRef, status: cameraStatus, error: cameraError } = camera;
 
   const currentDigitPhotos = photos.filter(
     (photo) => photo.areaId === area.id && photo.digit === digit,
@@ -495,27 +409,9 @@ export default function PhotoLogCapturePage({
     setIsCapturing(true);
     setFileError("");
     try {
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Could not prepare the camera image.");
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (capturedBlob) => {
-            if (capturedBlob) resolve(capturedBlob);
-            else reject(new Error("Could not create an image from the preview."));
-          },
-          "image/jpeg",
-          0.92,
-        );
-      });
-      const file = new File(
-        [blob],
+      const file = await captureCameraFile(
+        video,
         `naillog-${area.id}-${digit}-${Date.now()}.jpg`,
-        { type: blob.type || "image/jpeg" },
       );
       const count = addPhotos([file], area.id, digit, mode, "Camera", takenAt);
       if (count !== 1) throw new Error("The captured image could not be added.");
@@ -721,10 +617,10 @@ export default function PhotoLogCapturePage({
                 <video
                   aria-label={`${area.label} digit ${digit} live camera preview`}
                   autoPlay
-                  className="absolute inset-0 size-full object-cover"
+                  className={`absolute inset-0 size-full object-cover ${camera.isFrontCamera ? "-scale-x-100" : ""}`}
                   muted
-                  onCanPlay={() => setCameraStatus("ready")}
-                  onLoadedMetadata={() => setCameraStatus("ready")}
+                  onCanPlay={camera.markReady}
+                  onLoadedMetadata={camera.markReady}
                   playsInline
                   ref={videoRef}
                 />
@@ -767,7 +663,7 @@ export default function PhotoLogCapturePage({
                     </p>
                     <button
                       className="rounded-[10px] bg-white px-[13px] py-[7px] text-[11px] font-semibold text-[#211b17] transition hover:bg-[#f4f0ed]"
-                      onClick={() => setCameraAttempt((attempt) => attempt + 1)}
+                      onClick={camera.retry}
                       type="button"
                     >
                       Try camera again
@@ -781,6 +677,14 @@ export default function PhotoLogCapturePage({
                 )}
               </div>
 
+              <button
+                className="mx-auto mt-2 block rounded-[10px] border border-[#e5dfdb] bg-white px-4 py-2 text-[12px] font-semibold text-[#625b56] disabled:opacity-50"
+                disabled={cameraStatus === "loading"}
+                onClick={camera.switchCamera}
+                type="button"
+              >
+                Switch camera
+              </button>
               <div className="mx-auto mt-[10px] flex w-full max-w-[620px] items-center justify-between px-[8px] sm:mt-[13px]">
                 <button
                   className="flex w-[70px] flex-col items-center gap-[4px] text-[10px] font-medium text-[#625b56] sm:w-[78px] sm:text-[11px]"

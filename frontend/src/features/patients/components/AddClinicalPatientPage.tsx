@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
+import { captureCameraFile, useCamera } from "@/lib/use-camera";
 import { usePatientCreation } from "@/features/patients/components/PatientCreationProvider";
 import { getNextPatientHn } from "@/features/patients/api/patients";
 import NationalityOptions from "@/features/patients/components/NationalityOptions";
@@ -83,6 +84,26 @@ export default function AddClinicalPatientPage() {
   const [errors, setErrors] = useState<PatientDraftErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [nextHn, setNextHn] = useState<string | null>(null);
+  const [showCamera, setShowCamera] = useState(false);
+  const [captureError, setCaptureError] = useState("");
+  const [capturing, setCapturing] = useState(false);
+  const camera = useCamera(showCamera);
+
+  async function capturePatientPhoto() {
+    const video = camera.videoRef.current;
+    if (!video || camera.status !== "ready") return;
+    setCapturing(true);
+    setCaptureError("");
+    try {
+      const file = await captureCameraFile(video, `naillog-patient-${Date.now()}.jpg`);
+      updateDraft({ profilePhoto: file });
+      setShowCamera(false);
+    } catch (error) {
+      setCaptureError(error instanceof Error ? error.message : "Could not capture a photo. Try again or choose one from Gallery.");
+    } finally {
+      setCapturing(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -206,13 +227,14 @@ export default function AddClinicalPatientPage() {
               <input
                 aria-hidden="true"
                 accept="image/*"
-                capture="environment"
                 className="hidden"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) {
                     updateDraft({ profilePhoto: file });
+                    setShowCamera(false);
                   }
+                  event.target.value = "";
                 }}
                 ref={photoInputRef}
                 tabIndex={-1}
@@ -220,7 +242,7 @@ export default function AddClinicalPatientPage() {
               />
               <button
                 className="mt-[12px] inline-flex h-[50px] items-center gap-[11px] rounded-[16px] bg-[#d94b00] px-[17px] text-[15px] font-semibold text-white transition hover:bg-[#c94300] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c75100] sm:h-[56px] sm:px-[20px] sm:text-[16px]"
-                onClick={() => photoInputRef.current?.click()}
+                onClick={() => { setCaptureError(""); setShowCamera(true); }}
                 type="button"
               >
                 <ClinicalIcon className="size-[19px]" name="camera" />
@@ -456,6 +478,41 @@ export default function AddClinicalPatientPage() {
           </button>
         </div>
       </footer>
+      {showCamera && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <section aria-label="Patient photo camera" aria-modal="true" className="w-full max-w-[620px] rounded-[20px] bg-white p-4" role="dialog">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="text-lg font-semibold">Patient photo</h2>
+              <button className="rounded-lg px-3 py-2 text-sm font-semibold" onClick={() => setShowCamera(false)} type="button">Close</button>
+            </div>
+            <div className="relative mt-3 aspect-[4/3] overflow-hidden rounded-xl bg-[#211b17]">
+              <video
+                aria-label="Patient photo live camera preview"
+                autoPlay
+                className={`size-full object-cover ${camera.isFrontCamera ? "-scale-x-100" : ""}`}
+                muted
+                onCanPlay={camera.markReady}
+                onLoadedMetadata={camera.markReady}
+                playsInline
+                ref={camera.videoRef}
+              />
+              {camera.status === "loading" && <p className="absolute inset-0 flex items-center justify-center text-white" role="status">Starting camera preview…</p>}
+              {camera.status === "error" && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#211b17]/75 p-4 text-center text-white">
+                  <p role="alert">{camera.error}</p>
+                  <button className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-[#211b17]" onClick={camera.retry} type="button">Try camera again</button>
+                </div>
+              )}
+            </div>
+            {captureError && <p className="mt-2 text-sm text-[#b42318]" role="alert">{captureError}</p>}
+            <div className="mt-4 flex flex-wrap justify-center gap-3">
+              <button className="rounded-lg border border-[#e5dfdb] px-4 py-2 text-sm font-semibold" onClick={() => photoInputRef.current?.click()} type="button">Gallery</button>
+              <button className="rounded-lg bg-[#d94b00] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={camera.status !== "ready" || capturing} onClick={() => void capturePatientPhoto()} type="button">Take photo</button>
+              <button className="rounded-lg border border-[#e5dfdb] px-4 py-2 text-sm font-semibold disabled:opacity-50" disabled={camera.status === "loading"} onClick={camera.switchCamera} type="button">Switch camera</button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
