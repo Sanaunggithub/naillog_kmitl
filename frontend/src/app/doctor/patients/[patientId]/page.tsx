@@ -50,7 +50,7 @@ function toProfileData(detail: PatientDetail) {
 export default function PatientProfileRoute() {
   const { patientId } = useParams<{ patientId: string }>();
   const router = useRouter();
-  useClinicalIdentity();
+  const { snapshot: identitySnapshot } = useClinicalIdentity();
   const [detail, setDetail] = useState<PatientDetail | null>(null);
   const [status, setStatus] = useState<
     "loading" | "ready" | "not-found" | "error"
@@ -125,8 +125,12 @@ export default function PatientProfileRoute() {
   }
 
   const { patient, profile } = toProfileData(detail);
+  const identity =
+    identitySnapshot.status === "ready" ? identitySnapshot.identity : null;
   return (
     <PatientProfilePage
+      currentHospitalName={identity?.hospital?.name ?? null}
+      currentUser={identity?.user ?? null}
       key={detail.id}
       patient={patient}
       patientRecord={detail}

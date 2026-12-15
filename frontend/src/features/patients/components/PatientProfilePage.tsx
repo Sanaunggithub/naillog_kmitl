@@ -11,15 +11,22 @@ import {
 } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import {
+  getPatientDiagnosisHistory,
   getPatient,
+  setPatientDiagnosis,
   uploadPatientPhoto,
   updatePatient,
   type PatientDetail,
+  type PatientDiagnosisHistoryItem,
   type PatientUpdateInput,
 } from "@/features/patients/api/patients";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import type { PatientListTag } from "@/features/patients/api/patients";
 import type { ClinicalPatientProfile } from "@/features/patients/data/clinical-patient-profiles";
+import {
+  getClinicalDisplayName,
+} from "@/features/clinical-home/hooks/useClinicalIdentity";
+import type { AuthMeUser } from "@/features/auth/api/get-me";
 import { ApiClientError } from "@/lib/api-client";
 import PatientTagsSection from "@/features/patients/components/PatientTagsSection";
 import { PATIENT_LIST_URL_KEY } from "@/features/patients/data/patient-list-url";
@@ -135,6 +142,124 @@ function formatProfileDate(value: string | null) {
     year: "numeric",
     timeZone: "Asia/Bangkok",
   }).format(date);
+}
+
+function formatDiagnosisDateTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Bangkok",
+  }).format(date);
+}
+
+function DiagnosisAddSheet({
+  currentUser,
+  hospitalName,
+  recordedAt,
+  value,
+  saving,
+  error,
+  onChange,
+  onCancel,
+  onSubmit,
+}: {
+  currentUser: AuthMeUser | null;
+  hospitalName: string | null;
+  recordedAt: string;
+  value: string;
+  saving: boolean;
+  error: string;
+  onChange: (value: string) => void;
+  onCancel: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const currentUserName = currentUser
+    ? getClinicalDisplayName(currentUser)
+    : "Current user unavailable";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#211b17]/45 sm:items-center sm:px-5 sm:py-8"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !saving) onCancel();
+      }}
+    >
+      <form
+        aria-labelledby="add-diagnosis-title"
+        aria-modal="true"
+        className="w-full max-w-[480px] rounded-t-[24px] bg-white px-5 pb-6 pt-3 shadow-2xl sm:rounded-[24px] sm:px-6 sm:py-6"
+        onSubmit={onSubmit}
+        role="dialog"
+      >
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 h-[4px] w-[40px] rounded-full bg-[#e5dfdb] sm:hidden"
+        />
+        <h2
+          className="text-[18px] font-semibold text-[#211b17]"
+          id="add-diagnosis-title"
+        >
+          New diagnosis record
+        </h2>
+        <p className="mt-2 text-[12px] leading-[1.5] text-[#716a65]">
+          Added to this patient&apos;s diagnosis history. Earlier records are
+          kept. Everyone caring for this patient at{" "}
+          {hospitalName || "this hospital"} can see it.
+        </p>
+        <div className="mt-4 rounded-[12px] border border-[#e5dfdb] bg-[#faf8f5] px-3 py-[11px] text-[12px] text-[#716a65]">
+          <span className="font-semibold text-[#625b56]">
+            Will be recorded as
+          </span>{" "}
+          {currentUserName} · {formatDiagnosisDateTime(recordedAt)}
+        </div>
+        <label
+          className="mt-4 block text-[13px] font-medium text-[#716a65]"
+          htmlFor="diagnosis-label"
+        >
+          Diagnosis
+        </label>
+        <textarea
+          autoFocus
+          className="mt-2 min-h-[92px] w-full resize-y rounded-[12px] border border-[#e5dfdb] px-3 py-3 text-[14px] leading-[1.5] text-[#211b17] outline-none focus:border-[#d94b00] focus:ring-2 focus:ring-[#d94b00]/15"
+          id="diagnosis-label"
+          maxLength={100}
+          onChange={(event) => onChange(event.target.value)}
+          required
+          value={value}
+        />
+        <p className="mt-1 text-right text-[11px] text-[#918982]">
+          {value.length}/100
+        </p>
+        {error ? (
+          <p className="mt-2 text-[13px] text-[#b42318]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button
+            className="h-[44px] rounded-[12px] border border-[#e5dfdb] bg-[#faf8f5] px-4 text-[14px] font-semibold text-[#625b56] disabled:opacity-60"
+            disabled={saving}
+            onClick={onCancel}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="h-[44px] rounded-[12px] bg-[#d94b00] px-5 text-[14px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={saving || !currentUser || !value.trim()}
+            type="submit"
+          >
+            {saving ? "Adding..." : "Add record"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 function ProfileEditDialog({
@@ -258,12 +383,16 @@ export default function PatientProfilePage({
   profile: initialProfile,
   stats,
   patientTags,
+  currentUser,
+  currentHospitalName,
 }: {
   patient: ClinicalPatient;
   patientRecord: PatientDetail;
   profile: ClinicalPatientProfile;
   stats: { logCount: number; photoCount: number; lastVisit: string };
   patientTags?: PatientListTag[];
+  currentUser: AuthMeUser | null;
+  currentHospitalName: string | null;
 }) {
   const router = useRouter();
   const [patientListHref, setPatientListHref] = useState("/doctor/patients");
@@ -286,6 +415,18 @@ export default function PatientProfilePage({
   const [savingField, setSavingField] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
+  const [diagnosisHistory, setDiagnosisHistory] = useState<
+    PatientDiagnosisHistoryItem[]
+  >([]);
+  const [diagnosisStatus, setDiagnosisStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [diagnosisRetry, setDiagnosisRetry] = useState(0);
+  const [showAddDiagnosis, setShowAddDiagnosis] = useState(false);
+  const [diagnosisDraft, setDiagnosisDraft] = useState("");
+  const [diagnosisPreviewAt, setDiagnosisPreviewAt] = useState("");
+  const [diagnosisSaving, setDiagnosisSaving] = useState(false);
+  const [diagnosisError, setDiagnosisError] = useState("");
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const profileSectionRef = useRef<HTMLElement>(null);
 
@@ -300,7 +441,32 @@ export default function PatientProfilePage({
     nationality: nationalityLabel(patientRecord.nationality),
     mobilePhone: patientRecord.mobilePhone ?? "—",
     emailAddress: patientRecord.email ?? "—",
+    diagnosis: patientRecord.diagnosisLabel ?? "No diagnosis recorded",
   };
+
+  useEffect(() => {
+    let active = true;
+    if (!diagnosisHistory.length) setDiagnosisStatus("loading");
+
+    getPatientDiagnosisHistory(patientRecord.id)
+      .then((history) => {
+        if (!active) return;
+        setDiagnosisHistory(history);
+        setDiagnosisStatus("ready");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiClientError && error.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setDiagnosisStatus("error");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [patientRecord.id, diagnosisRetry, router]);
 
   useEffect(() => {
     if (!avatarUrl) return;
@@ -352,6 +518,56 @@ export default function PatientProfilePage({
       setSaveError(message);
     } finally {
       setSavingField(false);
+    }
+  }
+
+  function openAddDiagnosis() {
+    setDiagnosisDraft("");
+    setDiagnosisError("");
+    setDiagnosisPreviewAt(new Date().toISOString());
+    setShowAddDiagnosis(true);
+  }
+
+  async function addDiagnosis(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const label = diagnosisDraft.trim();
+    if (!label || diagnosisSaving) return;
+    if (!currentUser) {
+      setDiagnosisError("Your account details are not available. Try again.");
+      return;
+    }
+
+    setDiagnosisSaving(true);
+    setDiagnosisError("");
+    try {
+      const result = await setPatientDiagnosis(patientRecord.id, label);
+      if (!result.changed) {
+        setDiagnosisError(
+          "This matches the latest diagnosis. No new record was added.",
+        );
+        return;
+      }
+
+      setPatientRecord((current) => ({
+        ...current,
+        diagnosisLabel: result.label,
+      }));
+      setStatusMessage("Diagnosis record added.");
+      setShowAddDiagnosis(false);
+      setDiagnosisDraft("");
+      setDiagnosisRetry((current) => current + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setDiagnosisError(
+        error instanceof Error
+          ? error.message
+          : "Could not add the diagnosis record. Try again.",
+      );
+    } finally {
+      setDiagnosisSaving(false);
     }
   }
 
@@ -582,6 +798,84 @@ export default function PatientProfilePage({
         </div>
 
         <section
+          aria-labelledby="diagnoses-heading"
+          className="mt-[23px] overflow-hidden rounded-[18px] border border-[#e5dfdb] bg-white px-[14px] sm:px-[18px]"
+        >
+          <div className="flex min-h-[58px] items-center justify-between gap-3 border-b border-[#eee9e5] py-3">
+            <h2
+              className="text-[12px] font-bold tracking-[0.1em] text-[#827a74] sm:text-[13px]"
+              id="diagnoses-heading"
+            >
+              DIAGNOSES · {diagnosisHistory.length}
+            </h2>
+            <button
+              className="inline-flex h-[36px] items-center gap-[5px] rounded-full bg-[#d94b00] px-4 text-[13px] font-semibold text-white transition hover:bg-[#c94300] disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={openAddDiagnosis}
+              type="button"
+            >
+              <span aria-hidden="true" className="text-[17px] leading-none">
+                +
+              </span>
+              Add
+            </button>
+          </div>
+
+          {diagnosisStatus === "loading" && diagnosisHistory.length === 0 ? (
+            <p className="py-5 text-[13px] text-[#827a74]">
+              Loading diagnosis history...
+            </p>
+          ) : null}
+          {diagnosisStatus === "error" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+              <p className="text-[13px] text-[#b42318]" role="alert">
+                Could not load diagnosis history.
+              </p>
+              <button
+                className="text-[13px] font-semibold text-[#d94b00] underline underline-offset-2"
+                onClick={() => setDiagnosisRetry((current) => current + 1)}
+                type="button"
+              >
+                Retry
+              </button>
+            </div>
+          ) : null}
+          {diagnosisStatus === "ready" && diagnosisHistory.length === 0 ? (
+            <p className="py-5 text-[13px] text-[#827a74]">
+              No diagnosis records yet.
+            </p>
+          ) : null}
+          {diagnosisHistory.length > 0 ? (
+            <div>
+              {diagnosisHistory.map((record, index) => (
+                <article
+                  className={`py-[14px] ${
+                    index < diagnosisHistory.length - 1
+                      ? "border-b border-[#eee9e5]"
+                      : ""
+                  }`}
+                  key={record.id}
+                >
+                  <div className="flex flex-wrap items-start gap-2">
+                    <p className="min-w-0 flex-1 text-[14px] font-semibold leading-[1.4] text-[#211b17] sm:text-[15px]">
+                      {record.label}
+                    </p>
+                    {record.endedAt === null && (
+                      <span className="rounded-full bg-[#fff0e8] px-[8px] py-[3px] text-[10px] font-semibold text-[#d94b00]">
+                        Latest
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-[5px] text-[12px] text-[#827a74] sm:text-[13px]">
+                    {record.createdBy.name} ·{" "}
+                    {formatDiagnosisDateTime(record.createdAt)}
+                  </p>
+                </article>
+              ))}
+            </div>
+          ) : null}
+        </section>
+
+        <section
           aria-labelledby="patient-information-heading"
           className="mt-[23px] sm:mt-[29px]"
           ref={profileSectionRef}
@@ -629,6 +923,23 @@ export default function PatientProfilePage({
           {statusMessage}
         </p>
       </div>
+
+      {showAddDiagnosis && (
+        <DiagnosisAddSheet
+          currentUser={currentUser}
+          error={diagnosisError}
+          hospitalName={currentHospitalName}
+          onCancel={() => {
+            setDiagnosisError("");
+            setShowAddDiagnosis(false);
+          }}
+          onChange={setDiagnosisDraft}
+          onSubmit={addDiagnosis}
+          recordedAt={diagnosisPreviewAt}
+          saving={diagnosisSaving}
+          value={diagnosisDraft}
+        />
+      )}
 
       {editTarget && (
         <ProfileEditDialog
