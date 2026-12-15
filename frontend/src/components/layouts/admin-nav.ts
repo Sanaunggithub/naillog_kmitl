@@ -1,6 +1,6 @@
 export type AdminNavIcon =
   | "users" | "mail" | "patients" | "settings" | "audit"
-  | "hospitals" | "roles" | "backups";
+  | "hospitals" | "roles" | "backups" | "export";
 
 export type AdminNavItem = {
   label: string;
@@ -12,6 +12,7 @@ export const HOSPITAL_ADMIN_NAV: AdminNavItem[] = [
   { label: "Users", href: "/hospital-admin/users", icon: "users" },
   { label: "Invitations", href: "/hospital-admin/invitations", icon: "mail" },
   { label: "Patients", href: "/hospital-admin/patients", icon: "patients" },
+  { label: "Photo export", href: "/hospital-admin/photo-export", icon: "export" },
   { label: "Hospital settings", href: "/hospital-admin/settings", icon: "settings" },
   { label: "Audit log", href: "/hospital-admin/audit-log", icon: "audit" },
 ];

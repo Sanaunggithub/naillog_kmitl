@@ -49,4 +49,76 @@ export class InMemoryStorageFake {
         : url,
     );
   }
+
+  /** Export bucket, kept apart from photo objects. */
+  readonly exports = new Map<
+    string,
+    { contents: Buffer; lastModified: Date; downloadName: string }
+  >();
+
+  async putExportObject(
+    key: string,
+    contents: Readable,
+    downloadName: string,
+    maxBytes: number,
+  ): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of contents) {
+      chunks.push(
+        Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array),
+      );
+    }
+    const zip = Buffer.concat(chunks);
+    if (zip.byteLength > maxBytes) {
+      throw new Error(`Export exceeded its size bound (${maxBytes} bytes)`);
+    }
+    this.exports.set(key, {
+      contents: zip,
+      lastModified: new Date(),
+      downloadName,
+    });
+  }
+
+  exportObjectInfo(key: string): Promise<{
+    size: number;
+    lastModified: Date;
+    downloadName: string;
+  } | null> {
+    const object = this.exports.get(key);
+    return Promise.resolve(
+      object
+        ? {
+            size: object.contents.byteLength,
+            lastModified: object.lastModified,
+            downloadName: object.downloadName,
+          }
+        : null,
+    );
+  }
+
+  removeExportObject(key: string): Promise<void> {
+    this.exports.delete(key);
+    return Promise.resolve();
+  }
+
+  presignedExportUrl(
+    key: string,
+    _expirySeconds: number,
+    downloadName: string,
+  ): Promise<string> {
+    return Promise.resolve(
+      `https://object-storage.test/exports/${encodeURIComponent(key)}?filename=${encodeURIComponent(downloadName)}`,
+    );
+  }
+
+  removeExportsOlderThan(cutoff: Date): Promise<number> {
+    let removed = 0;
+    for (const [key, object] of this.exports) {
+      if (object.lastModified < cutoff) {
+        this.exports.delete(key);
+        removed += 1;
+      }
+    }
+    return Promise.resolve(removed);
+  }
 }

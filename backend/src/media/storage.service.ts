@@ -3,12 +3,21 @@ import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
 import type { Readable } from 'node:stream';
 
+export interface ExportObjectInfo {
+  size: number;
+  lastModified: Date;
+  downloadName: string | null;
+}
+
 @Injectable()
 export class StorageService {
   private readonly client: Client;
   private readonly presigningClient: Client;
   private readonly bucket: string;
   private bucketReady: Promise<void> | null = null;
+  private readonly exportBucket: string;
+  private readonly exportRetentionHours: number;
+  private exportBucketReady: Promise<void> | null = null;
 
   constructor(config: ConfigService) {
     const endpoint = new URL(config.getOrThrow<string>('MINIO_ENDPOINT'));
@@ -41,6 +50,11 @@ export class StorageService {
       ...credentials,
     });
     this.bucket = config.getOrThrow<string>('MINIO_BUCKET');
+    this.exportBucket =
+      config.get<string>('MINIO_EXPORT_BUCKET') ?? 'naillog-exports';
+    this.exportRetentionHours = Number(
+      config.get<string>('PHOTO_EXPORT_RETENTION_HOURS') ?? '72',
+    );
   }
 
   async putObject(
@@ -118,6 +132,108 @@ export class StorageService {
       expirySeconds,
       { 'response-content-disposition': `inline; filename="${safeName}"` },
     );
+  }
+
+  /**
+   * Photo exports live in their own bucket so backups never copy them and a
+   * lifecycle rule can expire the whole bucket. The app also sweeps it
+   * (removeExportsOlderThan) in case the storage ignores lifecycle rules.
+   */
+  /**
+   * @param maxBytes upper bound of the stream's length. The client only uses
+   *   it to choose the multipart part size, which it buffers in memory;
+   *   without it each part would be hundreds of megabytes.
+   */
+  async putExportObject(
+    key: string,
+    contents: Readable,
+    downloadName: string,
+    maxBytes: number,
+  ): Promise<void> {
+    await this.ensureExportBucket();
+    await this.client.putObject(this.exportBucket, key, contents, maxBytes, {
+      'Content-Type': 'application/zip',
+      'X-Amz-Meta-Download-Name': downloadName,
+    });
+  }
+
+  async exportObjectInfo(key: string): Promise<ExportObjectInfo | null> {
+    try {
+      const stat = await this.client.statObject(this.exportBucket, key);
+      const name: unknown = stat.metaData?.['download-name'];
+      return {
+        size: stat.size,
+        lastModified: stat.lastModified,
+        downloadName: typeof name === 'string' ? name : null,
+      };
+    } catch (error) {
+      if (isMissingStorageObject(error)) return null;
+      throw error;
+    }
+  }
+
+  async removeExportObject(key: string): Promise<void> {
+    await this.client.removeObject(this.exportBucket, key);
+  }
+
+  /** A link that downloads (not shows) the export under downloadName. */
+  async presignedExportUrl(
+    key: string,
+    expirySeconds: number,
+    downloadName: string,
+  ): Promise<string> {
+    const safeName = downloadName.replace(/[^A-Za-z0-9._-]/g, '_');
+    return this.presigningClient.presignedGetObject(
+      this.exportBucket,
+      key,
+      expirySeconds,
+      { 'response-content-disposition': `attachment; filename="${safeName}"` },
+    );
+  }
+
+  /** Deletes exports last modified before `cutoff`; returns how many. */
+  async removeExportsOlderThan(cutoff: Date): Promise<number> {
+    if (!(await this.client.bucketExists(this.exportBucket))) return 0;
+    const stale: string[] = [];
+    const objects: AsyncIterable<{ name?: string; lastModified?: Date }> =
+      this.client.listObjectsV2(this.exportBucket, '', true);
+    for await (const object of objects) {
+      if (object.name && object.lastModified && object.lastModified < cutoff) {
+        stale.push(object.name);
+      }
+    }
+    for (let index = 0; index < stale.length; index += 1000) {
+      await this.client.removeObjects(
+        this.exportBucket,
+        stale.slice(index, index + 1000),
+      );
+    }
+    return stale.length;
+  }
+
+  private async ensureExportBucket(): Promise<void> {
+    this.exportBucketReady ??= (async () => {
+      if (!(await this.client.bucketExists(this.exportBucket))) {
+        await this.client.makeBucket(this.exportBucket);
+      }
+      const days = Math.max(1, Math.ceil(this.exportRetentionHours / 24));
+      await this.client
+        .setBucketLifecycle(this.exportBucket, {
+          Rule: [
+            {
+              ID: 'expire-photo-exports',
+              Status: 'Enabled',
+              Filter: { Prefix: '' },
+              Expiration: { Days: days },
+            },
+          ],
+        })
+        .catch(() => undefined);
+    })().catch((error: unknown) => {
+      this.exportBucketReady = null;
+      throw error;
+    });
+    await this.exportBucketReady;
   }
 
   private async ensureBucket(): Promise<void> {

@@ -671,6 +671,15 @@ placeholder. Configure resource bounds with:
 | `REPORT_MAX_PHOTOS` | `40` | Maximum number of photos in one photo report |
 | `REPORT_ZIP_MAX_FILES` | `200` | Maximum number of original files in one ZIP export |
 | `REPORT_ZIP_MAX_BYTES` | `1073741824` | Maximum combined original object size in one ZIP export (1 GiB) |
+| `MINIO_EXPORT_BUCKET` | `naillog-exports` | Bucket for hospital-admin photo-export ZIPs; must differ from `MINIO_BUCKET` (kept out of backups). In production Caddy forwards `/<bucket>/*` to MinIO |
+| `PHOTO_EXPORT_RETENTION_HOURS` | `72` | Photo-export ZIPs are deleted after this (bucket lifecycle rule plus an hourly sweep) |
+| `PHOTO_EXPORT_URL_SECONDS` | `300` | Lifetime of a photo-export presigned download link |
+
+Hospital-admin photo exports (`POST /api/v1/hospital-admin/photo-exports`, then
+poll `GET /api/v1/hospital-admin/photo-exports/{id}`) use `REPORT_ZIP_MAX_FILES`,
+`REPORT_ZIP_MAX_BYTES` and `REPORT_MAX_CONCURRENCY` for their limits. Job status
+is kept in memory (single backend instance); a finished ZIP is still found in
+storage after a restart.
 
 Photo ZIP exports accept optional comma-separated or repeated `photoIds` and
 `logIds`. When both are provided, they select the union of matching photos.
