@@ -65,6 +65,15 @@ export interface PatientDetail {
   photoUrl: string | null;
 }
 
+export interface PatientDiagnosisHistoryItem {
+  id: string;
+  label: string;
+  createdBy: { name: string };
+  role: string;
+  createdAt: string;
+  endedAt: string | null;
+}
+
 export interface PatientUpdateInput {
   expectedUpdatedAt: string;
   patientHn?: string;
@@ -237,6 +246,24 @@ export async function deletePatientTag(id: string): Promise<{ success: true }> {
 
 export async function getPatient(id: string): Promise<PatientDetail> {
   return apiGet<PatientDetail>(`/patients/${encodeURIComponent(id)}`);
+}
+
+export async function getPatientDiagnosisHistory(
+  patientId: string,
+): Promise<PatientDiagnosisHistoryItem[]> {
+  return apiGet<PatientDiagnosisHistoryItem[]>(
+    `/patients/${encodeURIComponent(patientId)}/diagnosis/history`,
+  );
+}
+
+export async function setPatientDiagnosis(
+  patientId: string,
+  label: string,
+): Promise<{ label: string; changed: boolean }> {
+  return apiPut<{ label: string; changed: boolean }>(
+    `/patients/${encodeURIComponent(patientId)}/diagnosis`,
+    { label },
+  );
 }
 
 export async function createPatient(
