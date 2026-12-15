@@ -1,6 +1,7 @@
 import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
+import { PHOTO_LOG_AREAS } from "@/features/photo-logs/data/photo-log-creation";
 import PatientPhotoLogDetailPage, {
   type PatientPhotoLogDetailView,
   type PatientPhotoLogNoteView,
@@ -75,6 +76,20 @@ function writeNote(text: string) {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("PatientPhotoLogDetailPage areas", () => {
+  it("shows each area with its badge and correctly oriented decorative icon", () => {
+    renderPage();
+
+    for (const area of PHOTO_LOG_AREAS) {
+      const card = screen.getByRole("link", { name: `View ${area.label}, 0 photos` });
+      const icon = card.querySelector("svg");
+      expect(card.textContent).toContain(area.side);
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+      expect(icon?.style.transform).toBe(area.side === "L" ? "scaleX(-1)" : "");
+    }
+  });
 });
 
 describe("PatientPhotoLogDetailPage notes", () => {
