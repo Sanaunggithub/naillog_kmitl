@@ -68,6 +68,7 @@ export interface PhotoLogDetailResponse {
 }
 
 export interface PatientPhotoGalleryResponse {
+  timeZone?: string;
   groups: Array<{
     photoLogId: string;
     capturedAt: string;
@@ -144,6 +145,12 @@ export interface GetPhotoLogsParams {
   area?: PhotoLogApiArea;
   mode?: PhotoLogApiMode;
   capturedBy?: string;
+}
+
+export interface GetPatientPhotoGalleryParams {
+  area?: PhotoLogApiArea;
+  digit?: number;
+  mode?: PhotoLogApiMode;
 }
 
 function buildCalendarQuery(
@@ -235,8 +242,17 @@ export async function deletePhotoLogNote(
 
 export async function getPatientPhotoGallery(
   patientId: string,
+  params: GetPatientPhotoGalleryParams = {},
 ): Promise<PatientPhotoGalleryResponse> {
+  const query = new URLSearchParams();
+  if (params.area !== undefined) query.set("area", params.area);
+  if (params.digit !== undefined) query.set("digit", String(params.digit));
+  if (params.mode !== undefined) query.set("mode", params.mode);
+  const queryString = query.toString();
+
   return apiGet<PatientPhotoGalleryResponse>(
-    `/patients/${encodeURIComponent(patientId)}/photos`,
+    `/patients/${encodeURIComponent(patientId)}/photos${
+      queryString ? `?${queryString}` : ""
+    }`,
   );
 }

@@ -6,13 +6,18 @@ import useClinicalIdentity from "@/features/clinical-home/hooks/useClinicalIdent
 import { getPatient } from "@/features/patients/api/patients";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { ApiClientError } from "@/lib/api-client";
-import { getPatientPhotoGallery } from "@/features/photo-logs/api/photo-logs";
+import {
+  getPatientPhotoGallery,
+  getPhotoLog,
+} from "@/features/photo-logs/api/photo-logs";
 import PatientPhotoGalleryPage from "@/features/photo-logs/components/PatientPhotoGalleryPage";
 import { toClinicalPatient } from "@/features/photo-logs/data/clinical-patient";
 import {
   mapPatientPhotoGallery,
+  formatPhotoDateTime,
   type PatientPhotoGalleryLog,
   type PatientPhotoGalleryPhoto,
+  toPhotoLogApiArea,
 } from "@/features/photo-logs/data/patient-photo-gallery";
 import {
   getPhotoLogArea,
@@ -47,30 +52,42 @@ export default function PatientPhotoGalleryRoute({
 
   useEffect(() => {
     let active = true;
+    if (!area) {
+      setStatus("not-found");
+      return;
+    }
+
     setStatus("loading");
     setPatient(null);
     setCurrentLog(null);
     setPhotos([]);
 
-    Promise.all([getPatient(patientId), getPatientPhotoGallery(patientId)])
-      .then(([patientDetail, response]) => {
+    Promise.all([
+      getPatient(patientId),
+      getPhotoLog(logId),
+      getPatientPhotoGallery(patientId, {
+        area: toPhotoLogApiArea(area.id),
+        digit,
+      }),
+    ])
+      .then(([patientDetail, logDetail, response]) => {
         if (!active) return;
-        const gallery = mapPatientPhotoGallery(response);
-        const log = gallery.logs.find((entry) => entry.id === logId);
-        if (!log) {
+        if (logDetail.patientId !== patientId) {
           setStatus("not-found");
           return;
         }
 
+        const gallery = mapPatientPhotoGallery(response);
+        const timeZone = response.timeZone || "Asia/Bangkok";
+        const log: PatientPhotoGalleryLog = {
+          id: logDetail.id,
+          capturedAt: logDetail.capturedAt,
+          ...formatPhotoDateTime(logDetail.capturedAt, timeZone),
+        };
+
         setPatient(toClinicalPatient(patientDetail));
         setCurrentLog(log);
-        setPhotos(
-          gallery.photos.filter(
-            (photo) =>
-              photo.areaId === area?.id &&
-              photo.digit === digit,
-          ),
-        );
+        setPhotos(gallery.photos);
         setStatus("ready");
       })
       .catch((error: unknown) => {
@@ -90,6 +107,30 @@ export default function PatientPhotoGalleryRoute({
       active = false;
     };
   }, [patientId, logId, area, digit, retry, router]);
+
+  async function refreshPhoto(photoId: string) {
+    if (!area) return null;
+    try {
+      const response = await getPatientPhotoGallery(patientId, {
+        area: toPhotoLogApiArea(area.id),
+        digit,
+      });
+      const refreshed = mapPatientPhotoGallery(response).photos.find(
+        (photo) => photo.id === photoId,
+      );
+      if (refreshed) {
+        setPhotos((current) =>
+          current.map((photo) => (photo.id === photoId ? refreshed : photo)),
+        );
+      }
+      return refreshed ?? null;
+    } catch (error: unknown) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+      }
+      throw error;
+    }
+  }
 
   if (!area || digit < 1 || digit > 5 || !Number.isInteger(digit)) {
     return (
@@ -140,6 +181,7 @@ export default function PatientPhotoGalleryRoute({
       logId={logId}
       patient={patient}
       photos={photos}
+      onRefreshPhoto={refreshPhoto}
     />
   );
 }
