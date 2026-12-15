@@ -14,8 +14,19 @@ const API_TO_UI_AREA: Record<
   right_foot: "right-foot",
 };
 
+const UI_TO_API_AREA: Record<
+  PhotoLogAreaId,
+  PatientPhotoGalleryResponse["groups"][number]["photos"][number]["area"]
+> = {
+  "left-hand": "left_hand",
+  "right-hand": "right_hand",
+  "left-foot": "left_foot",
+  "right-foot": "right_foot",
+};
+
 export interface PatientPhotoGalleryLog {
   id: string;
+  capturedAt: string;
   dateLabel: string;
   time: string;
 }
@@ -27,36 +38,50 @@ export interface PatientPhotoGalleryPhoto {
   digit: number;
   mode: PhotoLogMode;
   takenAt: string;
+  logCapturedAt: string;
+  logDateLabel: string;
+  logTime: string;
   dateLabel: string;
   time: string;
+  capturedByName: string;
   originalUrl: string;
   /** The photo as saved by the user (crop and rotation applied). */
   displayUrl: string;
   thumbnailUrl: string | null;
 }
 
-function formatDateTime(value: string) {
+export function formatPhotoDateTime(value: string, timeZone: string) {
   const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    return { dateLabel: "Date unavailable", time: "Time unavailable" };
+  }
+
   return {
     dateLabel: new Intl.DateTimeFormat("en-GB", {
       weekday: "short",
       day: "numeric",
       month: "short",
       year: "numeric",
-      timeZone: "Asia/Bangkok",
+      timeZone,
     }).format(date),
     time: new Intl.DateTimeFormat("en-GB", {
       hour: "2-digit",
       minute: "2-digit",
-      timeZone: "Asia/Bangkok",
+      timeZone,
     }).format(date),
   };
 }
 
+export function toPhotoLogApiArea(areaId: PhotoLogAreaId) {
+  return UI_TO_API_AREA[areaId];
+}
+
 export function mapPatientPhotoGallery(response: PatientPhotoGalleryResponse) {
+  const timeZone = response.timeZone || "Asia/Bangkok";
   const logs: PatientPhotoGalleryLog[] = response.groups.map((group) => ({
     id: group.photoLogId,
-    ...formatDateTime(group.capturedAt),
+    capturedAt: group.capturedAt,
+    ...formatPhotoDateTime(group.capturedAt, timeZone),
   }));
   const logById = new Map(logs.map((log) => [log.id, log]));
   const photos = response.groups.flatMap((group) => {
@@ -70,8 +95,14 @@ export function mapPatientPhotoGallery(response: PatientPhotoGalleryResponse) {
       digit: photo.digit,
       mode: photo.mode,
       takenAt: photo.takenAt,
-      dateLabel: log.dateLabel,
-      time: log.time,
+      logCapturedAt: log.capturedAt,
+      logDateLabel: log.dateLabel,
+      logTime: log.time,
+      ...formatPhotoDateTime(photo.takenAt, timeZone),
+      capturedByName:
+        [photo.capturedBy?.firstName, photo.capturedBy?.lastName]
+          .filter((name) => typeof name === "string" && name.trim())
+          .join(" ") || "Unknown user",
       originalUrl: photo.originalUrl,
       displayUrl: photo.displayUrl ?? photo.originalUrl,
       thumbnailUrl: photo.thumbnailUrl,

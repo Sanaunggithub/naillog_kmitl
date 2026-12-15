@@ -6,13 +6,18 @@ import useClinicalIdentity from "@/features/clinical-home/hooks/useClinicalIdent
 import { getPatient } from "@/features/patients/api/patients";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
 import { ApiClientError } from "@/lib/api-client";
-import { getPatientPhotoGallery } from "@/features/photo-logs/api/photo-logs";
+import {
+  getPatientPhotoGallery,
+  getPhotoLog,
+} from "@/features/photo-logs/api/photo-logs";
 import PatientPhotoLogAreaPage from "@/features/photo-logs/components/PatientPhotoLogAreaPage";
 import { toClinicalPatient } from "@/features/photo-logs/data/clinical-patient";
 import {
+  formatPhotoDateTime,
   mapPatientPhotoGallery,
   type PatientPhotoGalleryLog,
   type PatientPhotoGalleryPhoto,
+  toPhotoLogApiArea,
 } from "@/features/photo-logs/data/patient-photo-gallery";
 import {
   getPhotoLogArea,
@@ -43,20 +48,39 @@ export default function PatientPhotoLogAreaRoute({
 
   useEffect(() => {
     let active = true;
+    if (!area) {
+      setStatus("not-found");
+      return;
+    }
+
     setStatus("loading");
     setPatient(null);
     setLog(null);
     setPhotos([]);
 
-    Promise.all([getPatient(patientId), getPatientPhotoGallery(patientId)])
-      .then(([patientDetail, response]) => {
+    Promise.all([
+      getPatient(patientId),
+      getPhotoLog(logId),
+      getPatientPhotoGallery(patientId, {
+        area: toPhotoLogApiArea(area.id),
+      }),
+    ])
+      .then(([patientDetail, logDetail, response]) => {
         if (!active) return;
-        const gallery = mapPatientPhotoGallery(response);
-        const currentLog = gallery.logs.find((entry) => entry.id === logId);
-        if (!currentLog) {
+        if (logDetail.patientId !== patientId) {
           setStatus("not-found");
           return;
         }
+
+        const gallery = mapPatientPhotoGallery(response);
+        const currentLog: PatientPhotoGalleryLog = {
+          id: logDetail.id,
+          capturedAt: logDetail.capturedAt,
+          ...formatPhotoDateTime(
+            logDetail.capturedAt,
+            response.timeZone || "Asia/Bangkok",
+          ),
+        };
 
         setPatient(toClinicalPatient(patientDetail));
         setLog(currentLog);
@@ -79,7 +103,7 @@ export default function PatientPhotoLogAreaRoute({
     return () => {
       active = false;
     };
-  }, [patientId, logId, retry, router]);
+  }, [patientId, logId, area, retry, router]);
 
   if (!area) {
     return (
