@@ -135,6 +135,11 @@ export function describeDetails(entry: AuditEntry, hospitalName: string): string
         const count = typeof changes?.rowCount === "number" ? changes.rowCount : null;
         return `Exported ${count === null ? "the audit log" : `${count.toLocaleString("en-GB")} audit event${count === 1 ? "" : "s"}`} to CSV.`;
       }
+      if (entry.itemType === "patient" && changes?.kind === "photo_export") {
+        const count = typeof changes.photoCount === "number" ? changes.photoCount : null;
+        const period = typeof changes.from === "string" && typeof changes.to === "string" ? ` taken ${changes.from} to ${changes.to}` : "";
+        return `Exported ${count === null ? "photos" : `${count} photo${count === 1 ? "" : "s"}`} of ${name(entry, "a patient")}${period} as a ZIP.`;
+      }
       return `Exported ${entry.itemType === "patient" ? name(entry, "a patient record") : `a ${type}${patient}`}.`;
     case "CREATED":
       if (entry.itemType === "patient") return `Added patient ${name(entry, "")}`.trim() + ".";

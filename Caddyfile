@@ -29,7 +29,7 @@
 # One public address (domain name or server IP) serves everything:
 # - /api/*           backend. Auth cookies are host-only, so the API must share
 #                    the app's origin for the Next.js server to receive them.
-# - /<bucket>/*      MinIO. Presigned photo URLs are path-style and signed for
+# - /<bucket>/*      MinIO (photos bucket and the photo-export bucket). Presigned photo URLs are path-style and signed for
 #                    this host:port, so they are forwarded unchanged.
 # - everything else  Next.js frontend.
 {$PUBLIC_HOST} {
@@ -49,6 +49,14 @@
 			# PUBLIC_URL_HOST defaults to the incoming host[:port] (see compose).
 			header_up Host {$PUBLIC_URL_HOST}
 			# App session cookies are never sent on to storage.
+			header_up -Cookie
+		}
+	}
+
+	# Photo-export ZIPs: short-lived presigned download links (own bucket).
+	handle /{$MINIO_EXPORT_BUCKET}/* {
+		reverse_proxy minio:9000 {
+			header_up Host {$PUBLIC_URL_HOST}
 			header_up -Cookie
 		}
 	}

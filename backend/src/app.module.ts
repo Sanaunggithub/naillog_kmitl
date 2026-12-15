@@ -23,6 +23,7 @@ import { HospitalAdminModule } from './hospital-admin/hospital-admin.module';
 import { SearchModule } from './search/search.module';
 import { validateEnvironment } from './config/validate-environment';
 import { NotificationsModule } from './notifications/notifications.module';
+import { PhotoExportsModule } from './photo-exports/photo-exports.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     HospitalAdminModule,
     SearchModule,
     NotificationsModule,
+    PhotoExportsModule,
   ],
   providers: [
     { provide: APP_GUARD, useExisting: JwtAuthGuard },

@@ -10,6 +10,7 @@ services:
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST in .env.production}
       MINIO_BUCKET: ${MINIO_BUCKET:?Set MINIO_BUCKET in .env.production}
+      MINIO_EXPORT_BUCKET: ${MINIO_EXPORT_BUCKET:-naillog-exports}
       # Host[:port] of FRONTEND_URL, for photo links when another proxy forwards
       # to Caddy. Unset: Caddy passes on the host the browser used.
       PUBLIC_URL_HOST: ${PUBLIC_URL_HOST:-{http.request.hostport}}
@@ -88,6 +89,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env.production}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.production}
       MINIO_BUCKET: ${MINIO_BUCKET:?Set MINIO_BUCKET in .env.production}
+      MINIO_EXPORT_BUCKET: ${MINIO_EXPORT_BUCKET:-naillog-exports}
       MINIO_REGION: us-east-1
       SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env.production}
       SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env.production}

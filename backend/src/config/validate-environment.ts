@@ -97,6 +97,24 @@ export function validateEnvironment(environment: Environment): Environment {
     1_073_741_824,
     'REPORT_ZIP_MAX_BYTES',
   );
+  const photoExportRetentionHours = integer(
+    environment.PHOTO_EXPORT_RETENTION_HOURS,
+    72,
+    'PHOTO_EXPORT_RETENTION_HOURS',
+  );
+  const photoExportUrlSeconds = integer(
+    environment.PHOTO_EXPORT_URL_SECONDS,
+    300,
+    'PHOTO_EXPORT_URL_SECONDS',
+  );
+  const minioExportBucket =
+    environment.MINIO_EXPORT_BUCKET?.trim() || 'naillog-exports';
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(minioExportBucket)) {
+    fail('MINIO_EXPORT_BUCKET must be a valid bucket name');
+  }
+  if (minioExportBucket === environment.MINIO_BUCKET?.trim()) {
+    fail('MINIO_EXPORT_BUCKET must differ from MINIO_BUCKET');
+  }
   const required = [
     'DATABASE_URL',
     'FRONTEND_URL',
@@ -214,6 +232,9 @@ export function validateEnvironment(environment: Environment): Environment {
     REPORT_MAX_PHOTOS: String(reportMaxPhotos),
     REPORT_ZIP_MAX_FILES: String(reportZipMaxFiles),
     REPORT_ZIP_MAX_BYTES: String(reportZipMaxBytes),
+    MINIO_EXPORT_BUCKET: minioExportBucket,
+    PHOTO_EXPORT_RETENTION_HOURS: String(photoExportRetentionHours),
+    PHOTO_EXPORT_URL_SECONDS: String(photoExportUrlSeconds),
   };
 }
 
