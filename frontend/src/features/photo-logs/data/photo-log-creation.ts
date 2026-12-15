@@ -1,6 +1,7 @@
 export const PHOTO_LOG_AREAS = [
   {
     id: "left-hand",
+    iconArea: "left_hand",
     label: "Left Hand",
     side: "L",
     anatomy: "hand",
@@ -9,6 +10,7 @@ export const PHOTO_LOG_AREAS = [
   },
   {
     id: "right-hand",
+    iconArea: "right_hand",
     label: "Right Hand",
     side: "R",
     anatomy: "hand",
@@ -17,6 +19,7 @@ export const PHOTO_LOG_AREAS = [
   },
   {
     id: "left-foot",
+    iconArea: "left_foot",
     label: "Left Foot",
     side: "L",
     anatomy: "foot",
@@ -25,6 +28,7 @@ export const PHOTO_LOG_AREAS = [
   },
   {
     id: "right-foot",
+    iconArea: "right_foot",
     label: "Right Foot",
     side: "R",
     anatomy: "foot",

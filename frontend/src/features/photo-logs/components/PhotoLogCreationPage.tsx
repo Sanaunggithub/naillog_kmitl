@@ -3,16 +3,12 @@
 import Link from "next/link";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
+import { AreaIcon } from "@/features/photo-logs/components/AreaIcon";
 import { PhotoLogPatientCard } from "@/features/photo-logs/components/PhotoLogPatientCard";
 import {
   PHOTO_LOG_AREAS,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
-
-const AREA_ICON_NAME = {
-  hand: "hand",
-  foot: "foot",
-} as const;
 
 const MODE_DESCRIPTION: Record<PhotoLogMode, string> = {
   clinical: "Standard camera photo of the visible nail and surrounding skin.",
@@ -39,9 +35,10 @@ function AreaCard({
       <span className="absolute left-[13px] top-[13px] flex size-[30px] items-center justify-center rounded-full border border-[#e5dfdb] bg-[#faf8f5] text-[13px] font-semibold text-[#625b56]">
         {area.side}
       </span>
-      <ClinicalIcon
+      <AreaIcon
+        area={area.iconArea}
+        aria-hidden
         className="mb-[6px] size-[34px] text-[#625b56]"
-        name={AREA_ICON_NAME[area.anatomy]}
       />
       <span className="text-[17px] font-semibold leading-[1.3] text-[#211b17] sm:text-[18px]">
         {area.label}

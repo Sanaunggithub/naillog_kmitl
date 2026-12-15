@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiClientError } from "@/lib/api-client";
-import { ClinicalIcon, type ClinicalIconName } from "@/features/clinical-home/components/ClinicalIcon";
+import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
+import { AreaIcon } from "@/features/photo-logs/components/AreaIcon";
 import {
   PatientPhotoLogHeader,
 } from "@/features/photo-logs/components/PatientPhotoLogHeader";
@@ -142,8 +143,6 @@ function AreaCard({
   count: number;
   href: string;
 }) {
-  const icon: ClinicalIconName = area.anatomy === "hand" ? "hand" : "foot";
-
   return (
     <Link
       aria-label={`View ${area.label}, ${count} ${count === 1 ? "photo" : "photos"}`}
@@ -153,13 +152,14 @@ function AreaCard({
       <span className="absolute left-[13px] top-[13px] flex size-[31px] items-center justify-center rounded-full border border-[#e5dfdb] bg-[#faf8f5] text-[12px] font-semibold text-[#625b56]">
         {area.side}
       </span>
-      <ClinicalIcon
+      <AreaIcon
+        area={area.iconArea}
+        aria-hidden
         className={`mb-[10px] size-[28px] transition ${
           count > 0
             ? "text-[#d94b00]"
             : "text-[#827a74] group-hover:text-[#d94b00]"
         }`}
-        name={icon}
       />
       <span className="text-[16px] font-semibold text-[#211b17] sm:text-[18px]">
         {area.label}
