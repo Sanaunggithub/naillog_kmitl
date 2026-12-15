@@ -318,6 +318,21 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
     if (prisma && users.length) {
       const userIds = users.map(({ id }) => id);
       if (patientIds.length) {
+        const diagnosisRecords = await prisma.patientDiagnosisHistory.findMany({
+          where: { patientId: { in: patientIds } },
+          select: { id: true },
+        });
+        if (diagnosisRecords.length) {
+          await prisma.patientDiagnosisHistoryVersion.deleteMany({
+            where: {
+              diagnosisRecordId: {
+                in: diagnosisRecords.map(({ id }) => id),
+              },
+            },
+          });
+        }
+      }
+      if (patientIds.length) {
         await prisma.patient.updateMany({
           where: { id: { in: patientIds }, status: 'active' },
           data: {
@@ -1072,6 +1087,21 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
   });
 
   it('exports only active logs and photos and defaults to the saved Thai preference', async () => {
+    const diagnosis = await prisma.patientDiagnosisHistory.findFirstOrThrow({
+      where: {
+        hospitalId: hospitalAId,
+        patientId: reportPatient.id,
+        endedAt: null,
+      },
+      select: { id: true },
+    });
+    await doctorA
+      .patch(`${API}/patients/${reportPatient.id}/diagnoses/${diagnosis.id}`)
+      .send({
+        label: 'Edited Onychomycosis',
+        expectedVersion: 1,
+      })
+      .expect(200);
     const response = (await pdfRequest(
       doctorA,
       `${API}/patients/${reportPatient.id}/reports/summary`,
@@ -1097,7 +1127,7 @@ describe('Patient PDF reports (FR-PRT-02/FR-CON-11/BR-02/06/07/09)', () => {
       expect(pages[index]).toContain(`หน้า ${index + 1} จาก ${pages.length}`);
     }
     const text = pages.join('\n');
-    expect(text).toContain('Onychomycosis');
+    expect(text).toContain('Edited Onychomycosis');
     expect(text).toContain('บันทึกภาพ: 12');
     expect(text).toContain('จํานวนภาพ: 12');
     expect(text).toContain('2533');

@@ -68,10 +68,34 @@ export interface PatientDetail {
 export interface PatientDiagnosisHistoryItem {
   id: string;
   label: string;
-  createdBy: { name: string };
+  createdBy: { name: string; title: string | null };
   role: string;
   createdAt: string;
   endedAt: string | null;
+  editedBy: { name: string; title: string | null; role: string } | null;
+  editedAt: string | null;
+  version: number;
+}
+
+export interface PatientDiagnosisVersion {
+  version: number;
+  label: string;
+  author: { name: string; title: string | null };
+  role: string;
+  createdAt: string;
+}
+
+export interface PatientDiagnosisEditResponse {
+  id?: string;
+  label?: string;
+  version?: number;
+  changed: boolean;
+}
+
+export interface PatientDiagnosisCurrent {
+  id: string;
+  label: string;
+  version: number;
 }
 
 export interface PatientUpdateInput {
@@ -264,6 +288,33 @@ export async function setPatientDiagnosis(
     `/patients/${encodeURIComponent(patientId)}/diagnosis`,
     { label },
   );
+}
+
+export async function editPatientDiagnosis(
+  patientId: string,
+  recordId: string,
+  input: { label: string; expectedVersion: number },
+): Promise<PatientDiagnosisEditResponse> {
+  return apiPatch<PatientDiagnosisEditResponse>(
+    `/patients/${encodeURIComponent(patientId)}/diagnoses/${encodeURIComponent(recordId)}`,
+    input,
+  );
+}
+
+export async function getPatientDiagnosisVersions(
+  patientId: string,
+  recordId: string,
+): Promise<PatientDiagnosisVersion[]> {
+  return apiGet<PatientDiagnosisVersion[]>(
+    `/patients/${encodeURIComponent(patientId)}/diagnoses/${encodeURIComponent(recordId)}/versions`,
+  );
+}
+
+export async function getDiagnosisSuggestions(
+  limit: number,
+): Promise<string[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  return apiGet<string[]>(`/diagnosis-suggestions?${query.toString()}`);
 }
 
 export async function createPatient(

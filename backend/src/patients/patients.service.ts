@@ -452,7 +452,14 @@ export class PatientsService {
         tx.patientDiagnosisHistory.findFirst({
           where: { hospitalId, patientId, endedAt: null },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { diagnosisLabel: true },
+          select: {
+            diagnosisLabel: true,
+            versions: {
+              orderBy: { version: 'desc' },
+              take: 1,
+              select: { diagnosisLabel: true },
+            },
+          },
         }),
       ]);
       await this.audit.record(
@@ -467,7 +474,10 @@ export class PatientsService {
       );
       return {
         ...toPatientResponse(patient, latestConsent?.status ?? 'pending'),
-        diagnosisLabel: currentDiagnosis?.diagnosisLabel ?? null,
+        diagnosisLabel:
+          currentDiagnosis?.versions[0]?.diagnosisLabel ??
+          currentDiagnosis?.diagnosisLabel ??
+          null,
         lastVisit: lastVisit?.capturedAt ?? null,
         logCount: patient._count.photoLogs,
         photoCount,

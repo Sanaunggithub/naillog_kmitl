@@ -11,13 +11,18 @@ import {
 } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import {
+  editPatientDiagnosis,
+  getDiagnosisSuggestions,
   getPatientDiagnosisHistory,
+  getPatientDiagnosisVersions,
   getPatient,
   setPatientDiagnosis,
   uploadPatientPhoto,
   updatePatient,
   type PatientDetail,
+  type PatientDiagnosisCurrent,
   type PatientDiagnosisHistoryItem,
+  type PatientDiagnosisVersion,
   type PatientUpdateInput,
 } from "@/features/patients/api/patients";
 import type { ClinicalPatient } from "@/features/patients/data/clinical-patients";
@@ -157,24 +162,65 @@ function formatDiagnosisDateTime(value: string) {
   }).format(date);
 }
 
+function formatDiagnosisAuthor(name: string, title: string | null) {
+  return [title?.trim(), name.trim()].filter(Boolean).join(" ") || "Unknown user";
+}
+
+function getDiagnosisLabelError(value: string) {
+  const label = value.trim();
+  if (!label) return "Enter a diagnosis.";
+  if (label.length > 100) return "Diagnosis must be 100 characters or fewer.";
+  return "";
+}
+
+function getStaleDiagnosisCurrent(
+  body: unknown,
+): PatientDiagnosisCurrent | null {
+  if (!body || typeof body !== "object" || !("current" in body)) return null;
+  const current = body.current;
+  if (
+    !current ||
+    typeof current !== "object" ||
+    !("id" in current) ||
+    !("label" in current) ||
+    !("version" in current) ||
+    typeof current.id !== "string" ||
+    typeof current.label !== "string" ||
+    typeof current.version !== "number" ||
+    !Number.isInteger(current.version) ||
+    current.version < 1
+  ) {
+    return null;
+  }
+  return {
+    id: current.id,
+    label: current.label,
+    version: current.version,
+  };
+}
+
 function DiagnosisAddSheet({
   currentUser,
   hospitalName,
   recordedAt,
+  suggestions,
   value,
   saving,
   error,
   onChange,
+  onSelectSuggestion,
   onCancel,
   onSubmit,
 }: {
   currentUser: AuthMeUser | null;
   hospitalName: string | null;
   recordedAt: string;
+  suggestions: string[];
   value: string;
   saving: boolean;
   error: string;
   onChange: (value: string) => void;
+  onSelectSuggestion: (value: string) => void;
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -235,6 +281,25 @@ function DiagnosisAddSheet({
         <p className="mt-1 text-right text-[11px] text-[#918982]">
           {value.length}/100
         </p>
+        {suggestions.length > 0 ? (
+          <div className="mt-4">
+            <p className="text-[12px] font-semibold text-[#716a65]">
+              Common at this hospital
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {suggestions.map((suggestion) => (
+                <button
+                  className="rounded-full border border-[#e5dfdb] bg-[#faf8f5] px-3 py-[7px] text-[12px] font-medium text-[#625b56] transition hover:border-[#d94b00] hover:text-[#d94b00]"
+                  key={suggestion}
+                  onClick={() => onSelectSuggestion(suggestion)}
+                  type="button"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {error ? (
           <p className="mt-2 text-[13px] text-[#b42318]" role="alert">
             {error}
@@ -255,6 +320,203 @@ function DiagnosisAddSheet({
             type="submit"
           >
             {saving ? "Adding..." : "Add record"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function DiagnosisEditSheet({
+  patientId,
+  record,
+  value,
+  saving,
+  error,
+  conflictCurrent,
+  onChange,
+  onUseLatest,
+  onKeepMine,
+  onCancel,
+  onSubmit,
+}: {
+  patientId: string;
+  record: PatientDiagnosisHistoryItem;
+  value: string;
+  saving: boolean;
+  error: string;
+  conflictCurrent: PatientDiagnosisCurrent | null;
+  onChange: (value: string) => void;
+  onUseLatest: () => void;
+  onKeepMine: () => void;
+  onCancel: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const [versions, setVersions] = useState<PatientDiagnosisVersion[] | null>(
+    null,
+  );
+  const [versionsError, setVersionsError] = useState(false);
+  const [versionsRetry, setVersionsRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setVersions(null);
+    setVersionsError(false);
+    getPatientDiagnosisVersions(patientId, record.id)
+      .then((result) => {
+        if (active) setVersions(result);
+      })
+      .catch(() => {
+        if (active) setVersionsError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [patientId, record.id, record.version, versionsRetry]);
+
+  const earlierVersions =
+    versions?.filter((version) => version.version < record.version)
+      .sort((left, right) => right.version - left.version) ?? [];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#211b17]/45 sm:items-center sm:px-5 sm:py-8"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !saving) onCancel();
+      }}
+    >
+      <form
+        aria-labelledby="edit-diagnosis-title"
+        aria-modal="true"
+        className="max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-t-[24px] bg-white px-5 pb-6 pt-3 shadow-2xl sm:rounded-[24px] sm:px-6 sm:py-6"
+        onSubmit={onSubmit}
+        role="dialog"
+      >
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 h-[4px] w-[40px] rounded-full bg-[#e5dfdb] sm:hidden"
+        />
+        <h2
+          className="text-[18px] font-semibold text-[#211b17]"
+          id="edit-diagnosis-title"
+        >
+          Edit diagnosis record
+        </h2>
+        <p className="mt-2 text-[12px] leading-[1.5] text-[#716a65]">
+          Your change is saved as a new version. The original text, author and
+          time stay in this record&apos;s history.
+        </p>
+        <div className="mt-4 rounded-[12px] border border-[#e5dfdb] bg-[#faf8f5] px-3 py-[11px] text-[12px] text-[#716a65]">
+          <span className="font-semibold text-[#625b56]">Recorded by</span>{" "}
+          {formatDiagnosisAuthor(record.createdBy.name, record.createdBy.title)}{" "}
+          · {formatDiagnosisDateTime(record.createdAt)}
+        </div>
+        <label
+          className="mt-4 block text-[13px] font-medium text-[#716a65]"
+          htmlFor="edit-diagnosis-label"
+        >
+          Diagnosis
+        </label>
+        <textarea
+          autoFocus
+          className="mt-2 min-h-[92px] w-full resize-y rounded-[12px] border border-[#e5dfdb] px-3 py-3 text-[14px] leading-[1.5] text-[#211b17] outline-none focus:border-[#d94b00] focus:ring-2 focus:ring-[#d94b00]/15"
+          id="edit-diagnosis-label"
+          maxLength={100}
+          onChange={(event) => onChange(event.target.value)}
+          value={value}
+        />
+        <p className="mt-1 text-right text-[11px] text-[#918982]">
+          {value.length}/100
+        </p>
+        {conflictCurrent ? (
+          <div className="mt-3 rounded-[12px] border border-[#f1c7b5] bg-[#fff8f4] p-3">
+            <p className="text-[13px] font-semibold text-[#9f3300]" role="alert">
+              This record changed since you opened it.
+            </p>
+            <p className="mt-1 break-words text-[13px] text-[#625b56]">
+              Latest text: {conflictCurrent.label}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                className="rounded-full border border-[#e5dfdb] bg-white px-3 py-2 text-[12px] font-semibold text-[#625b56] disabled:opacity-60"
+                disabled={saving}
+                onClick={onUseLatest}
+                type="button"
+              >
+                Use latest text
+              </button>
+              <button
+                className="rounded-full bg-[#d94b00] px-3 py-2 text-[12px] font-semibold text-white disabled:opacity-60"
+                disabled={saving}
+                onClick={onKeepMine}
+                type="button"
+              >
+                Keep mine and save again
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {error ? (
+          <p className="mt-2 text-[13px] text-[#b42318]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {versionsError ? (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#e5dfdb] bg-[#faf8f5] p-3">
+            <p className="text-[12px] text-[#827a74]">
+              Could not load earlier versions.
+            </p>
+            <button
+              className="text-[13px] font-semibold text-[#d94b00] underline underline-offset-2"
+              onClick={() => setVersionsRetry((current) => current + 1)}
+              type="button"
+            >
+              Retry
+            </button>
+          </div>
+        ) : earlierVersions.length > 0 ? (
+          <section className="mt-5" aria-labelledby="earlier-diagnosis-versions">
+            <h3
+              className="text-[12px] font-semibold text-[#716a65]"
+              id="earlier-diagnosis-versions"
+            >
+              Earlier versions of this record
+            </h3>
+            <div className="mt-2 divide-y divide-[#eee9e5] rounded-[12px] border border-[#e5dfdb] px-3">
+              {earlierVersions.map((version) => (
+                <article className="py-3" key={version.version}>
+                  <p className="break-words text-[13px] font-medium text-[#211b17]">
+                    {version.label}
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#827a74]">
+                    {formatDiagnosisAuthor(
+                      version.author.name,
+                      version.author.title,
+                    )}{" "}
+                    · {formatDiagnosisDateTime(version.createdAt)}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button
+            className="h-[44px] rounded-[12px] border border-[#e5dfdb] bg-[#faf8f5] px-4 text-[14px] font-semibold text-[#625b56] disabled:opacity-60"
+            disabled={saving}
+            onClick={onCancel}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="h-[44px] rounded-[12px] bg-[#d94b00] px-4 text-[14px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={
+              saving || value.trim() === record.label || !value.trim()
+            }
+            type="submit"
+          >
+            {saving ? "Saving..." : "Save changes"}
           </button>
         </div>
       </form>
@@ -425,10 +687,20 @@ export default function PatientProfilePage({
   const [showAddDiagnosis, setShowAddDiagnosis] = useState(false);
   const [diagnosisDraft, setDiagnosisDraft] = useState("");
   const [diagnosisPreviewAt, setDiagnosisPreviewAt] = useState("");
+  const [diagnosisSuggestions, setDiagnosisSuggestions] = useState<string[]>([]);
   const [diagnosisSaving, setDiagnosisSaving] = useState(false);
   const [diagnosisError, setDiagnosisError] = useState("");
+  const [editDiagnosisRecordId, setEditDiagnosisRecordId] = useState<
+    string | null
+  >(null);
+  const [editDiagnosisDraft, setEditDiagnosisDraft] = useState("");
+  const [editDiagnosisSaving, setEditDiagnosisSaving] = useState(false);
+  const [editDiagnosisError, setEditDiagnosisError] = useState("");
+  const [editDiagnosisConflict, setEditDiagnosisConflict] =
+    useState<PatientDiagnosisCurrent | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const profileSectionRef = useRef<HTMLElement>(null);
+  const diagnosisSuggestionRequest = useRef(0);
 
   const name = [patientRecord.firstName, patientRecord.lastName]
     .filter(Boolean)
@@ -476,6 +748,9 @@ export default function PatientProfilePage({
   const editValue = editTarget
     ? getEditValue(editTarget, patientRecord)
     : "";
+  const diagnosisEditRecord = diagnosisHistory.find(
+    (record) => record.id === editDiagnosisRecordId,
+  );
 
   async function saveField(value: string) {
     if (!editTarget || savingField) return;
@@ -522,16 +797,58 @@ export default function PatientProfilePage({
   }
 
   function openAddDiagnosis() {
+    const requestId = diagnosisSuggestionRequest.current + 1;
+    diagnosisSuggestionRequest.current = requestId;
     setDiagnosisDraft("");
     setDiagnosisError("");
+    setDiagnosisSuggestions([]);
     setDiagnosisPreviewAt(new Date().toISOString());
     setShowAddDiagnosis(true);
+    getDiagnosisSuggestions(10)
+      .then((suggestions) => {
+        if (diagnosisSuggestionRequest.current === requestId) {
+          setDiagnosisSuggestions(suggestions);
+        }
+      })
+      .catch((error: unknown) => {
+        if (diagnosisSuggestionRequest.current !== requestId) return;
+        setDiagnosisSuggestions([]);
+        if (error instanceof ApiClientError && error.status === 401) {
+          router.replace("/login");
+        }
+      });
+  }
+
+  function closeAddDiagnosis() {
+    diagnosisSuggestionRequest.current += 1;
+    setDiagnosisError("");
+    setDiagnosisSuggestions([]);
+    setShowAddDiagnosis(false);
+  }
+
+  function openEditDiagnosis(record: PatientDiagnosisHistoryItem) {
+    setEditDiagnosisRecordId(record.id);
+    setEditDiagnosisDraft(record.label);
+    setEditDiagnosisError("");
+    setEditDiagnosisConflict(null);
+  }
+
+  function closeEditDiagnosis() {
+    if (editDiagnosisSaving) return;
+    setEditDiagnosisRecordId(null);
+    setEditDiagnosisError("");
+    setEditDiagnosisConflict(null);
   }
 
   async function addDiagnosis(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const label = diagnosisDraft.trim();
-    if (!label || diagnosisSaving) return;
+    if (diagnosisSaving) return;
+    const validationError = getDiagnosisLabelError(diagnosisDraft);
+    if (validationError) {
+      setDiagnosisError(validationError);
+      return;
+    }
     if (!currentUser) {
       setDiagnosisError("Your account details are not available. Try again.");
       return;
@@ -553,7 +870,7 @@ export default function PatientProfilePage({
         diagnosisLabel: result.label,
       }));
       setStatusMessage("Diagnosis record added.");
-      setShowAddDiagnosis(false);
+      closeAddDiagnosis();
       setDiagnosisDraft("");
       setDiagnosisRetry((current) => current + 1);
     } catch (error: unknown) {
@@ -569,6 +886,103 @@ export default function PatientProfilePage({
     } finally {
       setDiagnosisSaving(false);
     }
+  }
+
+  async function saveDiagnosisEdit(labelValue: string) {
+    if (!editDiagnosisRecordId || editDiagnosisSaving) return;
+    const record = diagnosisHistory.find(
+      (item) => item.id === editDiagnosisRecordId,
+    );
+    if (!record) {
+      setEditDiagnosisError(
+        "This diagnosis record is no longer available. Reload the history and try again.",
+      );
+      return;
+    }
+
+    const label = labelValue.trim();
+    const validationError = getDiagnosisLabelError(labelValue);
+    if (validationError) {
+      setEditDiagnosisError(validationError);
+      return;
+    }
+
+    setEditDiagnosisSaving(true);
+    setEditDiagnosisError("");
+    try {
+      const result = await editPatientDiagnosis(
+        patientRecord.id,
+        record.id,
+        { label, expectedVersion: record.version },
+      );
+      if (!result.changed) {
+        setEditDiagnosisConflict(null);
+        setEditDiagnosisError("This is already the current text.");
+        return;
+      }
+
+      if (record.endedAt === null) {
+        setPatientRecord((current) => ({
+          ...current,
+          diagnosisLabel: result.label ?? label,
+        }));
+      }
+      setStatusMessage("Diagnosis record updated.");
+      setEditDiagnosisRecordId(null);
+      setEditDiagnosisConflict(null);
+      setDiagnosisRetry((current) => current + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+
+      if (
+        error instanceof ApiClientError &&
+        error.status === 409 &&
+        error.code === "STALE"
+      ) {
+        const latest = getStaleDiagnosisCurrent(error.responseBody);
+        if (latest && latest.id === record.id) {
+          setDiagnosisHistory((history) =>
+            history.map((item) =>
+              item.id === latest.id
+                ? { ...item, label: latest.label, version: latest.version }
+                : item,
+            ),
+          );
+          if (record.endedAt === null) {
+            setPatientRecord((current) => ({
+              ...current,
+              diagnosisLabel: latest.label,
+            }));
+          }
+          setEditDiagnosisConflict(latest);
+          setEditDiagnosisError("");
+          setDiagnosisRetry((current) => current + 1);
+          return;
+        }
+      }
+
+      setEditDiagnosisError(
+        error instanceof Error
+          ? error.message
+          : "Could not save this diagnosis record. Try again.",
+      );
+    } finally {
+      setEditDiagnosisSaving(false);
+    }
+  }
+
+  function useLatestDiagnosisText() {
+    if (!editDiagnosisConflict) return;
+    setEditDiagnosisDraft(editDiagnosisConflict.label);
+    setEditDiagnosisConflict(null);
+    setEditDiagnosisError("");
+  }
+
+  function keepMineAndSaveDiagnosis() {
+    void saveDiagnosisEdit(editDiagnosisDraft);
   }
 
   async function selectAvatar(event: ChangeEvent<HTMLInputElement>) {
@@ -864,11 +1278,33 @@ export default function PatientProfilePage({
                         Latest
                       </span>
                     )}
+                    <button
+                      aria-label={`Edit diagnosis record by ${record.createdBy.name}`}
+                      className="flex size-[30px] shrink-0 items-center justify-center rounded-full text-[#827a74] transition hover:bg-[#faf8f5] hover:text-[#d94b00] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#c95708]"
+                      onClick={() => openEditDiagnosis(record)}
+                      type="button"
+                    >
+                      <ClinicalIcon className="size-[15px]" name="edit" />
+                    </button>
                   </div>
                   <p className="mt-[5px] text-[12px] text-[#827a74] sm:text-[13px]">
-                    {record.createdBy.name} ·{" "}
+                    {formatDiagnosisAuthor(
+                      record.createdBy.name,
+                      record.createdBy.title,
+                    )}{" "}
+                    ·{" "}
                     {formatDiagnosisDateTime(record.createdAt)}
                   </p>
+                  {record.editedBy && record.editedAt ? (
+                    <p className="mt-1 text-[12px] italic text-[#827a74] sm:text-[13px]">
+                      Edited by{" "}
+                      {formatDiagnosisAuthor(
+                        record.editedBy.name,
+                        record.editedBy.title,
+                      )}{" "}
+                      · {formatDiagnosisDateTime(record.editedAt)}
+                    </p>
+                  ) : null}
                 </article>
               ))}
             </div>
@@ -929,17 +1365,44 @@ export default function PatientProfilePage({
           currentUser={currentUser}
           error={diagnosisError}
           hospitalName={currentHospitalName}
-          onCancel={() => {
+          onCancel={closeAddDiagnosis}
+          onChange={(value) => {
+            setDiagnosisDraft(value);
             setDiagnosisError("");
-            setShowAddDiagnosis(false);
           }}
-          onChange={setDiagnosisDraft}
           onSubmit={addDiagnosis}
+          onSelectSuggestion={(value) => {
+            setDiagnosisDraft(value);
+            setDiagnosisError("");
+          }}
           recordedAt={diagnosisPreviewAt}
           saving={diagnosisSaving}
+          suggestions={diagnosisSuggestions}
           value={diagnosisDraft}
         />
       )}
+
+      {diagnosisEditRecord ? (
+        <DiagnosisEditSheet
+          conflictCurrent={editDiagnosisConflict}
+          error={editDiagnosisError}
+          onCancel={closeEditDiagnosis}
+          onChange={(value) => {
+            setEditDiagnosisDraft(value);
+            setEditDiagnosisError("");
+          }}
+          onKeepMine={keepMineAndSaveDiagnosis}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveDiagnosisEdit(editDiagnosisDraft);
+          }}
+          onUseLatest={useLatestDiagnosisText}
+          patientId={patientRecord.id}
+          record={diagnosisEditRecord}
+          saving={editDiagnosisSaving}
+          value={editDiagnosisDraft}
+        />
+      ) : null}
 
       {editTarget && (
         <ProfileEditDialog

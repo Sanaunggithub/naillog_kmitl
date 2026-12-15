@@ -32,6 +32,7 @@ import { ListPatientsDto } from './dto/list-patients.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { ReplacePatientTagsDto } from './dto/tag.dto';
 import { SetDiagnosisDto } from './dto/set-diagnosis.dto';
+import { EditDiagnosisRecordDto } from './dto/edit-diagnosis-record.dto';
 import { RecordPatientExportDto } from './dto/record-patient-export.dto';
 import { WithdrawConsentDto } from './dto/withdraw-consent.dto';
 import { PatientProfileService } from './patient-profile.service';
@@ -63,8 +64,11 @@ import {
 } from './patient-photo.docs';
 import {
   DiagnosisClearResponse,
+  DiagnosisConflictResponse,
+  DiagnosisEditResponse,
   DiagnosisHistoryItem,
   DiagnosisUpdateResponse,
+  DiagnosisVersionItem,
   RecentPatientItem,
   SuccessResponse,
 } from './patient-profile.docs';
@@ -376,6 +380,52 @@ export class PatientsController {
     @Param('id', ParseUUIDPipe) patientId: string,
   ) {
     return this.profile.diagnosisHistory(context, patientId);
+  }
+
+  @Patch(':patientId/diagnoses/:recordId')
+  @ApiOperation({ summary: 'Edit a diagnosis history record' })
+  @ApiParam({ name: 'patientId', format: 'uuid', example: '<uuid>' })
+  @ApiParam({ name: 'recordId', format: 'uuid', example: '<uuid>' })
+  @ApiBody({ type: EditDiagnosisRecordDto })
+  @ApiResponse({ status: 200, type: DiagnosisEditResponse })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @ApiResponse({ status: 409, type: DiagnosisConflictResponse })
+  @Roles(...CLINICAL_ROLES)
+  editDiagnosisRecord(
+    @CurrentContext() context: AuthContext,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('recordId', ParseUUIDPipe) recordId: string,
+    @Body() input: EditDiagnosisRecordDto,
+    @Req() request: Request,
+  ) {
+    return this.profile.editDiagnosisRecord(
+      context,
+      request,
+      patientId,
+      recordId,
+      input,
+    );
+  }
+
+  @Get(':patientId/diagnoses/:recordId/versions')
+  @ApiOperation({ summary: 'List versions of a diagnosis history record' })
+  @ApiParam({ name: 'patientId', format: 'uuid', example: '<uuid>' })
+  @ApiParam({ name: 'recordId', format: 'uuid', example: '<uuid>' })
+  @ApiResponse({ status: 200, type: DiagnosisVersionItem, isArray: true })
+  @ApiResponse({ status: 400, type: ErrorResponse })
+  @ApiResponse({ status: 401, type: ErrorResponse })
+  @ApiResponse({ status: 403, type: ErrorResponse })
+  @ApiResponse({ status: 404, type: ErrorResponse })
+  @Roles(...CLINICAL_ROLES)
+  diagnosisRecordVersions(
+    @CurrentContext() context: AuthContext,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('recordId', ParseUUIDPipe) recordId: string,
+  ) {
+    return this.profile.diagnosisRecordVersions(context, patientId, recordId);
   }
 
   @Get(':id/consent')

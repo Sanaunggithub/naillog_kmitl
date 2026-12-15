@@ -21,13 +21,14 @@ model Hospital {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  deleter         User?                     @relation("HospitalDeletedBy", fields: [deletedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  creator         User?                     @relation("HospitalCreatedBy", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  consentVersions ConsentStatementVersion[]
-  memberships     HospitalMembership[]
-  invitations     Invitation[]
-  notifications   UserNotification[]
-  patients        Patient[]
+  deleter                  User?                            @relation("HospitalDeletedBy", fields: [deletedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  creator                  User?                            @relation("HospitalCreatedBy", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  consentVersions          ConsentStatementVersion[]
+  memberships              HospitalMembership[]
+  invitations              Invitation[]
+  notifications            UserNotification[]
+  patients                 Patient[]
+  diagnosisHistoryVersions PatientDiagnosisHistoryVersion[]
 
   @@map("hospitals")
 }
@@ -95,47 +96,51 @@ model User {
   createdAt                       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  disabler                 User?                     @relation("UserDisabledBy", fields: [disabledBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  disabledUsers            User[]                    @relation("UserDisabledBy")
+  disabler                 User?                            @relation("UserDisabledBy", fields: [disabledBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  disabledUsers            User[]                           @relation("UserDisabledBy")
   emails                   UserEmailAddress[]
   hospitalMemberships      HospitalMembership[]
-  systemAdminGrants        SystemAdminGrant[]        @relation("SystemAdminGrantUser")
-  grantedSystemAdminGrants SystemAdminGrant[]        @relation("SystemAdminGrantGrantedBy")
-  revokedSystemAdminGrants SystemAdminGrant[]        @relation("SystemAdminGrantRevokedBy")
-  grantedMembershipRoles   MembershipRole[]          @relation("MembershipRoleGrantedBy")
-  revokedMembershipRoles   MembershipRole[]          @relation("MembershipRoleRevokedBy")
-  sentInvitations          Invitation[]              @relation("InvitationSender")
-  acceptedInvitations      Invitation[]              @relation("InvitationAccepter")
-  revokedInvitations       Invitation[]              @relation("InvitationRevoker")
-  authoredConsentVersions  ConsentStatementVersion[] @relation("ConsentVersionAuthor")
-  publishedConsentVersions ConsentStatementVersion[] @relation("ConsentVersionPublisher")
-  requestedEmailChanges    EmailChangeRequest[]      @relation("EmailChangeRequestedBy")
-  ownedEmailChangeRequests EmailChangeRequest[]      @relation("EmailChangeUser")
+  systemAdminGrants        SystemAdminGrant[]               @relation("SystemAdminGrantUser")
+  grantedSystemAdminGrants SystemAdminGrant[]               @relation("SystemAdminGrantGrantedBy")
+  revokedSystemAdminGrants SystemAdminGrant[]               @relation("SystemAdminGrantRevokedBy")
+  grantedMembershipRoles   MembershipRole[]                 @relation("MembershipRoleGrantedBy")
+  revokedMembershipRoles   MembershipRole[]                 @relation("MembershipRoleRevokedBy")
+  sentInvitations          Invitation[]                     @relation("InvitationSender")
+  acceptedInvitations      Invitation[]                     @relation("InvitationAccepter")
+  revokedInvitations       Invitation[]                     @relation("InvitationRevoker")
+  authoredConsentVersions  ConsentStatementVersion[]        @relation("ConsentVersionAuthor")
+  publishedConsentVersions ConsentStatementVersion[]        @relation("ConsentVersionPublisher")
+  requestedEmailChanges    EmailChangeRequest[]             @relation("EmailChangeRequestedBy")
+  ownedEmailChangeRequests EmailChangeRequest[]             @relation("EmailChangeUser")
   sessions                 UserSession[]
   passwordResetTokens      PasswordResetToken[]
   loginAttempts            LoginAttempt[]
   recoveryCodes            TwoStepRecoveryCode[]
   notifications            UserNotification[]
-  createdPatients          Patient[]                 @relation("PatientCreatedBy")
-  deletedPatients          Patient[]                 @relation("PatientDeletedBy")
-  uploadedPatientPhotos    PatientPhoto[]            @relation("PatientPhotoUploader")
-  deletedPatientPhotos     PatientPhoto[]            @relation("PatientPhotoDeleter")
-  createdDiagnosisHistory  PatientDiagnosisHistory[] @relation("DiagnosisHistoryCreator")
-  createdConsents          PatientConsent[]          @relation("PatientConsentObtainer")
-  withdrawnConsents        PatientConsent[]          @relation("PatientConsentWithdrawer")
-  capturedPhotoLogs        PhotoLog[]                @relation("PhotoLogCapturer")
-  deletedPhotoLogs         PhotoLog[]                @relation("PhotoLogDeleter")
-  capturedPhotos           Photo[]                   @relation("PhotoCapturer")
-  deletedPhotos            Photo[]                   @relation("PhotoDeleter")
-  authoredNotes            Note[]                    @relation("NoteAuthor")
-  deletedNotes             Note[]                    @relation("NoteDeleter")
+  createdPatients          Patient[]                        @relation("PatientCreatedBy")
+  deletedPatients          Patient[]                        @relation("PatientDeletedBy")
+  uploadedPatientPhotos    PatientPhoto[]                   @relation("PatientPhotoUploader")
+  deletedPatientPhotos     PatientPhoto[]                   @relation("PatientPhotoDeleter")
+  createdDiagnosisHistory  PatientDiagnosisHistory[]        @relation("DiagnosisHistoryCreator")
+  editedDiagnosisVersions  PatientDiagnosisHistoryVersion[] @relation("DiagnosisHistoryVersionEditor")
+  createdConsents          PatientConsent[]                 @relation("PatientConsentObtainer")
+  withdrawnConsents        PatientConsent[]                 @relation("PatientConsentWithdrawer")
+  capturedPhotoLogs        PhotoLog[]                       @relation("PhotoLogCapturer")
+  deletedPhotoLogs         PhotoLog[]                       @relation("PhotoLogDeleter")
+  capturedPhotos           Photo[]                          @relation("PhotoCapturer")
+  deletedPhotos            Photo[]                          @relation("PhotoDeleter")
+  authoredNotes            Note[]                           @relation("NoteAuthor")
+  deletedNotes             Note[]                           @relation("NoteDeleter")
   editedNoteVersions       NoteVersion[]
-  backupRuns               BackupRun[]               @relation("BackupRunStarter")
+  backupRuns               BackupRun[]                      @relation("BackupRunStarter")
   updatedBackupPolicies    BackupRetentionPolicy[]
   backupNotifications      BackupNotification[]
-  deletedHospitals         Hospital[]                @relation("HospitalDeletedBy")
-  createdHospitals         Hospital[]                @relation("HospitalCreatedBy")
+  deletedHospitals         Hospital[]                       @relation("HospitalDeletedBy")
+  createdHospitals         Hospital[]                       @relation("HospitalCreatedBy")
 
+  @@index([firstName(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_first_name_trgm_idx")
+  @@index([lastName(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_last_name_trgm_idx")
+  @@index([phoneNumber(ops: raw("gin_trgm_ops"))], type: Gin, map: "users_phone_number_trgm_idx")
   @@map("users")
 }
 
@@ -378,6 +383,7 @@ model UserTag {
 
   @@unique([userId, hospitalId, tagName])
   @@unique([id, userId, hospitalId])
+  @@index([tagName(ops: raw("gin_trgm_ops"))], type: Gin, map: "user_tags_name_trgm_idx")
   @@map("user_tags")
 }
 
@@ -462,6 +468,8 @@ model Patient {
   @@index([hospitalId, patientHn])
   @@index([hospitalId, lastName, firstName])
   @@index([hospitalId, createdBy])
+  @@index([patientHn(ops: raw("gin_trgm_ops"))], type: Gin, map: "patients_hn_trgm_idx")
+  @@index([mobilePhone(ops: raw("gin_trgm_ops"))], type: Gin, map: "patients_mobile_phone_trgm_idx")
   @@map("patients")
 }
 
@@ -499,13 +507,36 @@ model PatientDiagnosisHistory {
   endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
   supersededBy   String?   @map("superseded_by") @db.Uuid
 
-  patient    Patient                   @relation(fields: [hospitalId, patientId], references: [hospitalId, id], onDelete: NoAction, onUpdate: NoAction)
-  creator    User                      @relation("DiagnosisHistoryCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  superseder PatientDiagnosisHistory?  @relation("DiagnosisHistorySupersedes", fields: [supersededBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  previous   PatientDiagnosisHistory[] @relation("DiagnosisHistorySupersedes")
+  patient    Patient                          @relation(fields: [hospitalId, patientId], references: [hospitalId, id], onDelete: NoAction, onUpdate: NoAction)
+  creator    User                             @relation("DiagnosisHistoryCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  superseder PatientDiagnosisHistory?         @relation("DiagnosisHistorySupersedes", fields: [supersededBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  previous   PatientDiagnosisHistory[]        @relation("DiagnosisHistorySupersedes")
+  versions   PatientDiagnosisHistoryVersion[]
 
+  @@unique([hospitalId, id], map: "patient_diagnosis_history_hospital_id_id_key")
+  /// The partial unique index on patient_id WHERE ended_at IS NULL is maintained in migration SQL.
   @@index([hospitalId, patientId, createdAt])
+  @@index([diagnosisLabel(ops: raw("gin_trgm_ops"))], type: Gin, map: "patient_diagnosis_history_label_trgm_idx")
   @@map("patient_diagnosis_history")
+}
+
+model PatientDiagnosisHistoryVersion {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hospitalId        String   @map("hospital_id") @db.Uuid
+  diagnosisRecordId String   @map("diagnosis_record_id") @db.Uuid
+  version           Int      @db.Integer
+  diagnosisLabel    String   @map("diagnosis_label") @db.VarChar(100)
+  editedBy          String   @map("edited_by") @db.Uuid
+  editedByRole      String   @map("edited_by_role") @db.VarChar(30)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  hospital        Hospital                @relation(fields: [hospitalId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "patient_diagnosis_history_versions_hospital_id_fkey")
+  diagnosisRecord PatientDiagnosisHistory @relation(fields: [hospitalId, diagnosisRecordId], references: [hospitalId, id], onDelete: NoAction, onUpdate: NoAction, map: "patient_diagnosis_history_versions_record_fkey")
+  editor          User                    @relation("DiagnosisHistoryVersionEditor", fields: [editedBy], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "patient_diagnosis_history_versions_editor_fkey")
+
+  /// The SQL migration enforces version >= 2 with a CHECK constraint.
+  @@unique([hospitalId, diagnosisRecordId, version], map: "patient_diagnosis_history_versions_record_version_key")
+  @@map("patient_diagnosis_history_versions")
 }
 
 model PatientConsent {
@@ -565,6 +596,7 @@ model PhotoLog {
   @@unique([capturedBy, clientSessionId])
   @@index([hospitalId, patientId, capturedAt])
   @@index([hospitalId, status])
+  @@index([hospitalId, status, deletedAt, capturedAt(sort: Desc)], map: "photo_logs_search_scope_idx")
   @@map("photo_logs")
 }
 
@@ -610,6 +642,7 @@ model Photo {
   @@index([hospitalId, photoLogId])
   @@index([hospitalId, status])
   @@index([hospitalId, patientId, area, digit, mode, takenAt])
+  @@index([photoLogId, area, digit], map: "photos_photo_log_area_digit_idx")
   @@map("photos")
 }
 
@@ -636,6 +669,7 @@ model Note {
   @@index([hospitalId, photoLogId])
   @@index([photoId])
   @@index([hospitalId, authorId])
+  @@index([currentText(ops: raw("gin_trgm_ops"))], type: Gin, map: "notes_current_text_trgm_idx")
   @@map("notes")
 }
 

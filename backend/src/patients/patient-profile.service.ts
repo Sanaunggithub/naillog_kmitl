@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -17,9 +18,15 @@ import { diffObjects } from '../audit/diff-objects';
 import { detectImageType, imageDetails } from '../media/image-processing';
 import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
+import type { EditDiagnosisRecordDto } from './dto/edit-diagnosis-record.dto';
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const PRESIGNED_URL_SECONDS = 300;
+const MIN_DISTINCT_PATIENTS_FOR_DIAGNOSIS_SUGGESTION = 5;
+
+interface DiagnosisSuggestionRow {
+  label: string;
+}
 
 interface RecentPatientRow {
   id: string;
@@ -273,7 +280,16 @@ export class PatientProfileService {
         where: { hospitalId, patientId, endedAt: null },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
-      if (current?.diagnosisLabel === label) {
+      const currentVersion = current
+        ? await tx.patientDiagnosisHistoryVersion.findFirst({
+            where: { hospitalId, diagnosisRecordId: current.id },
+            orderBy: { version: 'desc' },
+            select: { diagnosisLabel: true },
+          })
+        : null;
+      const currentLabel =
+        currentVersion?.diagnosisLabel ?? current?.diagnosisLabel ?? null;
+      if (currentLabel === label) {
         return { label, changed: false };
       }
 
@@ -310,7 +326,7 @@ export class PatientProfileService {
           itemId: patientId,
           patientId,
           changes: diffObjects(
-            { diagnosisLabel: current?.diagnosisLabel ?? null },
+            { diagnosisLabel: currentLabel },
             { diagnosisLabel: label },
           ),
         },
@@ -333,6 +349,13 @@ export class PatientProfileService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
       if (!current) return { success: true, changed: false };
+      const currentVersion = await tx.patientDiagnosisHistoryVersion.findFirst({
+        where: { hospitalId, diagnosisRecordId: current.id },
+        orderBy: { version: 'desc' },
+        select: { diagnosisLabel: true },
+      });
+      const currentLabel =
+        currentVersion?.diagnosisLabel ?? current.diagnosisLabel;
 
       const endedAt = new Date();
       await tx.patientDiagnosisHistory.update({
@@ -347,7 +370,7 @@ export class PatientProfileService {
           itemId: patientId,
           patientId,
           changes: diffObjects(
-            { diagnosisLabel: current.diagnosisLabel },
+            { diagnosisLabel: currentLabel },
             { diagnosisLabel: null },
           ),
         },
@@ -369,19 +392,235 @@ export class PatientProfileService {
         createdByRole: true,
         createdAt: true,
         endedAt: true,
-        creator: { select: { firstName: true, lastName: true } },
+        creator: { select: { firstName: true, lastName: true, title: true } },
+        versions: {
+          orderBy: { version: 'desc' },
+          take: 1,
+          select: {
+            version: true,
+            diagnosisLabel: true,
+            createdAt: true,
+            editedByRole: true,
+            editor: {
+              select: { firstName: true, lastName: true, title: true },
+            },
+          },
+        },
       },
     });
-    return history.map((entry) => ({
-      id: entry.id,
-      label: entry.diagnosisLabel,
-      createdBy: {
-        name: `${entry.creator.firstName} ${entry.creator.lastName}`,
+    return history.map((entry) => {
+      const latestVersion = entry.versions[0];
+      return {
+        id: entry.id,
+        label: latestVersion?.diagnosisLabel ?? entry.diagnosisLabel,
+        createdBy: {
+          name: `${entry.creator.firstName} ${entry.creator.lastName}`,
+          title: entry.creator.title,
+        },
+        role: entry.createdByRole,
+        createdAt: entry.createdAt,
+        endedAt: entry.endedAt,
+        editedBy: latestVersion
+          ? {
+              name: `${latestVersion.editor.firstName} ${latestVersion.editor.lastName}`,
+              title: latestVersion.editor.title,
+              role: latestVersion.editedByRole,
+            }
+          : null,
+        editedAt: latestVersion?.createdAt ?? null,
+        version: latestVersion?.version ?? 1,
+      };
+    });
+  }
+
+  async editDiagnosisRecord(
+    context: AuthContext,
+    request: Request,
+    patientId: string,
+    recordId: string,
+    input: EditDiagnosisRecordDto,
+  ) {
+    const hospitalId = requireHospital(context);
+    const label = input.label.trim();
+    if (!label || label.length > 100) {
+      throw new BadRequestException(
+        'Diagnosis label must be 1 to 100 characters',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockActivePatient(patientId, hospitalId, tx);
+      const record = await tx.patientDiagnosisHistory.findFirst({
+        where: { id: recordId, hospitalId, patientId },
+        select: {
+          id: true,
+          diagnosisLabel: true,
+          versions: {
+            orderBy: { version: 'desc' },
+            take: 1,
+            select: { diagnosisLabel: true, version: true },
+          },
+        },
+      });
+      if (!record) throw new NotFoundException('Diagnosis record not found');
+
+      const latestVersion = record.versions[0];
+      const currentVersion = latestVersion?.version ?? 1;
+      const currentLabel =
+        latestVersion?.diagnosisLabel ?? record.diagnosisLabel;
+      const current = {
+        id: record.id,
+        label: currentLabel,
+        version: currentVersion,
+      };
+      if (input.expectedVersion !== currentVersion) {
+        throw new ConflictException({
+          code: 'STALE',
+          message: 'Diagnosis record has changed since it was loaded',
+          current,
+        });
+      }
+      if (label === currentLabel) {
+        return { changed: false };
+      }
+
+      const nextVersion = currentVersion + 1;
+      const now = new Date();
+      await tx.patientDiagnosisHistoryVersion.create({
+        data: {
+          hospitalId,
+          diagnosisRecordId: record.id,
+          version: nextVersion,
+          diagnosisLabel: label,
+          editedBy: context.userId,
+          editedByRole: context.role,
+          createdAt: now,
+        },
+      });
+      await this.audit.record(
+        {
+          ...buildAuditContext(context, request),
+          action: AuditAction.UPDATED,
+          itemType: AuditItemType.PATIENT,
+          itemId: record.id,
+          patientId,
+          changes: diffObjects(
+            {
+              diagnosisRecordId: null,
+              diagnosisLabel: currentLabel,
+              version: currentVersion,
+            },
+            {
+              diagnosisRecordId: record.id,
+              diagnosisLabel: label,
+              version: nextVersion,
+            },
+          ),
+        },
+        tx,
+      );
+      return {
+        id: record.id,
+        label,
+        version: nextVersion,
+        changed: true,
+      };
+    });
+  }
+
+  async diagnosisRecordVersions(
+    context: AuthContext,
+    patientId: string,
+    recordId: string,
+  ) {
+    const hospitalId = requireHospital(context);
+    await this.requireActivePatient(patientId, hospitalId);
+    const record = await this.prisma.patientDiagnosisHistory.findFirst({
+      where: { id: recordId, hospitalId, patientId },
+      select: {
+        id: true,
+        diagnosisLabel: true,
+        createdByRole: true,
+        createdAt: true,
+        creator: {
+          select: { firstName: true, lastName: true, title: true },
+        },
+        versions: {
+          orderBy: { version: 'asc' },
+          select: {
+            version: true,
+            diagnosisLabel: true,
+            editedByRole: true,
+            createdAt: true,
+            editor: {
+              select: { firstName: true, lastName: true, title: true },
+            },
+          },
+        },
       },
-      role: entry.createdByRole,
-      createdAt: entry.createdAt,
-      endedAt: entry.endedAt,
-    }));
+    });
+    if (!record) throw new NotFoundException('Diagnosis record not found');
+
+    return [
+      {
+        version: 1,
+        label: record.diagnosisLabel,
+        author: {
+          name: `${record.creator.firstName} ${record.creator.lastName}`,
+          title: record.creator.title,
+        },
+        role: record.createdByRole,
+        createdAt: record.createdAt,
+      },
+      ...record.versions.map((version) => ({
+        version: version.version,
+        label: version.diagnosisLabel,
+        author: {
+          name: `${version.editor.firstName} ${version.editor.lastName}`,
+          title: version.editor.title,
+        },
+        role: version.editedByRole,
+        createdAt: version.createdAt,
+      })),
+    ];
+  }
+
+  async diagnosisSuggestions(context: AuthContext, limit: number) {
+    const hospitalId = requireHospital(context);
+    const rows = await this.prisma.$queryRaw<DiagnosisSuggestionRow[]>(
+      Prisma.sql`
+        WITH active_labels AS (
+          SELECT
+            pdh.patient_id,
+            btrim(COALESCE(latest_version.diagnosis_label, pdh.diagnosis_label)) AS label
+          FROM patient_diagnosis_history pdh
+          JOIN patients p
+            ON p.id = pdh.patient_id
+           AND p.hospital_id = pdh.hospital_id
+           AND p.status = 'active'
+           AND p.deleted_at IS NULL
+          LEFT JOIN LATERAL (
+            SELECT pdhv.diagnosis_label
+            FROM patient_diagnosis_history_versions pdhv
+            WHERE pdhv.hospital_id = pdh.hospital_id
+              AND pdhv.diagnosis_record_id = pdh.id
+            ORDER BY pdhv.version DESC
+            LIMIT 1
+          ) latest_version ON TRUE
+          WHERE pdh.hospital_id = ${hospitalId}::uuid
+            AND pdh.ended_at IS NULL
+        )
+        SELECT MIN(label) AS label
+        FROM active_labels
+        WHERE label <> ''
+          AND label !~ '[0-9@]'
+        GROUP BY lower(label)
+        HAVING COUNT(DISTINCT patient_id) >= ${MIN_DISTINCT_PATIENTS_FOR_DIAGNOSIS_SUGGESTION}
+        ORDER BY COUNT(DISTINCT patient_id) DESC, lower(MIN(label)) ASC
+        LIMIT ${limit}
+      `,
+    );
+    return rows.map(({ label }) => label);
   }
 
   async recent(context: AuthContext) {

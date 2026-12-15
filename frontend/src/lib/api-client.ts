@@ -14,6 +14,7 @@ export class ApiClientError extends Error {
     readonly status?: number,
     readonly code?: string,
     readonly validationMessages: string[] = [],
+    readonly responseBody?: unknown,
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -91,6 +92,7 @@ async function apiRequest<T>(path: string, options: RequestInit): Promise<T> {
         "message" in responseBody && Array.isArray(responseBody.message)
         ? responseBody.message.filter((message): message is string => typeof message === "string")
         : [],
+      responseBody,
     );
   }
 
