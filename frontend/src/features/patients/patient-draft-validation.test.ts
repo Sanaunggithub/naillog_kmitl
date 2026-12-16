@@ -86,13 +86,13 @@ describe("nationalityLabel", () => {
 describe("patientHnToSend", () => {
   it("leaves out an unchanged automatic HN so the server allocates it", () => {
     expect(
-      patientHnToSend({ hospitalNumber: "000124-69", autoHospitalNumber: "000124-69" }),
+      patientHnToSend({ hospitalNumber: "000124", autoHospitalNumber: "000124" }),
     ).toBeUndefined();
   });
 
   it("sends an HN the user typed", () => {
     expect(
-      patientHnToSend({ hospitalNumber: " OLD-77 ", autoHospitalNumber: "000124-69" }),
+      patientHnToSend({ hospitalNumber: " OLD-77 ", autoHospitalNumber: "000124" }),
     ).toBe("OLD-77");
   });
 

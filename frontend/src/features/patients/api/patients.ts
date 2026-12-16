@@ -119,7 +119,7 @@ export interface PatientConsentInput {
 }
 
 export interface CreatePatientInput {
-  /** Leave out to have the server assign the next HN, e.g. 000123-69. */
+  /** Leave out to have the server assign the next HN, e.g. 000123. */
   patientHn?: string;
   firstName: string;
   lastName: string;
@@ -216,7 +216,7 @@ export async function getPatients(
   );
 }
 
-/** Preview of the HN the next new patient gets when none is typed (e.g. 000123-69). */
+/** Preview of the HN the next new patient gets when none is typed (e.g. 000123). */
 export async function getNextPatientHn(): Promise<string> {
   return (await apiGet<{ patientHn: string }>("/patients/next-hn", { cache: "no-store" }))
     .patientHn;

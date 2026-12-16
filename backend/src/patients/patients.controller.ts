@@ -229,7 +229,7 @@ export class PatientsController {
   @ApiOperation({
     summary: 'Preview the next automatic patient HN',
     description:
-      'Format 000123-69: running number per hospital and the Thai Buddhist year. The final HN is assigned when the patient is created without patientHn.',
+      'Format 000123: running number per hospital, padded to six digits. The final HN is assigned when the patient is created without patientHn.',
   })
   @ApiResponse({ status: 200, type: NextPatientHnResponse })
   @ApiResponse({ status: 401, type: ErrorResponse })

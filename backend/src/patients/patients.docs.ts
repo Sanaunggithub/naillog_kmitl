@@ -13,7 +13,7 @@ class PatientTag {
 }
 
 export class NextPatientHnResponse {
-  @ApiProperty({ example: '000123-69' })
+  @ApiProperty({ example: '000123' })
   patientHn: string;
 }
 
