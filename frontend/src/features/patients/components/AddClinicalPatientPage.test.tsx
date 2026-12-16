@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ push: vi.fn() }));
 const router = { push: mocks.push };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/features/patients/api/patients", () => ({
-  getNextPatientHn: vi.fn().mockResolvedValue("000124-69"),
+  getNextPatientHn: vi.fn().mockResolvedValue("000124"),
 }));
 
 function renderPage() {
@@ -64,13 +64,13 @@ describe("AddClinicalPatientPage", () => {
   it("fills the next HN as the field's value and can switch back to it", async () => {
     renderPage();
     const hn = screen.getByLabelText(/Patient ID \(HN\)/) as HTMLInputElement;
-    await waitFor(() => expect(hn.value).toBe("000124-69"));
+    await waitFor(() => expect(hn.value).toBe("000124"));
     expect(screen.getByText(/filled in automatically/)).toBeTruthy();
 
     fireEvent.change(hn, { target: { value: "OLD-77" } });
     expect(screen.getByText(/Using the HN you typed/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use automatic HN" }));
-    expect(hn.value).toBe("000124-69");
+    expect(hn.value).toBe("000124");
 
     fireEvent.change(screen.getByLabelText(/First name/), { target: { value: "Ann" } });
     fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: "Lee" } });
@@ -95,13 +95,13 @@ describe("AddClinicalPatientPage", () => {
   it("refreshes an automatic HN restored from this tab", async () => {
     sessionStorage.setItem(
       "naillog.newPatientDraft",
-      JSON.stringify({ hospitalNumber: "000120-69", autoHospitalNumber: "000120-69" }),
+      JSON.stringify({ hospitalNumber: "000120", autoHospitalNumber: "000120" }),
     );
     renderPage();
 
     await waitFor(() =>
       expect((screen.getByLabelText(/Patient ID \(HN\)/) as HTMLInputElement).value).toBe(
-        "000124-69",
+        "000124",
       ),
     );
   });

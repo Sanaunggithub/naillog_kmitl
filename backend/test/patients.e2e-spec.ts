@@ -542,11 +542,7 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
 
   it('assigns automatic HNs in sequence when none is given, without clashes (BR-12)', async () => {
     const doctorBrowser = await browserFor(doctor);
-    const yearSuffix = String((new Date().getFullYear() + 543) % 100).padStart(
-      2,
-      '0',
-    );
-    const autoHn = new RegExp(`^\\d{6,}-${yearSuffix}$`);
+    const autoHn = /^\d{6,}$/;
     const autoBody = () => {
       const body: Record<string, unknown> = patientBody({
         firstName: `Auto${lettersOnly(randomUUID().slice(0, 6))}`,
@@ -572,10 +568,24 @@ describe('Patients and consent (real PostgreSQL; BR-02/07/09/10/12/17)', () => {
     );
     const numbers = [first, blank, ...concurrent].map((patient) => {
       expect(patient.patientHn).toMatch(autoHn);
-      return Number(patient.patientHn.split('-')[0]);
+      return Number(patient.patientHn);
     });
     expect(new Set(numbers).size).toBe(5);
     expect(Math.max(...numbers) - Math.min(...numbers)).toBe(4);
+
+    // An earlier year-suffixed HN (000123-69) still counts: numbering
+    // continues after it instead of reusing its number.
+    const suffixedNumber = Math.max(...numbers) + 10;
+    await createSignedPatient(
+      doctorBrowser,
+      patientBody({
+        patientHn: `${String(suffixedNumber).padStart(6, '0')}-69`,
+      }),
+    );
+    const afterSuffixed = await createSignedPatient(doctorBrowser, autoBody());
+    expect(afterSuffixed.patientHn).toBe(
+      String(suffixedNumber + 1).padStart(6, '0'),
+    );
 
     // Typed HNs are still accepted as before.
     const typedHn = `OLD-${randomUUID().slice(0, 8)}`;

@@ -2,26 +2,16 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 /**
- * Automatic patient HNs look like 000123-69: a running number per hospital (never reset)
- * and the last two digits of the Thai Buddhist year in Asia/Bangkok. A hyphen is used
- * because the approved schema allows only letters, digits and hyphens (BR-12).
+ * Automatic patient HNs are a running number per hospital (never reset), padded to six
+ * digits: 000123. Earlier automatic HNs carried a Thai-year suffix (000123-69); they are
+ * kept as they are and still count, so the sequence continues after them (BR-12).
+ * Typed all-digit HNs count too, so an automatic HN never clashes with one.
  */
-export const AUTO_HN_SQL_PATTERN = '^[0-9]{6,}-[0-9]{2}$';
+export const AUTO_HN_SQL_PATTERN = '^[0-9]{6,}(-[0-9]{2})?$';
 const HN_DIGITS = 6;
 
-/** "69" for 2026 (B.E. 2569), using the calendar year in Bangkok (BR-16). */
-export function thaiYearSuffix(now: Date = new Date()): string {
-  const year = Number(
-    new Intl.DateTimeFormat('en-US', {
-      year: 'numeric',
-      timeZone: 'Asia/Bangkok',
-    }).format(now),
-  );
-  return String((year + 543) % 100).padStart(2, '0');
-}
-
-export function formatAutoHn(sequence: number, yearSuffix: string): string {
-  return `${String(sequence).padStart(HN_DIGITS, '0')}-${yearSuffix}`;
+export function formatAutoHn(sequence: number): string {
+  return String(sequence).padStart(HN_DIGITS, '0');
 }
 
 type RawQueryClient = Pick<Prisma.TransactionClient, '$queryRaw'>;
@@ -33,7 +23,6 @@ type RawQueryClient = Pick<Prisma.TransactionClient, '$queryRaw'>;
 export async function nextAutoHn(
   db: RawQueryClient,
   hospitalId: string,
-  now: Date = new Date(),
 ): Promise<string> {
   const [row] = await db.$queryRaw<{ last: bigint | null }[]>(Prisma.sql`
     SELECT MAX(split_part(patient_hn, '-', 1)::bigint) AS last
@@ -41,7 +30,7 @@ export async function nextAutoHn(
     WHERE hospital_id = ${hospitalId}::uuid
       AND patient_hn ~ ${AUTO_HN_SQL_PATTERN}
   `);
-  return formatAutoHn(Number(row?.last ?? 0) + 1, thaiYearSuffix(now));
+  return formatAutoHn(Number(row?.last ?? 0) + 1);
 }
 
 /** Serialises HN assignment per hospital until the transaction ends. */
