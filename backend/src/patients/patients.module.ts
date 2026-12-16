@@ -10,10 +10,16 @@ import { TagsService } from './tags.service';
 import { PatientHistoryController } from './patient-history.controller';
 import { PatientHistoryService } from './patient-history.service';
 import { PatientReportsService } from './patient-reports.service';
+import { DiagnosisSuggestionsController } from './diagnosis-suggestions.controller';
 
 @Module({
   imports: [AuditModule, ConsentModule, MediaModule],
-  controllers: [PatientsController, TagsController, PatientHistoryController],
+  controllers: [
+    PatientsController,
+    TagsController,
+    PatientHistoryController,
+    DiagnosisSuggestionsController,
+  ],
   providers: [
     PatientProfileService,
     PatientsService,

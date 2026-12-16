@@ -1793,10 +1793,15 @@
           "name": {
             "example": "<name>",
             "type": "string"
+          },
+          "title": {
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
-          "name"
+          "name",
+          "title"
         ],
         "type": "object"
       },
@@ -1808,6 +1813,20 @@
           },
           "createdBy": {
             "$ref": "#/components/schemas/DiagnosisCreator"
+          },
+          "editedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "editedBy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosisEditor"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
           },
           "endedAt": {
             "format": "date-time",
@@ -1825,6 +1844,10 @@
           "role": {
             "example": "doctor",
             "type": "string"
+          },
+          "version": {
+            "example": 1,
+            "type": "number"
           }
         },
         "required": [
@@ -1833,7 +1856,10 @@
           "createdBy",
           "role",
           "createdAt",
-          "endedAt"
+          "endedAt",
+          "editedBy",
+          "editedAt",
+          "version"
         ],
         "type": "object"
       },
@@ -5408,6 +5434,162 @@
         "required": [
           "status",
           "withdrawnAt"
+        ],
+        "type": "object"
+      },
+      "DiagnosisConflictResponse": {
+        "properties": {
+          "code": {
+            "example": "STALE",
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/DiagnosisCurrentRecord"
+          },
+          "error": {
+            "example": "Bad Request",
+            "type": "string"
+          },
+          "message": {
+            "example": "Bad Request",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "statusCode": {
+            "example": 409,
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message",
+          "error"
+        ],
+        "type": "object"
+      },
+      "DiagnosisCurrentRecord": {
+        "properties": {
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "label": {
+            "example": "<diagnosis>",
+            "type": "string"
+          },
+          "version": {
+            "example": 2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "version"
+        ],
+        "type": "object"
+      },
+      "DiagnosisEditResponse": {
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          },
+          "id": {
+            "example": "<uuid>",
+            "type": "string"
+          },
+          "label": {
+            "example": "<diagnosis>",
+            "type": "string"
+          },
+          "version": {
+            "example": 2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
+      "DiagnosisEditor": {
+        "properties": {
+          "name": {
+            "example": "<name>",
+            "type": "string"
+          },
+          "role": {
+            "example": "doctor",
+            "type": "string"
+          },
+          "title": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "role"
+        ],
+        "type": "object"
+      },
+      "DiagnosisVersionItem": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/DiagnosisCreator"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "label": {
+            "example": "<diagnosis>",
+            "type": "string"
+          },
+          "role": {
+            "example": "doctor",
+            "type": "string"
+          },
+          "version": {
+            "example": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "label",
+          "author",
+          "role",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "EditDiagnosisRecordDto": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "number"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "expectedVersion"
         ],
         "type": "object"
       }
@@ -11119,7 +11301,7 @@
             "cookie": []
           }
         ],
-        "summary": "Search a patient’s logs and notes",
+        "summary": "Search a patient\u2019s logs and notes",
         "tags": [
           "Search"
         ]
@@ -15398,6 +15580,279 @@
         "summary": "Check database health",
         "tags": [
           "Health"
+        ]
+      }
+    },
+    "/api/v1/diagnosis-suggestions": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "DiagnosisSuggestionsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "maximum": 20,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "List common diagnosis labels at the current hospital",
+        "tags": [
+          "Diagnosis suggestions"
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/diagnoses/{recordId}": {
+      "patch": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_editDiagnosisRecord_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditDiagnosisRecordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosisEditResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosisConflictResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Edit a diagnosis history record",
+        "tags": [
+          "Patients"
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/diagnoses/{recordId}/versions": {
+      "get": {
+        "description": "Roles: doctor, hospital_staff, hospital_admin. Interfaces: any authenticated interface.",
+        "operationId": "PatientsController_diagnosisRecordVersions_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "example": "<uuid>",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiagnosisVersionItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "List versions of a diagnosis history record",
+        "tags": [
+          "Patients"
         ]
       }
     }

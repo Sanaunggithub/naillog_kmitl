@@ -29,9 +29,11 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
   let hospitalAId: string;
   let hospitalBId: string;
   let doctor: TestUser;
+  let hospitalStaff: TestUser;
   let hospitalAdmin: TestUser;
   let systemAdmin: TestUser;
   let doctorBrowser: Browser;
+  let hospitalStaffBrowser: Browser;
   let hospitalAdminBrowser: Browser;
   let systemAdminBrowser: Browser;
   let png: Buffer;
@@ -83,6 +85,9 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
       { hospitalId: hospitalAId, role: 'doctor' },
       { hospitalId: hospitalBId, role: 'doctor' },
     ]);
+    hospitalStaff = await createUser('staff', [
+      { hospitalId: hospitalAId, role: 'hospital_staff' },
+    ]);
     hospitalAdmin = await createUser('admin', [
       { hospitalId: hospitalAId, role: 'hospital_admin' },
     ]);
@@ -96,6 +101,7 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
     });
 
     doctorBrowser = await login(doctor, 'app', hospitalAId);
+    hospitalStaffBrowser = await login(hospitalStaff, 'app', hospitalAId);
     hospitalAdminBrowser = await login(
       hospitalAdmin,
       'hospital-admin',
@@ -118,6 +124,15 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
     if (prisma) {
       if (patientIds.length) {
         const ids = { in: patientIds };
+        const diagnoses = await prisma.patientDiagnosisHistory.findMany({
+          where: { patientId: ids },
+          select: { id: true },
+        });
+        if (diagnoses.length) {
+          await prisma.patientDiagnosisHistoryVersion.deleteMany({
+            where: { diagnosisRecordId: { in: diagnoses.map(({ id }) => id) } },
+          });
+        }
         await prisma.userHiddenPatient.deleteMany({
           where: { patientId: ids },
         });
@@ -534,6 +549,450 @@ describe('Patient profile photos, diagnosis and recently viewed patients', () =>
     });
     expect(auditEntries).toHaveLength(3);
     expect(auditEntries.every(({ changes }) => changes !== null)).toBe(true);
+  });
+
+  it('edits old and active diagnosis records with immutable version history and optimistic concurrency', async () => {
+    await prisma.user.update({
+      where: { id: doctor.id },
+      data: { title: 'Dr.' },
+    });
+    const patient = await createPatient();
+    await doctorBrowser
+      .put(`${API}/patients/${patient.id}/diagnosis`)
+      .send({ label: 'Original label' })
+      .expect(200);
+    const original = await prisma.patientDiagnosisHistory.findFirstOrThrow({
+      where: { patientId: patient.id, endedAt: null },
+    });
+
+    const firstEdit = body<{
+      id: string;
+      label: string;
+      version: number;
+      changed: boolean;
+    }>(
+      await doctorBrowser
+        .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+        .send({ label: 'Edited active label', expectedVersion: 1 })
+        .expect(200),
+    );
+    expect(firstEdit).toMatchObject({
+      id: original.id,
+      label: 'Edited active label',
+      version: 2,
+      changed: true,
+    });
+    const persistedOriginal =
+      await prisma.patientDiagnosisHistory.findUniqueOrThrow({
+        where: { id: original.id },
+      });
+    expect(persistedOriginal).toMatchObject({
+      diagnosisLabel: 'Original label',
+      createdBy: doctor.id,
+      createdAt: original.createdAt,
+    });
+    expect(
+      body<{ diagnosisLabel: string }>(
+        await doctorBrowser.get(`${API}/patients/${patient.id}`).expect(200),
+      ).diagnosisLabel,
+    ).toBe('Edited active label');
+    await doctorBrowser
+      .put(`${API}/patients/${patient.id}/diagnosis`)
+      .send({ label: 'Edited active label' })
+      .expect(200, { label: 'Edited active label', changed: false });
+    expect(
+      await prisma.patientDiagnosisHistory.count({
+        where: { patientId: patient.id },
+      }),
+    ).toBe(1);
+
+    const noOpCount = await prisma.patientDiagnosisHistoryVersion.count({
+      where: { diagnosisRecordId: original.id },
+    });
+    const noOpAuditCount = await prisma.auditLog.count({
+      where: { patientId: patient.id, action: 'UPDATED' },
+    });
+    const noOp = body<{ changed: boolean }>(
+      await doctorBrowser
+        .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+        .send({ label: 'Edited active label', expectedVersion: 2 })
+        .expect(200),
+    );
+    expect(noOp).toEqual({ changed: false });
+    expect(
+      await prisma.patientDiagnosisHistoryVersion.count({
+        where: { diagnosisRecordId: original.id },
+      }),
+    ).toBe(noOpCount);
+    expect(
+      await prisma.auditLog.count({
+        where: { patientId: patient.id, action: 'UPDATED' },
+      }),
+    ).toBe(noOpAuditCount);
+
+    const stale = body<{
+      code: string;
+      current: { id: string; label: string; version: number };
+    }>(
+      await doctorBrowser
+        .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+        .send({ label: 'Stale label', expectedVersion: 1 })
+        .expect(409),
+    );
+    expect(stale).toMatchObject({
+      code: 'STALE',
+      current: {
+        id: original.id,
+        label: 'Edited active label',
+        version: 2,
+      },
+    });
+
+    await doctorBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+      .send({ label: '   ', expectedVersion: 2 })
+      .expect(400);
+    await doctorBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+      .send({ label: 'x'.repeat(101), expectedVersion: 2 })
+      .expect(400);
+    await doctorBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+      .send({ label: 'Missing version' })
+      .expect(400);
+
+    const viewsBeforeVersions = await prisma.auditLog.count({
+      where: { patientId: patient.id, action: 'VIEW' },
+    });
+    const versions = body<
+      Array<{
+        version: number;
+        label: string;
+        author: { name: string; title: string | null };
+        role: string;
+        createdAt: string;
+      }>
+    >(
+      await doctorBrowser
+        .get(`${API}/patients/${patient.id}/diagnoses/${original.id}/versions`)
+        .expect(200),
+    );
+    expect(versions.map(({ version }) => version)).toEqual([1, 2]);
+    const originalAuthor = await prisma.user.findUniqueOrThrow({
+      where: { id: doctor.id },
+      select: { firstName: true, lastName: true },
+    });
+    expect(versions[0]).toMatchObject({
+      label: 'Original label',
+      author: {
+        name: `${originalAuthor.firstName} ${originalAuthor.lastName}`,
+        title: 'Dr.',
+      },
+      role: 'doctor',
+      createdAt: original.createdAt.toISOString(),
+    });
+    expect(versions[1]).toMatchObject({
+      label: 'Edited active label',
+      author: { title: 'Dr.' },
+      role: 'doctor',
+    });
+    expect(
+      await prisma.auditLog.count({
+        where: { patientId: patient.id, action: 'VIEW' },
+      }),
+    ).toBe(viewsBeforeVersions);
+
+    await doctorBrowser
+      .put(`${API}/patients/${patient.id}/diagnosis`)
+      .send({ label: 'New active label' })
+      .expect(200);
+    await doctorBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${original.id}`)
+      .send({ label: 'Edited past label', expectedVersion: 2 })
+      .expect(200);
+    expect(
+      body<{ diagnosisLabel: string }>(
+        await doctorBrowser.get(`${API}/patients/${patient.id}`).expect(200),
+      ).diagnosisLabel,
+    ).toBe('New active label');
+
+    const history = body<
+      Array<{
+        id: string;
+        label: string;
+        createdBy: { title: string | null };
+        editedBy: { name: string; title: string | null; role: string } | null;
+        editedAt: string | null;
+        version: number;
+      }>
+    >(
+      await doctorBrowser
+        .get(`${API}/patients/${patient.id}/diagnosis/history`)
+        .expect(200),
+    );
+    const editedPast = history.find(({ id }) => id === original.id);
+    expect(editedPast).toMatchObject({
+      label: 'Edited past label',
+      createdBy: { title: 'Dr.' },
+      editedBy: { title: 'Dr.', role: 'doctor' },
+      version: 3,
+    });
+    expect(editedPast?.editedAt).toBeTruthy();
+
+    const auditHistory = body<{
+      items: Array<{
+        itemId: string;
+        action: string;
+        changes: Record<string, { old: unknown; new: unknown }>;
+      }>;
+    }>(
+      await doctorBrowser
+        .get(`${API}/patients/${patient.id}/history`)
+        .expect(200),
+    );
+    const diagnosisEdit = auditHistory.items.find(
+      ({ itemId, action }) => itemId === original.id && action === 'UPDATED',
+    );
+    expect(diagnosisEdit?.changes).toMatchObject({
+      diagnosisRecordId: { old: null, new: original.id },
+      diagnosisLabel: { old: 'Original label', new: 'Edited active label' },
+    });
+    const auditRow = await prisma.auditLog.findFirstOrThrow({
+      where: {
+        hospitalId: hospitalAId,
+        patientId: patient.id,
+        itemId: original.id,
+        action: 'UPDATED',
+      },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(auditRow).toMatchObject({
+      userId: doctor.id,
+      roleAtTime: 'doctor',
+      hospitalId: hospitalAId,
+    });
+    expect(auditRow.occurredAt).toBeInstanceOf(Date);
+  });
+
+  it('allows clinical roles to edit diagnosis records and returns 404 across hospitals or deleted patients', async () => {
+    const patient = await createPatient();
+    await doctorBrowser
+      .put(`${API}/patients/${patient.id}/diagnosis`)
+      .send({ label: 'Role test label' })
+      .expect(200);
+    const record = await prisma.patientDiagnosisHistory.findFirstOrThrow({
+      where: { patientId: patient.id, endedAt: null },
+      select: { id: true },
+    });
+
+    await hospitalAdminBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${record.id}`)
+      .send({ label: 'Admin edit', expectedVersion: 1 })
+      .expect(200);
+    await hospitalStaffBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${record.id}`)
+      .send({ label: 'Staff edit', expectedVersion: 2 })
+      .expect(200);
+    await systemAdminBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${record.id}`)
+      .send({ label: 'Forbidden edit', expectedVersion: 3 })
+      .expect(403);
+
+    const otherHospitalPatient = await createPatient(hospitalBId);
+    const otherHospitalRecord = await prisma.patientDiagnosisHistory.create({
+      data: {
+        hospitalId: hospitalBId,
+        patientId: otherHospitalPatient.id,
+        diagnosisLabel: 'Other hospital label',
+        createdBy: doctor.id,
+        createdByRole: 'doctor',
+      },
+      select: { id: true },
+    });
+    await doctorBrowser
+      .patch(
+        `${API}/patients/${otherHospitalPatient.id}/diagnoses/${otherHospitalRecord.id}`,
+      )
+      .send({ label: 'Cross hospital edit', expectedVersion: 1 })
+      .expect(404);
+    await doctorBrowser
+      .get(
+        `${API}/patients/${otherHospitalPatient.id}/diagnoses/${otherHospitalRecord.id}/versions`,
+      )
+      .expect(404);
+    const missingRecordId = randomUUID();
+    await doctorBrowser
+      .patch(`${API}/patients/${patient.id}/diagnoses/${missingRecordId}`)
+      .send({ label: 'Missing record', expectedVersion: 1 })
+      .expect(404);
+    await doctorBrowser
+      .get(
+        `${API}/patients/${patient.id}/diagnoses/${missingRecordId}/versions`,
+      )
+      .expect(404);
+
+    const deletedPatient = await createPatient();
+    await doctorBrowser
+      .put(`${API}/patients/${deletedPatient.id}/diagnosis`)
+      .send({ label: 'Deleted patient label' })
+      .expect(200);
+    const deletedRecord = await prisma.patientDiagnosisHistory.findFirstOrThrow(
+      {
+        where: { patientId: deletedPatient.id },
+        select: { id: true },
+      },
+    );
+    await hospitalAdminBrowser
+      .delete(`${API}/patients/${deletedPatient.id}`)
+      .send({ reason: 'E2E soft delete' })
+      .expect(200);
+    await doctorBrowser
+      .patch(
+        `${API}/patients/${deletedPatient.id}/diagnoses/${deletedRecord.id}`,
+      )
+      .send({ label: 'Should not edit', expectedVersion: 1 })
+      .expect(404);
+    await doctorBrowser
+      .get(
+        `${API}/patients/${deletedPatient.id}/diagnoses/${deletedRecord.id}/versions`,
+      )
+      .expect(404);
+  });
+
+  it('rolls back a diagnosis version when its audit write fails', async () => {
+    const patient = await createPatient();
+    await doctorBrowser
+      .put(`${API}/patients/${patient.id}/diagnosis`)
+      .send({ label: 'Before audit failure' })
+      .expect(200);
+    const record = await prisma.patientDiagnosisHistory.findFirstOrThrow({
+      where: { patientId: patient.id, endedAt: null },
+      select: { id: true },
+    });
+    const auditCount = await prisma.auditLog.count({
+      where: { patientId: patient.id, action: 'UPDATED' },
+    });
+    const auditSpy = jest
+      .spyOn(audit, 'record')
+      .mockRejectedValueOnce(new Error('test audit failure'));
+    try {
+      await doctorBrowser
+        .patch(`${API}/patients/${patient.id}/diagnoses/${record.id}`)
+        .send({ label: 'Must roll back', expectedVersion: 1 })
+        .expect(500);
+    } finally {
+      auditSpy.mockRestore();
+    }
+    expect(
+      await prisma.patientDiagnosisHistoryVersion.count({
+        where: { diagnosisRecordId: record.id },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.auditLog.count({
+        where: { patientId: patient.id, action: 'UPDATED' },
+      }),
+    ).toBe(auditCount);
+  });
+
+  it('returns only hospital-scoped common safe diagnosis labels', async () => {
+    const token = randomUUID().replace(/[0-9-]/g, 'x');
+    const common = `Common ${token}`;
+    const rare = `Rare ${token}`;
+    const numeric = `Condition 5 ${token}`;
+    const atSign = `Condition@${token}`;
+    const otherHospital = `OtherHospital ${token}`;
+    const editedGroup = `EditedGroup ${token}`;
+    const beforeEdit = `BeforeEdit ${token}`;
+    const deletedLabel = `DeletedLabel ${token}`;
+    const addDiagnoses = async (
+      hospitalId: string,
+      label: string,
+      count: number,
+    ) => {
+      for (let index = 0; index < count; index += 1) {
+        const patient = await createPatient(hospitalId);
+        await prisma.patientDiagnosisHistory.create({
+          data: {
+            hospitalId,
+            patientId: patient.id,
+            diagnosisLabel: index % 2 ? label.toUpperCase() : label,
+            createdBy: doctor.id,
+            createdByRole: 'doctor',
+          },
+        });
+      }
+    };
+    await addDiagnoses(hospitalAId, common, 5);
+    await addDiagnoses(hospitalAId, rare, 4);
+    await addDiagnoses(hospitalAId, numeric, 5);
+    await addDiagnoses(hospitalAId, atSign, 5);
+    await addDiagnoses(hospitalBId, otherHospital, 5);
+    await addDiagnoses(hospitalAId, editedGroup, 4);
+    const editedPatient = await createPatient();
+    const editedRecord = await prisma.patientDiagnosisHistory.create({
+      data: {
+        hospitalId: hospitalAId,
+        patientId: editedPatient.id,
+        diagnosisLabel: beforeEdit,
+        createdBy: doctor.id,
+        createdByRole: 'doctor',
+      },
+      select: { id: true },
+    });
+    await doctorBrowser
+      .patch(`${API}/patients/${editedPatient.id}/diagnoses/${editedRecord.id}`)
+      .send({ label: editedGroup, expectedVersion: 1 })
+      .expect(200);
+    const deletedSuggestionPatient = await createPatient();
+    await prisma.patientDiagnosisHistory.create({
+      data: {
+        hospitalId: hospitalAId,
+        patientId: deletedSuggestionPatient.id,
+        diagnosisLabel: deletedLabel,
+        createdBy: doctor.id,
+        createdByRole: 'doctor',
+      },
+    });
+    await hospitalAdminBrowser
+      .delete(`${API}/patients/${deletedSuggestionPatient.id}`)
+      .send({ reason: 'E2E suggestion fixture' })
+      .expect(200);
+
+    const viewsBeforeSuggestions = await prisma.auditLog.count({
+      where: { hospitalId: hospitalAId, action: 'VIEW' },
+    });
+    const suggestions = body<string[]>(
+      await doctorBrowser
+        .get(`${API}/diagnosis-suggestions?limit=20`)
+        .expect(200),
+    );
+    expect(suggestions.map((label) => label.toLowerCase())).toContain(
+      common.toLowerCase(),
+    );
+    expect(suggestions.map((label) => label.toLowerCase())).not.toContain(
+      rare.toLowerCase(),
+    );
+    expect(suggestions).not.toContain(numeric);
+    expect(suggestions).not.toContain(atSign);
+    expect(suggestions).not.toContain(otherHospital);
+    expect(suggestions.map((label) => label.toLowerCase())).toContain(
+      editedGroup.toLowerCase(),
+    );
+    expect(suggestions).not.toContain(beforeEdit);
+    expect(suggestions).not.toContain(deletedLabel);
+    expect(
+      await prisma.auditLog.count({
+        where: { hospitalId: hospitalAId, action: 'VIEW' },
+      }),
+    ).toBe(viewsBeforeSuggestions);
+    expect(suggestions.every((label) => typeof label === 'string')).toBe(true);
+    await doctorBrowser
+      .get(`${API}/diagnosis-suggestions?limit=21`)
+      .expect(400);
+    await systemAdminBrowser
+      .get(`${API}/diagnosis-suggestions?limit=5`)
+      .expect(403);
   });
 
   it('audits photo changes and lists five most-recent visible patients', async () => {

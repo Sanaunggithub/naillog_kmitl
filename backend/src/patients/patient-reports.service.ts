@@ -467,7 +467,14 @@ export class PatientReportsService {
             where: { endedAt: null },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: 1,
-            select: { diagnosisLabel: true },
+            select: {
+              diagnosisLabel: true,
+              versions: {
+                orderBy: { version: 'desc' },
+                take: 1,
+                select: { diagnosisLabel: true },
+              },
+            },
           },
           photoLogs: {
             where: {
@@ -560,7 +567,9 @@ export class PatientReportsService {
           writeField(
             doc,
             labels.diagnosis,
-            patient.diagnosisHistory[0]?.diagnosisLabel ?? '-',
+            patient.diagnosisHistory[0]?.versions[0]?.diagnosisLabel ??
+              patient.diagnosisHistory[0]?.diagnosisLabel ??
+              '-',
           );
           writeField(doc, labels.logCount, String(patient.photoLogs.length));
           writeField(doc, labels.photoCount, String(photoCount));

@@ -219,7 +219,7 @@ export class SearchService {
           p.date_of_birth AS "dateOfBirth",
           p.mobile_phone AS "mobilePhone",
           p.email::text AS email,
-          dh.diagnosis_label AS diagnosis,
+          COALESCE(latest_version.diagnosis_label, dh.diagnosis_label) AS diagnosis,
           COALESCE(tag_names.names, '') AS tags,
           EXISTS (
             SELECT 1 FROM user_hidden_patients hp
@@ -244,11 +244,11 @@ export class SearchService {
               : Prisma.sql`FALSE`
           } ) AS "matchedPhone",
           ${textMatch(Prisma.sql`COALESCE(p.email::text, '')`, parsed.fullText)} AS "matchedEmail",
-          ${textMatch(Prisma.sql`COALESCE(dh.diagnosis_label, '')`, parsed.fullText)} AS "matchedDiagnosis",
+          ${textMatch(Prisma.sql`COALESCE(latest_version.diagnosis_label, dh.diagnosis_label, '')`, parsed.fullText)} AS "matchedDiagnosis",
           ${textMatch(Prisma.sql`COALESCE(tag_names.names, '')`, parsed.fullText)} AS "matchedTag"
         FROM patients p
         LEFT JOIN LATERAL (
-          SELECT pdh.diagnosis_label
+          SELECT pdh.id, pdh.hospital_id, pdh.diagnosis_label
           FROM patient_diagnosis_history pdh
           WHERE pdh.hospital_id = p.hospital_id
             AND pdh.patient_id = p.id
@@ -256,6 +256,14 @@ export class SearchService {
           ORDER BY pdh.created_at DESC
           LIMIT 1
         ) dh ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT pdhv.diagnosis_label
+          FROM patient_diagnosis_history_versions pdhv
+          WHERE pdhv.hospital_id = dh.hospital_id
+            AND pdhv.diagnosis_record_id = dh.id
+          ORDER BY pdhv.version DESC
+          LIMIT 1
+        ) latest_version ON TRUE
         LEFT JOIN LATERAL (
           SELECT string_agg(ut.tag_name, ' ' ORDER BY ut.tag_name) AS names
           FROM user_tag_assignments uta
@@ -1007,7 +1015,7 @@ function patientTokenPredicate(token: SearchToken): Prisma.Sql {
     return Prisma.sql`(${phonePredicate(token, Prisma.sql`p.mobile_phone`)})`;
   }
   return Prisma.sql`(
-    ${textPredicate(token, [Prisma.sql`p.patient_hn`, Prisma.sql`p.first_name`, Prisma.sql`p.last_name`, Prisma.sql`(p.first_name || ' ' || p.last_name)`, Prisma.sql`p.date_of_birth::text`, Prisma.sql`p.nationality::text`, Prisma.sql`p.email::text`, Prisma.sql`COALESCE(dh.diagnosis_label, '')`, Prisma.sql`COALESCE(tag_names.names, '')`])}
+    ${textPredicate(token, [Prisma.sql`p.patient_hn`, Prisma.sql`p.first_name`, Prisma.sql`p.last_name`, Prisma.sql`(p.first_name || ' ' || p.last_name)`, Prisma.sql`p.date_of_birth::text`, Prisma.sql`p.nationality::text`, Prisma.sql`p.email::text`, Prisma.sql`COALESCE(latest_version.diagnosis_label, dh.diagnosis_label, '')`, Prisma.sql`COALESCE(tag_names.names, '')`])}
   )`;
 }
 

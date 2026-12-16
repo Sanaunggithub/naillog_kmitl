@@ -26,6 +26,7 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
   let actorEmail: string;
   let secondActorId: string;
   let patientId: string;
+  let diagnosisRecordId: string;
   let hiddenPatientId: string;
   let deletedPatientId: string;
   let otherCreatedPatientId: string;
@@ -216,15 +217,18 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
     ).id;
     fixturePatientIds.push(otherCreatedPatientId);
 
-    await prisma.patientDiagnosisHistory.create({
-      data: {
-        hospitalId: hospitalAId,
-        patientId,
-        diagnosisLabel: 'Fungal Nail Aster Diagnosis',
-        createdBy: actorId,
-        createdByRole: 'doctor',
-      },
-    });
+    diagnosisRecordId = (
+      await prisma.patientDiagnosisHistory.create({
+        data: {
+          hospitalId: hospitalAId,
+          patientId,
+          diagnosisLabel: 'Fungal Nail Aster Diagnosis',
+          createdBy: actorId,
+          createdByRole: 'doctor',
+        },
+        select: { id: true },
+      })
+    ).id;
 
     await prisma.userHiddenPatient.create({
       data: {
@@ -433,6 +437,17 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
     await prisma.photoLog.deleteMany({
       where: { hospitalId: { in: fixtureHospitalIds } },
     });
+    const diagnosisRecords = await prisma.patientDiagnosisHistory.findMany({
+      where: { patientId: { in: fixturePatientIds } },
+      select: { id: true },
+    });
+    if (diagnosisRecords.length) {
+      await prisma.patientDiagnosisHistoryVersion.deleteMany({
+        where: {
+          diagnosisRecordId: { in: diagnosisRecords.map(({ id }) => id) },
+        },
+      });
+    }
     await prisma.patientDiagnosisHistory.deleteMany({
       where: { patientId: { in: fixturePatientIds } },
     });
@@ -573,6 +588,17 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
       await prisma.userTag.deleteMany({
         where: { hospitalId: { in: hospitalIds } },
       });
+      const diagnosisRecords = await prisma.patientDiagnosisHistory.findMany({
+        where: { hospitalId: { in: hospitalIds } },
+        select: { id: true },
+      });
+      if (diagnosisRecords.length) {
+        await prisma.patientDiagnosisHistoryVersion.deleteMany({
+          where: {
+            diagnosisRecordId: { in: diagnosisRecords.map(({ id }) => id) },
+          },
+        });
+      }
       await prisma.patientDiagnosisHistory.deleteMany({
         where: { hospitalId: { in: hospitalIds } },
       });
@@ -640,6 +666,25 @@ describe('Global search (FR-SRCH-01/02/03/04/05/06/07/08/09)', () => {
       body<{ patients: Array<{ patient: { hn: string } }> }>(
         andResult,
       ).patients.some((item) => item.patient.hn === 'SRCH-100'),
+    ).toBe(true);
+  });
+
+  it('searches using the effective edited diagnosis label', async () => {
+    await actorBrowser
+      .patch(`${API}/patients/${patientId}/diagnoses/${diagnosisRecordId}`)
+      .send({
+        label: 'Fungal Nail UpdatedDiagnosisNeedle',
+        expectedVersion: 1,
+      })
+      .expect(200);
+    const response = await actorBrowser
+      .get(`${API}/search`)
+      .query({ q: 'UpdatedDiagnosisNeedle', type: 'patients' })
+      .expect(200);
+    expect(
+      body<{ items: Array<{ patientId: string }> }>(response).items.some(
+        ({ patientId: resultPatientId }) => resultPatientId === patientId,
+      ),
     ).toBe(true);
   });
 
