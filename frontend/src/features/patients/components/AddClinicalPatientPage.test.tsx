@@ -122,7 +122,7 @@ describe("AddClinicalPatientPage", () => {
     }
   });
 
-  it("mirrors only the front preview when switching cameras", async () => {
+  it("shows the full unmirrored frame for both cameras", async () => {
     function stream(facingMode: "environment" | "user") {
       const track = { stop: vi.fn(), addEventListener: vi.fn(), getSettings: () => ({ facingMode }) };
       return { getTracks: () => [track], getVideoTracks: () => [track] };
@@ -141,7 +141,29 @@ describe("AddClinicalPatientPage", () => {
       expect(preview.className).not.toContain("-scale-x-100");
       fireEvent.loadedMetadata(preview);
       fireEvent.click(screen.getByRole("button", { name: "Switch camera" }));
-      await waitFor(() => expect(preview.className).toContain("-scale-x-100"));
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+      expect(preview.className).not.toContain("-scale-x-100");
+      expect(preview.className).toContain("object-contain");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("passes the phone camera file to the patient draft", async () => {
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:patient"), revokeObjectURL: vi.fn() });
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Capture photo" }));
+      const input = screen.getByLabelText("Phone camera photo") as HTMLInputElement;
+      const click = vi.spyOn(input, "click");
+      fireEvent.click(screen.getByRole("button", { name: "Use phone camera" }));
+      expect(click).toHaveBeenCalledOnce();
+      expect(input.accept).toBe("image/*");
+      expect(input.getAttribute("capture")).toBe("environment");
+      const file = new File(["photo"], "phone.jpg", { type: "image/jpeg" });
+      fireEvent.change(input, { target: { files: [file] } });
+      await waitFor(() => expect(screen.getByAltText("Selected patient")).toBeTruthy());
+      expect(URL.createObjectURL).toHaveBeenCalledWith(file);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 type FacingMode = "environment" | "user";
 type CameraStatus = "loading" | "ready" | "error";
+export type CameraZoom = { min: number; max: number; step: number; value: number };
+type ZoomCapabilities = MediaTrackCapabilities & { zoom?: { min: number; max: number; step: number } };
+type ZoomSettings = MediaTrackSettings & { zoom?: number };
+type ZoomConstraint = MediaTrackConstraintSet & { zoom: number };
 const CAMERA_PREFERENCE = "naillog.cameraFacingMode";
 
 function getCameraErrorMessage(error: unknown) {
@@ -29,6 +33,11 @@ export function useCamera(enabled: boolean) {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [preferenceLoaded, setPreferenceLoaded] = useState(false);
+  const [zoom, setZoomState] = useState<CameraZoom | null>(null);
+  const [zoomError, setZoomError] = useState("");
+  const [zoomChanging, setZoomChanging] = useState(false);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+  const zoomQueue = useRef<{ track: MediaStreamTrack; pending: number | null; applied: number } | null>(null);
 
   useEffect(() => {
     if (sessionStorage.getItem(CAMERA_PREFERENCE) === "user") {
@@ -44,6 +53,10 @@ export function useCamera(enabled: boolean) {
     const video = videoRef.current;
     setStatus("loading");
     setError("");
+    setZoomState(null);
+    setZoomError("");
+    setZoomChanging(false);
+    zoomQueue.current = null;
 
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -69,7 +82,17 @@ export function useCamera(enabled: boolean) {
           stream.getTracks().forEach((track) => track.stop());
           throw new Error("Camera preview is not available on this page.");
         }
-        const reportedFacing = stream.getVideoTracks()[0]?.getSettings().facingMode;
+        const track = stream.getVideoTracks()[0];
+        trackRef.current = track ?? null;
+        const settings = track?.getSettings() as ZoomSettings | undefined;
+        const reportedFacing = settings?.facingMode;
+        if (typeof track?.getCapabilities === "function") {
+          const capability = (track.getCapabilities() as ZoomCapabilities).zoom;
+          if (capability && Number.isFinite(capability.min) && Number.isFinite(capability.max) &&
+              Number.isFinite(capability.step) && capability.step > 0 && capability.max > capability.min) {
+            setZoomState({ ...capability, value: settings?.zoom ?? capability.min });
+          }
+        }
         setActualFacingMode(
           reportedFacing === "user" || reportedFacing === "environment"
             ? reportedFacing
@@ -81,6 +104,7 @@ export function useCamera(enabled: boolean) {
             if (!cancelled) {
               setError("The camera stopped. Try starting the preview again.");
               setStatus("error");
+              setZoomState(null);
             }
           }, { once: true });
         });
@@ -94,6 +118,8 @@ export function useCamera(enabled: boolean) {
     void startCamera();
     return () => {
       cancelled = true;
+      trackRef.current = null;
+      zoomQueue.current = null;
       stream?.getTracks().forEach((track) => track.stop());
       if (video) video.srcObject = null;
     };
@@ -105,11 +131,50 @@ export function useCamera(enabled: boolean) {
     setFacingMode(next);
   }
 
+  async function setZoom(value: number) {
+    const track = trackRef.current;
+    if (!track || !zoom || !Number.isFinite(value)) return;
+    const next = Number(Math.min(zoom.max, Math.max(zoom.min, value)).toPrecision(12));
+    setZoomState({ ...zoom, value: next });
+    if (zoomQueue.current?.track === track) {
+      zoomQueue.current.pending = next;
+      return;
+    }
+    const queue = { track, pending: next as number | null, applied: zoom.value };
+    zoomQueue.current = queue;
+    setZoomChanging(true);
+    setZoomError("");
+    try {
+      while (queue.pending !== null && zoomQueue.current === queue) {
+        const requested = queue.pending;
+        queue.pending = null;
+        await track.applyConstraints({ advanced: [{ zoom: requested } as ZoomConstraint] });
+        if (zoomQueue.current !== queue) return;
+        queue.applied = (track.getSettings() as ZoomSettings).zoom ?? requested;
+        if (queue.pending === null) setZoomState({ ...zoom, value: queue.applied });
+      }
+    } catch {
+      if (zoomQueue.current === queue) {
+        setZoomState({ ...zoom, value: queue.applied });
+        setZoomError("Could not change camera zoom. Please try again.");
+      }
+    } finally {
+      if (zoomQueue.current === queue) {
+        zoomQueue.current = null;
+        setZoomChanging(false);
+      }
+    }
+  }
+
   return {
     videoRef,
     status,
     error,
     isFrontCamera: actualFacingMode === "user",
+    zoom,
+    zoomError,
+    zoomChanging,
+    setZoom,
     markReady: () => setStatus("ready"),
     retry: () => setAttempt((value) => value + 1),
     switchCamera,

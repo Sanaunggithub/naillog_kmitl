@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import { captureCameraFile, useCamera } from "@/lib/use-camera";
+import { CameraZoomControls, PhoneCameraInput } from "@/components/CameraControls";
 import { usePatientCreation } from "@/features/patients/components/PatientCreationProvider";
 import { getNextPatientHn } from "@/features/patients/api/patients";
 import NationalityOptions from "@/features/patients/components/NationalityOptions";
@@ -88,6 +89,15 @@ export default function AddClinicalPatientPage() {
   const [captureError, setCaptureError] = useState("");
   const [capturing, setCapturing] = useState(false);
   const camera = useCamera(showCamera);
+
+  function handlePhotoFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (file) {
+      updateDraft({ profilePhoto: file });
+      setShowCamera(false);
+    }
+    event.currentTarget.value = "";
+  }
 
   async function capturePatientPhoto() {
     const video = camera.videoRef.current;
@@ -228,14 +238,7 @@ export default function AddClinicalPatientPage() {
                 aria-hidden="true"
                 accept="image/*"
                 className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) {
-                    updateDraft({ profilePhoto: file });
-                    setShowCamera(false);
-                  }
-                  event.target.value = "";
-                }}
+                onChange={handlePhotoFile}
                 ref={photoInputRef}
                 tabIndex={-1}
                 type="file"
@@ -479,17 +482,17 @@ export default function AddClinicalPatientPage() {
         </div>
       </footer>
       {showCamera && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <section aria-label="Patient photo camera" aria-modal="true" className="w-full max-w-[620px] rounded-[20px] bg-white p-4" role="dialog">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 sm:p-4">
+          <section aria-label="Patient photo camera" aria-modal="true" className="flex h-[100dvh] w-full max-w-[620px] flex-col bg-white p-4 sm:h-auto sm:rounded-[20px]" role="dialog">
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-lg font-semibold">Patient photo</h2>
               <button className="rounded-lg px-3 py-2 text-sm font-semibold" onClick={() => setShowCamera(false)} type="button">Close</button>
             </div>
-            <div className="relative mt-3 aspect-[4/3] overflow-hidden rounded-xl bg-[#211b17]">
+            <div className="relative mt-3 min-h-0 flex-1 overflow-hidden rounded-xl bg-[#211b17] sm:aspect-[4/3] sm:flex-none">
               <video
                 aria-label="Patient photo live camera preview"
                 autoPlay
-                className={`size-full object-cover ${camera.isFrontCamera ? "-scale-x-100" : ""}`}
+                className="absolute inset-0 size-full object-contain"
                 muted
                 onCanPlay={camera.markReady}
                 onLoadedMetadata={camera.markReady}
@@ -505,10 +508,14 @@ export default function AddClinicalPatientPage() {
               )}
             </div>
             {captureError && <p className="mt-2 text-sm text-[#b42318]" role="alert">{captureError}</p>}
-            <div className="mt-4 flex flex-wrap justify-center gap-3">
+            <div className="-mt-[1px] rounded-b-xl bg-white px-2 pb-2 pt-2">
+              {camera.status === "ready" && <CameraZoomControls zoom={camera.zoom} error={camera.zoomError} changing={camera.zoomChanging} onZoom={camera.setZoom} />}
+            <div className="mt-2 flex flex-wrap justify-center gap-3">
               <button className="rounded-lg border border-[#e5dfdb] px-4 py-2 text-sm font-semibold" onClick={() => photoInputRef.current?.click()} type="button">Gallery</button>
-              <button className="rounded-lg bg-[#d94b00] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={camera.status !== "ready" || capturing} onClick={() => void capturePatientPhoto()} type="button">Take photo</button>
+              <PhoneCameraInput onChange={handlePhotoFile} />
+              <button className="rounded-lg bg-[#d94b00] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={camera.status !== "ready" || capturing || camera.zoomChanging} onClick={() => void capturePatientPhoto()} type="button">Take photo</button>
               <button className="rounded-lg border border-[#e5dfdb] px-4 py-2 text-sm font-semibold disabled:opacity-50" disabled={camera.status === "loading"} onClick={camera.switchCamera} type="button">Switch camera</button>
+            </div>
             </div>
           </section>
         </div>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent } from "react";
 import { captureCameraFile, useCamera } from "@/lib/use-camera";
+import { CameraZoomControls, PhoneCameraInput } from "@/components/CameraControls";
 import { ClinicalIcon } from "@/features/clinical-home/components/ClinicalIcon";
 import { ApiClientError } from "@/lib/api-client";
 import PhotoLogPhotoEditor from "@/features/photo-logs/components/PhotoLogPhotoEditor";
@@ -22,6 +23,9 @@ import {
   type PhotoLogAreaId,
   type PhotoLogMode,
 } from "@/features/photo-logs/data/photo-log-creation";
+
+const MAX_SELECTED_PHOTO_BYTES = 25 * 1024 * 1024;
+const PHOTO_TOO_LARGE = "This photo is too large (max 25 MB). Lower the camera resolution and try again.";
 
 function SessionPhotoThumbnail({
   index,
@@ -377,16 +381,29 @@ export default function PhotoLogCapturePage({
     }
 
     const selectedFiles = Array.from(event.currentTarget.files ?? []);
-    const validCount = addPhotos(selectedFiles, area.id, digit, mode, "Gallery");
+    const oversized = selectedFiles.some((file) => file.size > MAX_SELECTED_PHOTO_BYTES);
+    const validCount = addPhotos(
+      selectedFiles.filter((file) => file.size <= MAX_SELECTED_PHOTO_BYTES),
+      area.id,
+      digit,
+      mode,
+      "Gallery",
+    );
 
     if (validCount > 0) {
-      setFileError("");
       setAnnouncement(
         `${validCount} photo${validCount === 1 ? "" : "s"} added to this preview session. Nothing has been uploaded.`,
       );
+    } else {
+      setAnnouncement("");
+    }
+
+    if (oversized) {
+      setFileError(PHOTO_TOO_LARGE);
+    } else if (validCount > 0) {
+      setFileError("");
     } else if (selectedFiles.length > 0) {
       setFileError("Choose an image file to add to the photo session.");
-      setAnnouncement("");
     }
 
     event.currentTarget.value = "";
@@ -612,12 +629,12 @@ export default function PhotoLogCapturePage({
               </div>
             </section>
 
-            <section className="mx-auto mt-[10px] w-full max-w-[780px]">
-              <div className="relative mx-auto aspect-[6/5] w-full max-w-[620px] overflow-hidden rounded-[18px] border border-[#d9d3cf] bg-[#a9bdc5] sm:aspect-[5/4] sm:rounded-[21px]">
+            <section className="relative mx-auto mt-[10px] w-full max-w-[780px]">
+              <div className="relative mx-auto h-[78dvh] w-full max-w-[620px] overflow-hidden rounded-[18px] border border-[#d9d3cf] bg-[#211b17] sm:aspect-[5/4] sm:h-auto sm:rounded-[21px]">
                 <video
                   aria-label={`${area.label} digit ${digit} live camera preview`}
                   autoPlay
-                  className={`absolute inset-0 size-full object-cover ${camera.isFrontCamera ? "-scale-x-100" : ""}`}
+                  className="absolute inset-0 size-full object-contain"
                   muted
                   onCanPlay={camera.markReady}
                   onLoadedMetadata={camera.markReady}
@@ -671,12 +688,15 @@ export default function PhotoLogCapturePage({
                   </div>
                 )}
                 {cameraStatus === "ready" && (
-                  <p className="absolute inset-x-0 bottom-[9px] text-center text-[10px] font-medium text-white drop-shadow sm:text-[11px]">
+                  <p className="absolute inset-x-0 bottom-[210px] text-center text-[10px] font-medium text-white drop-shadow sm:bottom-[9px] sm:text-[11px]">
                     Fit the nail inside the outline
                   </p>
                 )}
               </div>
 
+              <div className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-[620px] rounded-b-[18px] bg-white/95 p-2 sm:static sm:rounded-none sm:bg-transparent sm:p-0">
+              {cameraStatus === "ready" && <CameraZoomControls zoom={camera.zoom} error={camera.zoomError} changing={camera.zoomChanging} onZoom={camera.setZoom} />}
+              <div className="flex items-center justify-center gap-2">
               <button
                 className="mx-auto mt-2 block rounded-[10px] border border-[#e5dfdb] bg-white px-4 py-2 text-[12px] font-semibold text-[#625b56] disabled:opacity-50"
                 disabled={cameraStatus === "loading"}
@@ -685,6 +705,8 @@ export default function PhotoLogCapturePage({
               >
                 Switch camera
               </button>
+              <PhoneCameraInput disabled={isSaving} onChange={handlePhotoFiles} />
+              </div>
               <div className="mx-auto mt-[10px] flex w-full max-w-[620px] items-center justify-between px-[8px] sm:mt-[13px]">
                 <button
                   className="flex w-[70px] flex-col items-center gap-[4px] text-[10px] font-medium text-[#625b56] sm:w-[78px] sm:text-[11px]"
@@ -699,7 +721,7 @@ export default function PhotoLogCapturePage({
                 <button
                   aria-label="Capture photo"
                   className="flex size-[66px] items-center justify-center rounded-full border-[3px] border-[#d94b00] bg-white p-[5px] transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c95708] sm:size-[74px]"
-                  disabled={cameraStatus !== "ready" || isCapturing}
+                  disabled={cameraStatus !== "ready" || isCapturing || camera.zoomChanging}
                   onClick={() => void capturePhoto()}
                   type="button"
                 >
@@ -717,9 +739,11 @@ export default function PhotoLogCapturePage({
                   Next digit
                 </button>
               </div>
+              </div>
 
               <input
                 accept="image/*"
+                aria-label="Gallery photos"
                 className="hidden"
                 multiple
                 onChange={handlePhotoFiles}
