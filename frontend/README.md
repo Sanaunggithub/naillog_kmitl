@@ -5,10 +5,16 @@
 Patient profile photos and clinical photo capture request the rear camera by
 default, with ideal 4096 x 2160 resolution and no audio. Switch camera changes
 the preferred facing direction for this browser tab's session. When a device
-does not have the requested camera, the browser may use another one. The live
-front-camera preview is mirrored; captured files are not. Gallery remains
-available when camera access is blocked or unavailable. Live preview requires
-HTTPS or localhost.
+does not have the requested camera, the browser may use another one. The full,
+unmirrored live frame matches the captured image. Hardware zoom controls appear
+only when the browser reports a usable zoom range; there is no digital zoom.
+Gallery and the phone-camera picker remain available when live camera access is
+blocked or unavailable. Live preview requires HTTPS or localhost.
+
+The backend accepts JPEG, PNG and HEIC images up to 25 MiB per photo. Photo-log
+gallery and phone-camera selection reject files over that limit; patient profile
+photos are checked for size at the consent step. Some phone photos can exceed
+the limit, and formats such as WebP are not accepted by the backend.
 
 ## Invitation configuration
 
